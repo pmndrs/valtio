@@ -1,5 +1,6 @@
 import {
   Activity,
+  StrictMode,
   Suspense,
   memo,
   startTransition,
@@ -783,6 +784,83 @@ describe('subscriptions', () => {
     expect(screen.getByText('a ready')).toBeInTheDocument()
   })
 
+  it('should render a suspended transition for a key that it read after a commit that it interrupted', async () => {
+    const state = proxy({ label: 'a', ready: false })
+    const Reader = () => {
+      const [show, setShow] = useState(false)
+      const tracked = useSnapshot(state)
+      if (show && !tracked.ready) {
+        throw new Promise(() => {})
+      }
+      return (
+        <button onClick={() => startTransition(() => setShow(true))}>
+          {`${tracked.label}${show ? ' ready' : ''}`}
+        </button>
+      )
+    }
+    render(
+      <Suspense fallback="loading">
+        <Reader />
+      </Suspense>,
+    )
+    fireEvent.click(screen.getByText('a'))
+    await act(() => Promise.resolve())
+    // a commit without the transition, of a new snapshot
+    await act(async () => {
+      state.label = 'b'
+    })
+    expect(screen.getByText('b')).toBeInTheDocument()
+    await act(async () => {
+      state.ready = true
+    })
+    expect(screen.getByText('b ready')).toBeInTheDocument()
+  })
+
+  it('should subscribe a suspended transition to another proxy, also after a commit of the old one', async () => {
+    const a = proxy({ x: 'a', ready: true })
+    const b = proxy({ x: 'b', ready: false })
+    const aListeners = countListeners(a)
+    let readerCalls = 0
+    const Reader = ({ p }: { p: { x: string; ready: boolean } }) => {
+      readerCalls++
+      const tracked = useSnapshot(p)
+      if (!tracked.ready) {
+        throw new Promise(() => {})
+      }
+      return <div>x: {tracked.x}</div>
+    }
+    const App = () => {
+      const [p, setP] = useState(a)
+      return (
+        <>
+          <button onClick={() => startTransition(() => setP(b))}>switch</button>
+          <Suspense fallback="loading">
+            <Reader p={p} />
+          </Suspense>
+        </>
+      )
+    }
+    render(<App />)
+    fireEvent.click(screen.getByText('switch'))
+    await act(() => Promise.resolve())
+    // A commit of the old proxy removes the subscriptions of the other one,
+    // and the transition, which React renders again, reads nothing new.
+    await act(async () => {
+      a.x = 'a2'
+    })
+    expect(screen.getByText('x: a2')).toBeInTheDocument()
+    await act(async () => {
+      b.ready = true
+    })
+    expect(screen.getByText('x: b')).toBeInTheDocument()
+    expect(aListeners()).toBe(0)
+    const before = readerCalls
+    await act(async () => {
+      a.x = 'a3'
+    })
+    expect(readerCalls).toBe(before)
+  })
+
   it('should not use an object that a late read only reaches as a whole', async () => {
     const state = proxy({ label: 'a', item: { name: 'n', age: 0 } })
     const renders = vi.fn()
@@ -936,6 +1014,65 @@ describe('subscriptions', () => {
       fireEvent.click(screen.getByText('toggle'))
       expect(screen.getByText('count: 1')).toBeInTheDocument()
       expect(painted).toHaveBeenLastCalledWith(1)
+    },
+  )
+
+  it.skipIf(typeof Activity === 'undefined')(
+    'should keep its subscriptions through Strict Mode, Suspense and Activity, and remove them on unmount',
+    async () => {
+      const state = proxy({ count: 0, promise: null as Promise<void> | null })
+      const listeners = countListeners(state)
+      const Reader = () => {
+        const tracked = useSnapshot(state)
+        if (tracked.promise) {
+          throw tracked.promise
+        }
+        return <div>count: {tracked.count}</div>
+      }
+      const App = () => {
+        const [visible, setVisible] = useState(true)
+        return (
+          <>
+            <button onClick={() => setVisible((v) => !v)}>toggle</button>
+            <Activity mode={visible ? 'visible' : 'hidden'}>
+              <Suspense fallback="loading">
+                <Reader />
+              </Suspense>
+            </Activity>
+          </>
+        )
+      }
+      const { unmount } = render(
+        <StrictMode>
+          <App />
+        </StrictMode>,
+      )
+      // count and promise
+      expect(listeners()).toBe(2)
+      for (let i = 1; i <= 3; i++) {
+        fireEvent.click(screen.getByText('toggle'))
+        expect(listeners()).toBe(0)
+        act(() => {
+          state.count = i
+        })
+        fireEvent.click(screen.getByText('toggle'))
+        expect(screen.getByText(`count: ${i}`)).toBeInTheDocument()
+        expect(listeners()).toBe(2)
+      }
+      let resolve!: () => void
+      await act(async () => {
+        state.promise = new Promise<void>((r) => (resolve = r))
+      })
+      expect(screen.getByText('loading')).toBeInTheDocument()
+      await act(async () => {
+        resolve()
+        state.promise = null
+        state.count = 10
+      })
+      expect(screen.getByText('count: 10')).toBeInTheDocument()
+      expect(listeners()).toBe(2)
+      unmount()
+      expect(listeners()).toBe(0)
     },
   )
 })

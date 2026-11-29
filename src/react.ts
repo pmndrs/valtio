@@ -59,7 +59,7 @@ type Hook = {
   installs: number
   installed: number // the installation that the subscriptions are of, or -1
   subs: Map<object, Sub>
-  dirty: Set<Node> // installed nodes that have entries that aren't
+  dirty: Set<Node> // nodes that have entries that aren't installed
   queued?: boolean
   stale?: boolean // the counter moved for the reads of the latest render
 }
@@ -111,11 +111,10 @@ const bump = (hook: Hook) => {
   ;(hook.notify || hook.rerender)()
 }
 
-const record = (hook: Hook, node: Node, entry: Entry) => {
-  node.log.push(entry)
-  // Once the component has committed, a read that a commit doesn't install,
-  // such as one in an event handler or in a render that doesn't commit, is
-  // subscribed in a microtask, which also checks it.
+// Once the component has committed, a read that a commit doesn't install,
+// such as one in an event handler or in a render that doesn't commit, is
+// subscribed in a microtask, which also checks it.
+const markDirty = (hook: Hook, node: Node) => {
   if (hook.installed !== -1) {
     hook.dirty.add(node)
     if (!hook.queued) {
@@ -132,6 +131,11 @@ const record = (hook: Hook, node: Node, entry: Entry) => {
       })
     }
   }
+}
+
+const record = (hook: Hook, node: Node, entry: Entry) => {
+  node.log.push(entry)
+  markDirty(hook, node)
 }
 
 const recordWhole = (hook: Hook, node: Node) => {
@@ -294,7 +298,10 @@ const install = (hook: Hook, from: Node[], prune: boolean): boolean => {
     }
     hook.subs.set(p, sub)
     if (!prune) {
-      w.presence = sub.presence.concat(w.presence)
+      // Without new presence reads, the list is kept as it is, not copied.
+      w.presence = w.presence.length
+        ? sub.presence.concat(w.presence)
+        : sub.presence
       w.whole ||= sub.whole
     }
     // Each key has its own subscription, which stays while the key is read,
@@ -420,6 +427,12 @@ const startRender = (hook: Hook, p: object): Node => {
   const root = getNode(hook, s, p)
   hook.root = root
   hook.stale = false
+  // A render can reuse a node whose reads no commit installs now, such as
+  // that of another proxy, and it reads nothing new on it. Its reads are
+  // subscribed like new ones.
+  if (root.at !== hook.installed) {
+    markDirty(hook, root)
+  }
   return root
 }
 
