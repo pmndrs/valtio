@@ -40,10 +40,9 @@ type Node = {
 }
 
 type Sub = {
-  keys: Set<Key>
+  keys: Map<Key, () => void> // a subscription for each key
   presence: [Node, Entry][] // the reads of whether keys are there
   whole: boolean
-  offKeys?: (() => void) | undefined
   offPresence?: (() => void) | undefined
   offWhole?: (() => void) | undefined
 }
@@ -280,7 +279,7 @@ const install = (hook: Hook, from: Node[], prune: boolean): boolean => {
   if (prune) {
     hook.subs.forEach((sub, p) => {
       if (!want.has(p)) {
-        sub.offKeys?.()
+        sub.keys.forEach((off) => off())
         sub.offPresence?.()
         sub.offWhole?.()
         hook.subs.delete(p)
@@ -289,25 +288,29 @@ const install = (hook: Hook, from: Node[], prune: boolean): boolean => {
   }
   want.forEach((w, p) => {
     const sub: Sub = hook.subs.get(p) || {
-      keys: new Set(),
+      keys: new Map(),
       presence: [],
       whole: false,
     }
     hook.subs.set(p, sub)
     if (!prune) {
-      sub.keys.forEach((key) => w.keys.add(key))
       w.presence = sub.presence.concat(w.presence)
       w.whole ||= sub.whole
     }
-    if (
-      w.keys.size !== sub.keys.size ||
-      [...w.keys].some((key) => !sub.keys.has(key))
-    ) {
-      sub.offKeys?.()
-      sub.offKeys = w.keys.size
-        ? subscribe(p, hook.listener, { keys: [...w.keys] })
-        : undefined
-      sub.keys = w.keys
+    // Each key has its own subscription, which stays while the key is read,
+    // so that a notification that a batch holds for it isn't dropped.
+    w.keys.forEach((key) => {
+      if (!sub.keys.has(key)) {
+        sub.keys.set(key, subscribe(p, hook.listener, { keys: [key] }))
+      }
+    })
+    if (prune) {
+      sub.keys.forEach((off, key) => {
+        if (!w.keys.has(key)) {
+          off()
+          sub.keys.delete(key)
+        }
+      })
     }
     // Whether a key is there changes only with the own keys, which are
     // compared when they change. So reading it doesn't re-render for a new
@@ -341,7 +344,7 @@ const install = (hook: Hook, from: Node[], prune: boolean): boolean => {
 
 const uninstall = (hook: Hook) => {
   hook.subs.forEach((sub) => {
-    sub.offKeys?.()
+    sub.keys.forEach((off) => off())
     sub.offPresence?.()
     sub.offWhole?.()
   })

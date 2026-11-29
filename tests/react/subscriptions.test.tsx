@@ -18,6 +18,7 @@ import {
   proxy,
   ref,
   subscribe,
+  unstable_getInternalStates,
   unstable_replaceInternalFunction,
   useSnapshot,
 } from 'valtio'
@@ -55,6 +56,32 @@ const renderBeforePaint = (element: ReactNode): string => {
     root.unmount()
     env.IS_REACT_ACT_ENVIRONMENT = prev
   }
+}
+
+// Counts the listeners on a proxy that are still there.
+const countListeners = (p: object) => {
+  const { proxyStateMap } = unstable_getInternalStates()
+  const [target, ensureVersion, addListener, parentLinks] =
+    proxyStateMap.get(p)!
+  let count = 0
+  proxyStateMap.set(p, [
+    target,
+    ensureVersion,
+    (...args) => {
+      ++count
+      const removeListener = addListener(...args)
+      let removed = false
+      return () => {
+        if (!removed) {
+          removed = true
+          --count
+        }
+        removeListener()
+      }
+    },
+    parentLinks,
+  ])
+  return () => count
 }
 
 describe('subscriptions', () => {
@@ -781,19 +808,72 @@ describe('subscriptions', () => {
     expect(renders).toHaveBeenCalledTimes(1)
   })
 
-  it('should drop its subscriptions on unmount', () => {
-    const state = proxy({ count: 0 })
-    let rendered = 0
-    const Component = () => {
-      rendered++
-      return <div>{useSnapshot(state).count}</div>
+  it('should remove the subscription of a key it stops reading, and every subscription on unmount', () => {
+    const state = proxy({ count: 0, obj: { x: 0 } })
+    const rootListeners = countListeners(state)
+    const objListeners = countListeners(state.obj)
+    const Component = ({ show }: { show: boolean }) => {
+      const tracked = useSnapshot(state)
+      return (
+        <div>
+          {show && tracked.count} {String('extra' in tracked)}{' '}
+          {String(!!tracked.obj)}
+        </div>
+      )
     }
-    const { unmount } = render(<Component />)
-    unmount()
+    const { rerender, unmount } = render(<Component show />)
+    // count, obj and the presence of extra on the root, and obj as a whole
+    expect(rootListeners()).toBe(3)
+    expect(objListeners()).toBe(1)
+    rerender(<Component show={false} />)
+    // The reads are kept until the snapshot changes.
     act(() => {
-      state.count = 1
+      state.obj.x = 1
     })
-    expect(rendered).toBe(1)
+    expect(rootListeners()).toBe(2)
+    expect(objListeners()).toBe(1)
+    unmount()
+    expect(rootListeners()).toBe(0)
+    expect(objListeners()).toBe(0)
+  })
+
+  it('should keep a notification that a batch holds when a commit in the batch reads more keys', () => {
+    const env = globalThis as {
+      IS_REACT_ACT_ENVIRONMENT?: boolean | undefined
+    }
+    const prev = env.IS_REACT_ACT_ENVIRONMENT
+    env.IS_REACT_ACT_ENVIRONMENT = false
+    const container = document.createElement('div')
+    const root = createRoot(container)
+    try {
+      const state = proxy({ a: 0, b: 0 })
+      const Writer = () => {
+        useLayoutEffect(() => {
+          state.a = 1
+        }, [])
+        return null
+      }
+      const Reader = ({ extra }: { extra: boolean }) => {
+        const tracked = useSnapshot(state)
+        return (
+          <>
+            <div>{tracked.a}</div>
+            {extra && <div>{tracked.b}</div>}
+            {extra && <Writer />}
+          </>
+        )
+      }
+      flushSync(() => root.render(<Reader extra={false} />))
+      // The write to a is held by the batch while the commit subscribes b.
+      batch(() => {
+        flushSync(() => root.render(<Reader extra />))
+      })
+      flushSync(() => {})
+      expect(container).toHaveTextContent('10')
+    } finally {
+      root.unmount()
+      env.IS_REACT_ACT_ENVIRONMENT = prev
+    }
   })
 
   it('should keep a memoized child current when it bails out', () => {
