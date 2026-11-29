@@ -1,5 +1,6 @@
 import {
   useDebugValue,
+  useEffect,
   useLayoutEffect,
   useReducer,
   useState,
@@ -113,15 +114,20 @@ const bump = (hook: Hook) => {
 
 const record = (hook: Hook, node: Node, entry: Entry) => {
   node.log.push(entry)
-  // A read on an installed node after its commit is subscribed in a
-  // microtask, which also checks it.
-  if (node.at === hook.installed) {
+  // Once the component has committed, a read that a commit doesn't install,
+  // such as one in an event handler or in a render that doesn't commit, is
+  // subscribed in a microtask, which also checks it.
+  if (hook.installed !== -1) {
     hook.dirty.add(node)
     if (!hook.queued) {
       hook.queued = true
       queueMicrotask(() => {
         hook.queued = false
-        if (hook.installed !== -1 && install(hook, [...hook.dirty], false)) {
+        if (
+          hook.installed !== -1 &&
+          hook.dirty.size &&
+          install(hook, [...hook.dirty], false)
+        ) {
           bump(hook)
         }
       })
@@ -543,7 +549,9 @@ export function useSnapshot<T extends object>(proxyObject: T): Snapshot<T> {
   inRender = false
   const root = startRender(hook, proxyObject)
   useLayoutEffect(() => commit(hook, root))
-  useLayoutEffect(() => () => uninstall(hook), [hook])
+  // The subscriptions stay while Suspense hides the component, which cleans
+  // up layout effects only, so that a write can make it render again.
+  useEffect(() => () => uninstall(hook), [hook])
   if (process.env.NODE_ENV !== 'production') {
     // eslint-disable-next-line react-hooks/rules-of-hooks
     useDebugValue(root, listPaths)

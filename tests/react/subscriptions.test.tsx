@@ -1,6 +1,8 @@
 import {
   Activity,
+  Suspense,
   memo,
+  startTransition,
   useEffect,
   useLayoutEffect,
   useReducer,
@@ -696,6 +698,63 @@ describe('subscriptions', () => {
     })
     expect(renders).toHaveBeenCalledTimes(2)
   }, 20_000)
+
+  it('should render again when Suspense shows the fallback and a pending promise is replaced', async () => {
+    const state = proxy<{ value: number | Promise<number> }>({ value: 0 })
+    const Reader = () => {
+      const { value } = useSnapshot(state)
+      if (value instanceof Promise) {
+        throw value
+      }
+      return <div>value: {value}</div>
+    }
+    render(
+      <Suspense fallback="loading">
+        <Reader />
+      </Suspense>,
+    )
+    await act(async () => {
+      state.value = new Promise<number>(() => {})
+    })
+    expect(screen.getByText('loading')).toBeInTheDocument()
+    await act(async () => {
+      state.value = 1
+    })
+    expect(screen.getByText('value: 1')).toBeInTheDocument()
+  })
+
+  it('should subscribe a key that a suspended transition reads for the first time', async () => {
+    const state = proxy({ label: 'a', other: 0, ready: false })
+    const Reader = () => {
+      const [show, setShow] = useState(false)
+      const tracked = useSnapshot(state)
+      if (show && !tracked.ready) {
+        throw new Promise(() => {})
+      }
+      return (
+        <button onClick={() => startTransition(() => setShow(true))}>
+          {`${tracked.label}${show ? ' ready' : ''}`}
+        </button>
+      )
+    }
+    render(
+      <Suspense fallback="loading">
+        <Reader />
+      </Suspense>,
+    )
+    // a change that the component didn't read, so the next render takes
+    // a new snapshot that no commit installed
+    act(() => {
+      state.other = 1
+    })
+    fireEvent.click(screen.getByText('a'))
+    await act(() => Promise.resolve())
+    expect(screen.getByText('a')).toBeInTheDocument()
+    await act(async () => {
+      state.ready = true
+    })
+    expect(screen.getByText('a ready')).toBeInTheDocument()
+  })
 
   it('should drop its subscriptions on unmount', () => {
     const state = proxy({ count: 0 })

@@ -147,10 +147,19 @@ const hasOwn = (obj: object, key: string | symbol): boolean =>
 // such a read isn't tracked. Other reads of a proxy don't warn.
 let runningGetter: readonly [get: AnyFunction, key: string | symbol] | undefined
 const warnedGetters = new WeakSet<AnyFunction>()
-const watchedGetters = new WeakMap<AnyFunction, AnyFunction>()
+// A wrapper is kept per getter and key, so that a getter of a snapshot stays
+// the same function, and the warning names the key that it runs under.
+const watchedGetters = new WeakMap<
+  AnyFunction,
+  Map<string | symbol, AnyFunction>
+>()
 
 const watchGetter = (get: AnyFunction, key: string | symbol): AnyFunction => {
-  let watched = watchedGetters.get(get)
+  let byKey = watchedGetters.get(get)
+  if (!byKey) {
+    watchedGetters.set(get, (byKey = new Map()))
+  }
+  let watched = byKey.get(key)
   if (!watched) {
     watched = function (this: unknown) {
       // A copy of a snapshot can take the getter into state.
@@ -165,7 +174,7 @@ const watchGetter = (get: AnyFunction, key: string | symbol): AnyFunction => {
         runningGetter = prev
       }
     }
-    watchedGetters.set(get, watched)
+    byKey.set(key, watched)
   }
   return watched
 }
