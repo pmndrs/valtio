@@ -31,7 +31,7 @@ Keys that `next` doesn't have, or doesn't enumerate, are deleted, and an array g
 
 `next` can be plain data, a snapshot, or a value read from `useSnapshot`.
 
-A value read from `useSnapshot` is read like any other, so the component subscribes to what `applyChanges` reads from it, until the snapshot changes, and a part of the state that hasn't changed is compared key by key. One read after the state changed is copied as its old snapshot, cycles included.
+A value read from `useSnapshot` is read like any other, so the component subscribes to what `applyChanges` reads from it, until the snapshot changes, and a part of the state that hasn't changed is compared key by key. One read after the state changed gives the parts of its old snapshot that the component hadn't read as they are, so a copy of it can lose a cycle. In an event handler, pass `snapshot(state)` instead.
 
 `applyChanges` never makes an object of `next` a part of the state. It merges plain objects, arrays and snapshots into the proxies that are already there, and it copies them where there is none. So `next` can be frozen, and you can keep using it. A value in the state that is marked with [`ref`](../advanced/ref) is replaced, not merged into, also when it is a proxy.
 

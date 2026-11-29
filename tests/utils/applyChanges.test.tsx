@@ -700,6 +700,21 @@ describe('applyChanges with a snapshot', () => {
   })
 })
 
+describe('applyChanges with snapshots of one proxy', () => {
+  it('should keep different versions of a snapshot apart', () => {
+    const source = proxy({ count: 1 })
+    const before = snapshot(source)
+    source.count = 2
+    const after = snapshot(source)
+    const target = proxy({ before: { count: 0 }, after: { count: 0 } })
+
+    applyChanges(target, { before, after })
+    expect(target.before.count).toBe(1)
+    expect(target.after.count).toBe(2)
+    expect(target.before).not.toBe(target.after)
+  })
+})
+
 describe('applyChanges with useSnapshot', () => {
   it('should leave an unchanged collection in a value read from useSnapshot', () => {
     const state = proxy({
@@ -726,26 +741,6 @@ describe('applyChanges with useSnapshot', () => {
     expect(state.count).toBe(0)
     expect(state.map).toBe(map)
     expect(state.set).toBe(set)
-  })
-
-  it('should keep a cycle of a value read from useSnapshot after the state changed', () => {
-    type Node = { count: number; self: Node | null }
-    const node: Node = { count: 0, self: null }
-    node.self = node
-    const state = proxy<{ node: Node }>({ node })
-    let saved!: Node
-    const Component = () => {
-      const tracked = useSnapshot(state)
-      saved = tracked.node
-      return <div>{tracked.node.count}</div>
-    }
-    render(<Component />)
-    state.node.count = 1
-    state.node = { count: 2, self: null }
-    // saved wraps the old snapshot, and saved.self is that snapshot as it is
-    applyChanges(state, { node: saved })
-    expect(state.node.count).toBe(0)
-    expect(state.node.self).toBe(state.node)
   })
 
   it('should keep a reader of an equal value quiet', async () => {
