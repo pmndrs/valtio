@@ -177,7 +177,12 @@ const watchGetter = (
       const prev = runningGetter
       runningGetter = [get, key]
       try {
-        return get.call(this)
+        const result = get.call(this)
+        // A proxy that it returns would let the snapshot change the state.
+        if (proxyStateMap.has(result)) {
+          warnInGetter(true)
+        }
+        return result
       } finally {
         runningGetter = prev
       }
@@ -188,11 +193,11 @@ const watchGetter = (
   return watched
 }
 
-const warnInGetter = () => {
+const warnInGetter = (returned?: boolean) => {
   if (runningGetter && !warnedGetters.has(runningGetter[0])) {
     warnedGetters.add(runningGetter[0])
     console.warn(
-      `The getter ${String(runningGetter[1])} read a proxy while it ran on a snapshot, so the read isn't tracked. Read the state through \`this\`, not through a closure or an object marked with \`ref\`.`,
+      `The getter ${String(runningGetter[1])} ${returned ? "returned a proxy while it ran on a snapshot, so the snapshot can change the state through it, and reads of it aren't tracked" : "read a proxy while it ran on a snapshot, so the read isn't tracked"}. Read the state through \`this\`, not through a closure or an object marked with \`ref\`.`,
     )
   }
 }

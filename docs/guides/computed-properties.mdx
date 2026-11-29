@@ -190,7 +190,7 @@ snap.doubled = 2
 
 A setter called on the proxy runs with the proxy as `this`, so `this.count = newValue / 2` writes the state, and subscribers are notified.
 
-A change that a setter makes without writing a value to the state, such as `this.date.setTime(value)` on an object that isn't proxied, is only notified. The assignment notifies the setter's key, which a component hears once it has subscribed, when it commits. So such a change made before that, such as in a child's layout effect, isn't seen until the component renders again. Write a value instead, such as `this.date = new Date(value)`.
+A change that a setter makes without writing a value to the state, such as `this.date.setTime(value)` on an object that isn't proxied, is only notified. The assignment notifies the setter's key, which a component hears once it has subscribed, when it commits. A component that reads only another getter that uses the object doesn't hear it. So such a change made before the commit, such as in a child's layout effect, isn't seen until the component renders again. Write a value instead, such as `this.date = new Date(value)`.
 
 A snapshot leaves the setter out, so `snap.doubled = 2` is a compile error, and fails at runtime in strict mode.
 

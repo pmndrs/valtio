@@ -358,6 +358,24 @@ describe('snapshot getters', () => {
     consoleWarn.mockRestore()
   })
 
+  it('[DEV-ONLY] should warn once when a getter returns a proxy while it runs on a snapshot', () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const child = proxy({ count: 0 })
+    const state = proxy({
+      get selected() {
+        return child
+      },
+    })
+    const snap = snapshot(state)
+    expect(snap.selected).toBe(child)
+    expect(snap.selected).toBe(child)
+    const messages = consoleWarn.mock.calls.map(([message]) => String(message))
+    consoleWarn.mockRestore()
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toContain('selected')
+    expect(messages[0]).toContain('returned a proxy')
+  })
+
   it('[DEV-ONLY] should name ref when a getter reads a proxy marked with ref through this', () => {
     const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const state = proxy({
