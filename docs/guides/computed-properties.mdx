@@ -45,6 +45,8 @@ A snapshot has the getter, not its value. Each call of `snap.doubled` runs it wi
 
 With `useSnapshot`, `this` is the tracked snapshot, so a component re-renders when something that the getter reads through `this` changes, and not for the rest of the state.
 
+Anything else that a getter depends on isn't tracked: an object that isn't proxied and is changed in place, such as a `Date`, a native `Map` or an object marked with `ref`, a variable outside the state, or the time. A component doesn't see the getter's new value until it renders again for something else. Keep what a getter depends on in the state, and write a new value instead of changing an object in place.
+
 <br />
 
 <blockquote className="note">
