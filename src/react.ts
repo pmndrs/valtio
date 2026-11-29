@@ -361,12 +361,15 @@ const checkPending = (hook: Hook) => {
       return false
     }
     seen.add(node)
-    const start = node.at === hook.installed ? node.done : 0
-    if (
-      (node.reached && !node.log.length && snapshot(node.p) !== node.s) ||
-      node.log.some((entry, i) => i >= start && isStale(node, entry))
-    ) {
+    if (node.reached && !node.log.length && snapshot(node.p) !== node.s) {
       return true
+    }
+    // Only the entries that aren't installed yet are compared.
+    const start = node.at === hook.installed ? node.done : 0
+    for (let i = start; i < node.log.length; i++) {
+      if (isStale(node, node.log[i]!)) {
+        return true
+      }
     }
     for (const kid of node.kids.values()) {
       if (visit(kid)) {
