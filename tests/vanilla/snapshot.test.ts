@@ -304,6 +304,23 @@ describe('snapshot getters', () => {
     expect(state.count).toBe(2)
   })
 
+  it('should not let a getter result change the state', () => {
+    const state = proxy({
+      todos: [{ done: false }, { done: true }],
+      get open() {
+        return this.todos.filter((todo) => !todo.done)
+      },
+    })
+    const callback = vi.fn()
+    subscribe(state, callback)
+    const snap = snapshot(state) as typeof state
+    expect(() => {
+      snap.open[0]!.done = true
+    }).toThrow(TypeError)
+    expect(state.todos[0]!.done).toBe(false)
+    expect(callback).not.toHaveBeenCalled()
+  })
+
   it('should keep a key with only a setter as an accessor without a getter', () => {
     const state = proxy({
       set value(_value: number) {},
