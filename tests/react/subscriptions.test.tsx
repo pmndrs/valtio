@@ -674,7 +674,7 @@ describe('subscriptions', () => {
     consoleWarn.mockRestore()
   })
 
-  it('should not re-render for a key with only a setter', () => {
+  it('should not re-render a reader of a key with only a setter for a write to another key', () => {
     const state = proxy({
       count: 0,
       set value(_value: number) {},
