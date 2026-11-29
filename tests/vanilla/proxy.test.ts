@@ -1188,3 +1188,24 @@ describe('change detection with snapshot identity', () => {
     expect(snapshot(state)).toBe(before)
   })
 })
+
+describe('prototype', () => {
+  it('[DEV-ONLY] should warn when the prototype of a proxy changes', () => {
+    const messages: unknown[] = []
+    const consoleWarn = vi
+      .spyOn(console, 'warn')
+      .mockImplementation((message) => {
+        messages.push(message)
+      })
+    const state = proxy(Object.create({ name: 'Alice' })) as {
+      __proto__: object
+      name: string
+    }
+    state.__proto__ = { name: 'Bob' }
+    Object.setPrototypeOf(state, { name: 'Carl' })
+    consoleWarn.mockRestore()
+    expect(messages).toHaveLength(2)
+    expect(String(messages[0])).toContain('prototype')
+    expect(state.name).toBe('Carl')
+  })
+})

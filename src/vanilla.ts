@@ -209,6 +209,14 @@ const createHandlerDefault = <T extends object>(
       warnInGetter()
       return Reflect.get(target, key, receiver)
     },
+    // Assigning __proto__ comes here too. Keys don't hear the change, so a
+    // component that read an inherited value doesn't see it.
+    setPrototypeOf(target: T, prototype: object | null) {
+      console.warn(
+        'Changing the prototype of a proxy is not supported. A component or a subscriber of keys does not see it. Assign a new object instead.',
+      )
+      return Reflect.setPrototypeOf(target, prototype)
+    },
   }),
   deleteProperty(target: T, key: string | symbol) {
     const hadKey = hasOwn(target, key)

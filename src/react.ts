@@ -362,7 +362,8 @@ const uninstall = (hook: Hook) => {
 }
 
 // Checks the reads that aren't installed yet, of a render that hasn't
-// committed, or late reads. It moves the counter if one is stale.
+// committed, or late reads. It moves the counter if one is stale. While a
+// render that hasn't committed is pending, it walks that render's objects.
 const checkPending = (hook: Hook) => {
   if (hook.stale || (hook.root === hook.committed && !hook.dirty.size)) {
     return
