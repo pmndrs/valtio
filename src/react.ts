@@ -87,11 +87,23 @@ const ownValue = (obj: object, key: Key): unknown => {
   return desc ? ('value' in desc ? desc.value : GETTER) : NONE
 }
 
+const getterOf = (obj: object, key: Key) =>
+  Reflect.getOwnPropertyDescriptor(obj, key)?.get
+
 const isStale = (node: Node, [kind, key]: Entry): boolean => {
   const p = node.p
   switch (kind) {
-    case VALUE:
-      return !Object.is(node.values.get(key!), ownValue(p, key!))
+    case VALUE: {
+      const value = ownValue(p, key!)
+      // A getter that is defined anew is a different function. It is told
+      // through the current snapshot, which has the same function as long as
+      // the getter isn't defined anew, also with the development wrapper.
+      return (
+        !Object.is(node.values.get(key!), value) ||
+        (value === GETTER &&
+          getterOf(snapshot(p), key!) !== getterOf(node.s, key!))
+      )
+    }
     case IN:
       return node.ins.get(key!) !== Reflect.has(p, key!)
     case OWN:

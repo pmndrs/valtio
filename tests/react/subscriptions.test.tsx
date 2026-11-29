@@ -492,6 +492,38 @@ describe('subscriptions', () => {
     expect(screen.getByText('value: 2')).toBeInTheDocument()
   })
 
+  it("should show a getter that a setter defines anew in a child's layout effect before paint", () => {
+    const state = proxy({
+      get label() {
+        return 'a'
+      },
+      set label(value: string) {
+        Object.defineProperty(this, 'label', {
+          get: () => value,
+          set: Object.getOwnPropertyDescriptor(this, 'label')!.set!,
+          enumerable: true,
+          configurable: true,
+        })
+      },
+    })
+    const Writer = () => {
+      useLayoutEffect(() => {
+        state.label = 'b'
+      }, [])
+      return null
+    }
+    const Reader = () => {
+      const tracked = useSnapshot(state)
+      return (
+        <>
+          <div>label: {tracked.label}</div>
+          <Writer />
+        </>
+      )
+    }
+    expect(renderBeforePaint(<Reader />)).toBe('label: b')
+  })
+
   it('should re-render when an own property shadows an inherited one', () => {
     class State {
       label() {
