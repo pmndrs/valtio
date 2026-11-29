@@ -246,8 +246,10 @@ const install = (hook: Hook, from: Node[], prune: boolean): boolean => {
       return
     }
     seen.add(node)
-    // A node that is only passed on is used as a whole.
-    if (node.reached && !node.log.length) {
+    // A node that the committed render only passes on is used as a whole.
+    // A microtask doesn't decide that, because a render that is still going
+    // on, or a later read, can read under the node.
+    if (prune && node.reached && !node.log.length) {
       node.whole = true
       node.log.push([WHOLE])
     }

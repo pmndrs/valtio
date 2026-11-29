@@ -393,6 +393,28 @@ describe('snapshot getters', () => {
     expect(messages[0]).toContain('The getter b ')
   })
 
+  it('[DEV-ONLY] should name the key of a getter that a copy of a snapshot takes into state', () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const other = proxy({ count: 1 })
+    const source = proxy({
+      get a() {
+        return other.count
+      },
+    })
+    const destination = proxy(
+      Object.defineProperty(
+        {},
+        'b',
+        Object.getOwnPropertyDescriptor(snapshot(source), 'a')!,
+      ) as { b: number },
+    )
+    expect(snapshot(destination).b).toBe(1)
+    const messages = consoleWarn.mock.calls.map(([message]) => message)
+    consoleWarn.mockRestore()
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toContain('The getter b ')
+  })
+
   it('[DEV-ONLY] should not warn for a getter that a copy of a snapshot takes into state', () => {
     const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const source = proxy({

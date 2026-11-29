@@ -756,6 +756,31 @@ describe('subscriptions', () => {
     expect(screen.getByText('a ready')).toBeInTheDocument()
   })
 
+  it('should not use an object that a late read only reaches as a whole', async () => {
+    const state = proxy({ label: 'a', item: { name: 'n', age: 0 } })
+    const renders = vi.fn()
+    let reached: unknown
+    const Component = () => {
+      const tracked = useSnapshot(state)
+      renders()
+      return (
+        <button onClick={() => (reached = tracked.item)}>
+          {tracked.label}
+        </button>
+      )
+    }
+    render(<Component />)
+    // a read after the commit, which reaches the item and reads nothing
+    // under it, as a render that is still going on can before its child
+    fireEvent.click(screen.getByText('a'))
+    await act(() => Promise.resolve())
+    expect(reached).toBeDefined()
+    act(() => {
+      state.item.age++
+    })
+    expect(renders).toHaveBeenCalledTimes(1)
+  })
+
   it('should drop its subscriptions on unmount', () => {
     const state = proxy({ count: 0 })
     let rendered = 0

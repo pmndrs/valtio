@@ -154,7 +154,15 @@ const watchedGetters = new WeakMap<
   Map<string | symbol, AnyFunction>
 >()
 
-const watchGetter = (get: AnyFunction, key: string | symbol): AnyFunction => {
+// The getter that a wrapper runs, so that a wrapper that a copy of a snapshot
+// took into state isn't wrapped again.
+const unwatchedGetters = new WeakMap<AnyFunction, AnyFunction>()
+
+const watchGetter = (
+  wrapped: AnyFunction,
+  key: string | symbol,
+): AnyFunction => {
+  const get = unwatchedGetters.get(wrapped) || wrapped
   let byKey = watchedGetters.get(get)
   if (!byKey) {
     watchedGetters.set(get, (byKey = new Map()))
@@ -174,6 +182,7 @@ const watchGetter = (get: AnyFunction, key: string | symbol): AnyFunction => {
         runningGetter = prev
       }
     }
+    unwatchedGetters.set(watched, get)
     byKey.set(key, watched)
   }
   return watched
