@@ -108,11 +108,18 @@ const keysOf = (obj: object): [key: string | symbol, isValue: boolean][] =>
       : []
   })
 
+// What an object of `data` is known by. A snapshot is known by its brand,
+// which a value read from `useSnapshot` forwards. A snapshot graph has one
+// snapshot of each proxy, so an object of a snapshot and a value that wraps
+// it are one object, and a cycle through both stays one.
+const identityOf = (obj: AnyObject): unknown =>
+  isSnapshot(obj) ? obj[snapshotBrand] : obj
+
 const apply = (proxyObject: AnyObject, data: AnyObject): void => {
   // The objects of `data` that are merged, with the proxies they went into.
-  const merged = new Map<object, Set<object>>()
+  const merged = new Map<unknown, Set<object>>()
   // The objects of `data` that are copied, with their copy.
-  const copies = new Map<object, object>()
+  const copies = new Map<unknown, object>()
   // The writes are collected first, so that an error leaves the state as it
   // was.
   const writes: (() => void)[] = []
@@ -122,7 +129,7 @@ const apply = (proxyObject: AnyObject, data: AnyObject): void => {
     if (!isData(value)) {
       return value
     }
-    let result = copies.get(value) as AnyObject | undefined
+    let result = copies.get(identityOf(value)) as AnyObject | undefined
     if (!result) {
       if (isSnapshot(value)) {
         assertNoCollection(value)
@@ -131,7 +138,7 @@ const apply = (proxyObject: AnyObject, data: AnyObject): void => {
         ? // the length keeps the holes at the end
           new Array(value.length)
         : Object.create(Object.getPrototypeOf(value))
-      copies.set(value, result!)
+      copies.set(identityOf(value), result!)
       for (const [key, isValue] of keysOf(value)) {
         // A property is defined, because an assignment would run a setter
         // of a class. An accessor comes with its object.
@@ -153,9 +160,9 @@ const apply = (proxyObject: AnyObject, data: AnyObject): void => {
   }
 
   const merge = (target: AnyObject, next: AnyObject): void => {
-    let targets = merged.get(next)
+    let targets = merged.get(identityOf(next))
     if (!targets) {
-      merged.set(next, (targets = new Set()))
+      merged.set(identityOf(next), (targets = new Set()))
     }
     if (targets.has(target)) {
       // a cycle

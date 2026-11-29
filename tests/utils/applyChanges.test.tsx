@@ -728,6 +728,26 @@ describe('applyChanges with useSnapshot', () => {
     expect(state.set).toBe(set)
   })
 
+  it('should keep a cycle of a value read from useSnapshot after the state changed', () => {
+    type Node = { count: number; self: Node | null }
+    const node: Node = { count: 0, self: null }
+    node.self = node
+    const state = proxy<{ node: Node }>({ node })
+    let saved!: Node
+    const Component = () => {
+      const tracked = useSnapshot(state)
+      saved = tracked.node
+      return <div>{tracked.node.count}</div>
+    }
+    render(<Component />)
+    state.node.count = 1
+    state.node = { count: 2, self: null }
+    // saved wraps the old snapshot, and saved.self is that snapshot as it is
+    applyChanges(state, { node: saved })
+    expect(state.node.count).toBe(0)
+    expect(state.node.self).toBe(state.node)
+  })
+
   it('should keep a reader of an equal value quiet', async () => {
     const state = proxy({ nested: { count: 0, text: 'a' } })
     const renderFn = vi.fn()
