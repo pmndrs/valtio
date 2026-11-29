@@ -80,10 +80,14 @@ A value read from `useSnapshot` is the component's tracking object, not the snap
 state.history.push(ref(snapshot(state)))
 ```
 
-So does an assignment of a value that isn't proxied, such as a collection: `state.map = tracked.map` stores the tracking object of a `proxyMap`. Create a new collection from a snapshot instead:
+So does an assignment of a value that isn't proxied, such as a collection: `state.map = tracked.map` stores the tracking object of a `proxyMap`. Create a new collection from the entries of a snapshot instead:
 
 ```js
-state.map = proxyMap(snapshot(source).map)
+import { deepClone, proxyMap } from 'valtio/utils'
+
+state.map = proxyMap(
+  [...snapshot(source).map].map(([key, value]) => [key, deepClone(value)]),
+)
 ```
 
 ## Checking for a `ref`
