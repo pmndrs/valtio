@@ -190,7 +190,7 @@ A component re-renders when something that it read from the tracked snapshot cha
 
 - **A value**, such as `tracked.count`: when the key is set to another value, or deleted. A write re-renders also when a later write sets the value back before the render, such as in one `batch`.
 - **A key's presence**, such as `'count' in tracked`, or the list of keys, such as `Object.keys(tracked)`: when a key is added or deleted.
-- **An object that the component only passes on**, such as an effect dependency or a prop, without reading under it: when anything under it changes. Reads are kept with an object of the snapshot until something under it changes, so an object that an earlier render read under still counts as read under. Call `trackKey(tracked.obj)` from `valtio/react` for an object whose identity matters.
+- **An object that the component only passes on**, such as an effect dependency or a prop, without reading under it: when anything under it changes. Reads are kept with an object of the snapshot until something under it changes, so an object that an earlier render read under still counts as read under. Call `trackKey(tracked.obj)` from `valtio/react` for an object whose identity matters. The object that `useSnapshot` returns isn't passed on in this sense: a component that reads nothing from it subscribes to nothing, so call `trackKey(useSnapshot(state))` to use it as a whole.
 - **A getter**: when something that it reads through `this` changes. The getter runs on each read.
 - **Nothing**: a component that reads nothing doesn't re-render for the state.
 
