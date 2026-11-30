@@ -529,6 +529,26 @@ describe('applyChanges with a snapshot', () => {
     expect(state.double).toBe(6)
   })
 
+  it('should not run a getter of a snapshot, also where the proxy has a value', () => {
+    let runs = 0
+    const source = proxy({
+      count: 1,
+      get double() {
+        runs++
+        return this.count * 2
+      },
+    })
+    const snap = snapshot(source)
+    const state = proxy({ count: 0, double: 0 })
+    const other = proxy<{ count: number; double?: number }>({ count: 0 })
+
+    applyChanges(state, snap)
+    applyChanges(other, snap)
+    expect(runs).toBe(0)
+    expect(state).toEqual({ count: 1, double: 0 })
+    expect(other).toEqual({ count: 1 })
+  })
+
   it('should not run a getter to find out what changed', () => {
     const state = proxy({
       count: 1,
@@ -670,9 +690,79 @@ describe('applyChanges with a snapshot', () => {
     expect(state.node!.name).toBe('a')
     expect(state.node!.self).toBe(state.node)
   })
+
+  it('should tell -0 from 0 when it compares a snapshot with the current one', () => {
+    const state = proxy({ n: -0 })
+    const saved = snapshot(state)
+    state.n = 0
+    snapshot(state)
+
+    applyChanges(state, saved)
+    expect(Object.is(state.n, -0)).toBe(true)
+  })
+
+  it('should tell an enumerable key from a non-enumerable one when it compares a snapshot with the current one', () => {
+    const state = proxy(
+      Object.defineProperty({ x: 1 }, 'hidden', {
+        value: 2,
+        writable: true,
+        configurable: true,
+        enumerable: false,
+      }) as { x: number; hidden?: number },
+    )
+    const saved = snapshot(state)
+    delete state.hidden
+    state.hidden = 2
+    snapshot(state)
+
+    applyChanges(state, saved)
+    expect(Object.hasOwn(state, 'hidden')).toBe(false)
+  })
+})
+
+describe('applyChanges with snapshots of one proxy', () => {
+  it('should keep different versions of a snapshot apart', () => {
+    const source = proxy({ count: 1 })
+    const before = snapshot(source)
+    source.count = 2
+    const after = snapshot(source)
+    const target = proxy({ before: { count: 0 }, after: { count: 0 } })
+
+    applyChanges(target, { before, after })
+    expect(target.before.count).toBe(1)
+    expect(target.after.count).toBe(2)
+    expect(target.before).not.toBe(target.after)
+  })
 })
 
 describe('applyChanges with useSnapshot', () => {
+  it('should leave an unchanged collection in a value read from useSnapshot', () => {
+    const state = proxy({
+      count: 0,
+      map: proxyMap([['a', 1]]),
+      set: proxySet([1]),
+    })
+    let tracked!: typeof state
+    const Component = () => {
+      tracked = useSnapshot(state) as typeof state
+      return null
+    }
+    render(<Component />)
+    const callback = vi.fn()
+    subscribe(state, callback)
+
+    applyChanges(state, tracked)
+    expect(callback).not.toHaveBeenCalled()
+
+    // a change at the root makes it compare the collections
+    const { map, set } = state
+    state.count = 1
+    applyChanges(state, tracked)
+    expect(state.count).toBe(0)
+    expect(state.map).toBe(map)
+    expect(state.set).toBe(set)
+  })
+
   it('should keep a reader of an equal value quiet', async () => {
     const state = proxy({ nested: { count: 0, text: 'a' } })
     const renderFn = vi.fn()

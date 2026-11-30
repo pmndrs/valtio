@@ -41,16 +41,18 @@ state.count = 10
 console.log(snap.doubled) // 2
 ```
 
-When you call `state.doubled` on the `state` proxy, it is not cached, and will be re-calculated on every call (if you must cache this result, see the section below on `proxy-memoize`).
+A snapshot has the getter, not its value. Each call of `snap.doubled` runs it with the snapshot as `this`, so it reads the snapshot's `count`. Nothing caches the result, on the proxy or on a snapshot (if you must cache it, see the section below on `proxy-memoize`).
 
-However, when you make a snapshot, calls to `snap.doubled` are effectively cached, because the value of an object getter is copied during the snapshot process.
+With `useSnapshot`, `this` is the tracked snapshot, so a component re-renders when something that the getter reads through `this` changes, and not for the rest of the state.
+
+Anything else that a getter depends on isn't tracked: an object that isn't proxied and is changed in place, such as a `Date`, a native `Map` or an object marked with `ref`, a variable outside the state, or the time. A component doesn't see the getter's new value until it renders again for something else. Keep what a getter depends on in the state, and write a new value instead of changing an object in place.
 
 <br />
 
 <blockquote className="note">
 ℹ️ &nbsp; Note
 
-In the current implementation a computed property should only reference \*\*\_sibling\*\*\* properties, otherwise you'll encounter weird bugs. For example:
+A computed property should read the state only through `this`, which reaches its own object and what is under it. For example:
 
 </blockquote>
 
@@ -105,6 +107,18 @@ const greetings = proxy({
 })
 ```
 
+```js
+const state = proxy({
+  count: 1,
+  // WRONG - `state` is the live proxy, so a snapshot doesn't keep this
+  // value, and a component doesn't re-render for it. In development, it
+  // warns when it runs on a snapshot.
+  get doubled() {
+    return state.count * 2
+  },
+})
+```
+
 A workaround to it is to attach the related object as a property.
 
 ```js
@@ -155,10 +169,10 @@ Setters are also supported:
 const state = proxy({
   count: 1,
   get doubled() {
-    return state.count * 2
+    return this.count * 2
   },
   set doubled(newValue) {
-    state.count = newValue / 2
+    this.count = newValue / 2
   },
 })
 
@@ -172,13 +186,15 @@ console.log(snap.doubled) // 4
 
 // And setter calls on the snapshot fail as expected
 // compile error: Cannot assign to 'doubled' because it is a read-only property.
-// runtime error: TypeError: Cannot assign to read only property 'doubled' of object '#<Object>'
+// runtime error: TypeError: Cannot set property doubled of #<Object> which has only a getter
 snap.doubled = 2
 ```
 
-As with getters, setter calls within `set doubled` (i.e. `this.count = newValue / 2`) are themselves invoked against the `state` proxy, so the new `count` value will be correctly updated (and subscribers/snapshots notified of the new change).
+A setter called on the proxy runs with the proxy as `this`, so `this.count = newValue / 2` writes the state, and subscribers are notified.
 
-If you make a snapshot, all properties become readonly, so `snap.doubled = 2` will be a compile error, and will also fail at runtime because `snapshot` objects are frozen.
+A change that a setter makes without writing a value to the state, such as `this.date.setTime(value)` on an object that isn't proxied, is only notified. The assignment notifies the setter's key, which a component hears once it has subscribed, when it commits. A component that reads only another getter that uses the object doesn't hear it. So such a change made before the commit, such as in a child's layout effect, isn't seen until the component renders again. Write a value instead, such as `this.date = new Date(value)`.
+
+A snapshot leaves the setter out, so `snap.doubled = 2` is a compile error, and fails at runtime in strict mode.
 
 ## Class getters and setters
 
@@ -205,30 +221,28 @@ console.log(state.count) // 2
 console.log(snap.doubled) // 2
 ```
 
-Similar to object getters, class getters on the `state` proxy are not cached.
+As with object getters, class getters aren't cached, on the `state` proxy or on a snapshot. Each access to `snap.doubled` runs the getter. As mentioned in the `snapshot` docs, this should be fine because the expectation is that getters are as cheap to evaluate as they would be to cache.
 
-However, unlike object getters, class getters on the `snapshot` object are not cached, and are re-evaulated on every access to `snap.doubled`. As mentioned in the `snapshot` docs, this should be fine because the expectation is that getters are as cheap to evaluate as they would be to cache.
-
-Also unlike object setters on snapshots (which immediately fail at runtime when called), class setters on snapshots will technically start evaluating, but any mutations they do internally (i.e. `this.count = newValue / 2`) will then fail at runtime because `this` will be a snapshot instance and the snapshots are frozen by `Object.freeze`.
+Unlike object setters, a class setter is on the prototype, so a snapshot has it too. Calling it on a snapshot starts running it, and the mutations that it makes (i.e. `this.count = newValue / 2`) then fail at runtime, because the properties of a snapshot are read-only.
 
 ## State usage tracking with `proxy-memoize`
 
-If you need to cache getter results even for the `state` proxy itself, you can use Valtio's sister project [proxy-memoize](https://github.com/dai-shi/proxy-memoize).
+If you need to cache a computed result, you can use Valtio's sister project [proxy-memoize](https://github.com/dai-shi/proxy-memoize) with snapshots.
 
-`proxy-memoize` uses a similar usage-based tracking approach as Valtio's `snapshot` function, so it will only re-calculate the getter if fields accessed by the getter logic have actually changed.
+`proxy-memoize` tracks which fields a function reads, so it only re-calculates when one of them has changed.
 
 ```js
 import { memoize } from 'proxy-memoize'
 
-const memoizedDoubled = memoize((snap) => snap.count * 2)
+const selectDoubled = memoize((snap) => snap.count * 2)
 
-const state = proxy({
-  count: 1,
-  text: 'hello',
-  get doubled() {
-    return memoizedDoubled(snapshot(state))
-  },
-})
+const state = proxy({ count: 1, text: 'hello' })
+
+// in a component
+const doubled = selectDoubled(useSnapshot(state))
+
+// or outside React
+const doubled = selectDoubled(snapshot(state))
 ```
 
 With this implementation, when `text` property changes (but `count` has not), the memoized function won't be re-executed.
@@ -239,6 +253,6 @@ You can use `this` inside of getters and setters, however you should be familiar
 
 So if you call `state.doubled`, then `this` will be the `state` proxy.
 
-And if you call `snap.doubled`, then `this` will be the snapshot object (except for object getters & setters, where the current value is copied during the snapshot process, so object getters & setters are never invoked on snapshots).
+And if you call `snap.doubled`, then `this` will be the snapshot object, or the tracked snapshot when it comes from `useSnapshot`.
 
-Despite this nuance, you should be able to use `this` as you would expect, and things will "just work".
+So you should be able to use `this` as you would expect, and things will "just work".

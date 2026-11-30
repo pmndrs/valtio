@@ -72,6 +72,24 @@ subscribe(child, () => {
 
 Use `ref(existingProxy)` deliberately, because it affects how that proxy identity participates in later proxy composition.
 
+## `ref` keeps what it is given
+
+A value read from `useSnapshot` is the component's tracking object, not the snapshot, so `ref(tracked.item)` stores that object, which keeps the component's tracking state in memory, also after it unmounts. To store a snapshot, wrap the one that `snapshot()` returns:
+
+```js
+state.history.push(ref(snapshot(state)))
+```
+
+So does an assignment of a value that isn't proxied, such as a collection: `state.map = tracked.map` stores the tracking object of a `proxyMap`. Create a new collection from the entries of a snapshot instead:
+
+```js
+import { deepClone, proxyMap } from 'valtio/utils'
+
+state.map = proxyMap(
+  [...snapshot(source).map].map(([key, value]) => [key, deepClone(value)]),
+)
+```
+
 ## Checking for a `ref`
 
 `unstable_isRef` checks whether an object is marked with `ref`:

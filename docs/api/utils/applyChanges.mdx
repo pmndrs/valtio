@@ -26,10 +26,13 @@ An assignment such as `state.user = nextUser` replaces the object, so a subscrip
 `applyChanges` keeps the objects that are in the state and writes into them, so their subscriptions stay, and a subscription to a value that didn't change isn't notified.
 
 Keys that `next` doesn't have, or doesn't enumerate, are deleted, and an array gets the length of the array in `next`. Getters and setters are neither written nor deleted, also those of a class. The exception is an array that gets shorter: its new length removes every index beyond it, also one that has a getter.
+A getter of `next`, such as one of a snapshot, isn't run, and its key is skipped, so the proxy keeps what it has under that key, also a value. An object that is copied keeps its getters.
 
 ## What `next` can be
 
 `next` can be plain data, a snapshot, or a value read from `useSnapshot`.
+
+A value read from `useSnapshot` is read like any other, so the component subscribes to what `applyChanges` reads from it, until the snapshot changes, and a part of the state that hasn't changed is compared key by key. One read after the state changed gives the parts of its old snapshot that the component hadn't read as they are, so a copy of it can lose a cycle or an object that two keys share. In an event handler, pass `snapshot(state)` instead, and to restore an earlier state, keep `snapshot(state)` from that time.
 
 `applyChanges` never makes an object of `next` a part of the state. It merges plain objects, arrays and snapshots into the proxies that are already there, and it copies them where there is none. So `next` can be frozen, and you can keep using it. A value in the state that is marked with [`ref`](../advanced/ref) is replaced, not merged into, also when it is a proxy.
 

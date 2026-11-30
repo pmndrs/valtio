@@ -243,6 +243,217 @@ describe('snapshot', () => {
   })
 })
 
+describe('snapshot getters', () => {
+  it('should run a getter on each read, with the snapshot as this', () => {
+    const compute = vi.fn((count: number) => count * 2)
+    const state = proxy({
+      count: 1,
+      get doubled() {
+        return compute(this.count)
+      },
+    })
+    const snap = snapshot(state)
+    expect(compute).not.toHaveBeenCalled()
+
+    expect(snap.doubled).toBe(2)
+    expect(snap.doubled).toBe(2)
+    expect(compute).toHaveBeenCalledTimes(2)
+
+    state.count = 2
+    expect(snap.doubled).toBe(2)
+    expect(snapshot(state).doubled).toBe(4)
+  })
+
+  it('should give an object from a getter a new identity on each read', () => {
+    const state = proxy({
+      count: 1,
+      get box() {
+        return { count: this.count }
+      },
+    })
+    const snap = snapshot(state)
+    expect(snap.box).toEqual({ count: 1 })
+    expect(snap.box).not.toBe(snap.box)
+  })
+
+  it('should throw from a getter on read, not from snapshot()', () => {
+    const state = proxy({
+      get failing(): number {
+        throw new Error('failed')
+      },
+    })
+    const snap = snapshot(state)
+    expect(() => snap.failing).toThrow('failed')
+  })
+
+  it('should leave the setter out', () => {
+    const state = proxy({
+      count: 1,
+      get doubled() {
+        return this.count * 2
+      },
+      set doubled(value: number) {
+        this.count = value / 2
+      },
+    })
+    const snap = snapshot(state) as { doubled: number }
+    expect(() => {
+      snap.doubled = 4
+    }).toThrow(TypeError)
+    state.doubled = 4
+    expect(state.count).toBe(2)
+  })
+
+  it('should not let a getter result change the state', () => {
+    const state = proxy({
+      todos: [{ done: false }, { done: true }],
+      get open() {
+        return this.todos.filter((todo) => !todo.done)
+      },
+    })
+    const callback = vi.fn()
+    subscribe(state, callback)
+    const snap = snapshot(state) as typeof state
+    expect(() => {
+      snap.open[0]!.done = true
+    }).toThrow(TypeError)
+    expect(state.todos[0]!.done).toBe(false)
+    expect(callback).not.toHaveBeenCalled()
+  })
+
+  it('should keep a key with only a setter as an accessor without a getter', () => {
+    const state = proxy({
+      set value(_value: number) {},
+    })
+    const snap = snapshot(state) as { value?: number }
+    const desc = Object.getOwnPropertyDescriptor(snap, 'value')!
+    expect('value' in desc).toBe(false)
+    expect(desc.get).toBeUndefined()
+    expect(desc.set).toBeUndefined()
+    expect(snap.value).toBeUndefined()
+  })
+
+  it('[DEV-ONLY] should warn once when a getter reads a proxy while it runs on a snapshot', () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const state = proxy({
+      count: 1,
+      get closure(): number {
+        return state.count * 2
+      },
+      get viaThis(): number {
+        return this.count * 2
+      },
+    })
+    expect(state.closure).toBe(2)
+    expect(consoleWarn).not.toHaveBeenCalled()
+
+    const snap = snapshot(state)
+    expect(snap.viaThis).toBe(2)
+    expect(consoleWarn).not.toHaveBeenCalled()
+
+    expect(snap.closure).toBe(2)
+    expect(snap.closure).toBe(2)
+    expect(consoleWarn).toHaveBeenCalledTimes(1)
+    expect(consoleWarn.mock.calls[0]![0]).toContain('closure')
+    consoleWarn.mockRestore()
+  })
+
+  it('[DEV-ONLY] should warn once when a getter returns a proxy while it runs on a snapshot', () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const child = proxy({ count: 0 })
+    const state = proxy({
+      get selected() {
+        return child
+      },
+    })
+    const snap = snapshot(state)
+    expect(snap.selected).toBe(child)
+    expect(snap.selected).toBe(child)
+    const messages = consoleWarn.mock.calls.map(([message]) => String(message))
+    consoleWarn.mockRestore()
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toContain('selected')
+    expect(messages[0]).toContain('returned a proxy')
+  })
+
+  it('[DEV-ONLY] should name ref when a getter reads a proxy marked with ref through this', () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const state = proxy({
+      child: ref(proxy({ count: 1 })),
+      get count() {
+        return this.child.count
+      },
+    })
+    expect(snapshot(state).count).toBe(1)
+    const messages = consoleWarn.mock.calls.map(([message]) => message)
+    consoleWarn.mockRestore()
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toContain('an object marked with `ref`')
+  })
+
+  it('[DEV-ONLY] should name the key that a getter runs under when it warns', () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const other = proxy({ count: 1 })
+    const get = () => other.count
+    const state = proxy(
+      Object.defineProperties(
+        {},
+        {
+          a: { get, enumerable: true, configurable: true },
+          b: { get, enumerable: true, configurable: true },
+        },
+      ) as { a: number; b: number },
+    )
+    expect(snapshot(state).b).toBe(1)
+    const messages = consoleWarn.mock.calls.map(([message]) => message)
+    consoleWarn.mockRestore()
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toContain('The getter b ')
+  })
+
+  it('[DEV-ONLY] should name the key of a getter that a copy of a snapshot takes into state', () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const other = proxy({ count: 1 })
+    const source = proxy({
+      get a() {
+        return other.count
+      },
+    })
+    const destination = proxy(
+      Object.defineProperty(
+        {},
+        'b',
+        Object.getOwnPropertyDescriptor(snapshot(source), 'a')!,
+      ) as { b: number },
+    )
+    expect(snapshot(destination).b).toBe(1)
+    const messages = consoleWarn.mock.calls.map(([message]) => message)
+    consoleWarn.mockRestore()
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toContain('The getter b ')
+  })
+
+  it('[DEV-ONLY] should not warn for a getter that a copy of a snapshot takes into state', () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const source = proxy({
+      count: 1,
+      get doubled(): number {
+        return this.count * 2
+      },
+    })
+    const desc = Object.getOwnPropertyDescriptor(snapshot(source), 'doubled')!
+    const destination = proxy(
+      Object.defineProperty({ count: 2 }, 'doubled', desc) as {
+        count: number
+        doubled: number
+      },
+    )
+    expect(destination.doubled).toBe(4)
+    expect(consoleWarn).not.toHaveBeenCalled()
+    consoleWarn.mockRestore()
+  })
+})
+
 describe('snapshot brand', () => {
   const message =
     'Cannot assign a Valtio snapshot into a proxy. Copy it with deepClone(), merge it with applyChanges(), or wrap it with ref() to store it as is.'
