@@ -529,6 +529,26 @@ describe('applyChanges with a snapshot', () => {
     expect(state.double).toBe(6)
   })
 
+  it('should not run a getter of a snapshot, also where the proxy has a value', () => {
+    let runs = 0
+    const source = proxy({
+      count: 1,
+      get double() {
+        runs++
+        return this.count * 2
+      },
+    })
+    const snap = snapshot(source)
+    const state = proxy({ count: 0, double: 0 })
+    const other = proxy<{ count: number; double?: number }>({ count: 0 })
+
+    applyChanges(state, snap)
+    applyChanges(other, snap)
+    expect(runs).toBe(0)
+    expect(state).toEqual({ count: 1, double: 0 })
+    expect(other).toEqual({ count: 1 })
+  })
+
   it('should not run a getter to find out what changed', () => {
     const state = proxy({
       count: 1,
