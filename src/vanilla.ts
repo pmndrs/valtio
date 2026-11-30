@@ -87,9 +87,10 @@ const createSnapshotDefault = <T extends object>(
   const snap: any = isArray
     ? new Array(target.length)
     : Object.create(Object.getPrototypeOf(target))
-  // Each property of a snapshot is configurable and not writable, so that a
-  // proxy over it, such as the object that useSnapshot returns, can return
-  // another object for a value. A snapshot isn't frozen either (#1220).
+  // Apart from an array's length, each property of a snapshot is
+  // configurable, and each value isn't writable, so that a proxy over it,
+  // such as the object that useSnapshot returns, can return another object
+  // for a value. A snapshot isn't frozen either (#1220).
   Object.defineProperty(snap, snapshotBrand, {
     value: getObjectId(target),
     configurable: true,
