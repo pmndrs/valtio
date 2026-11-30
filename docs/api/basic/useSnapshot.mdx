@@ -196,7 +196,7 @@ A component re-renders when something that it read from the tracked snapshot cha
 
 A read made after rendering, such as in an event handler, also subscribes, until the next change. So does a read in a render that doesn't commit, such as one that suspends, once the component has committed. A component that suspends before its first commit subscribes to nothing, as in v2, and renders again when the promise that it threw settles. Read the proxy in callbacks.
 
-Don't freeze a snapshot that `useSnapshot` reads. It wraps the objects of the snapshot to see what a component reads, which a frozen object doesn't allow, so a read throws a `TypeError`.
+Don't freeze or seal a snapshot that `useSnapshot` reads. It wraps the objects of the snapshot to see what a component reads, which a frozen or sealed object doesn't allow, so a read throws a `TypeError`.
 
 ## Dev Mode Debug Values
 
