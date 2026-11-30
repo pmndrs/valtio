@@ -82,60 +82,52 @@ const createSnapshotDefault = <T extends object>(
   if (cache?.[0] === version) {
     return cache[1] as T
   }
-  const snap: any = Array.isArray(target)
-    ? []
+  const isArray = Array.isArray(target)
+  // An array gets its length first, so that holes at the end stay.
+  const snap: any = isArray
+    ? new Array(target.length)
     : Object.create(Object.getPrototypeOf(target))
-  if (Array.isArray(target)) {
-    // Holes at the end set no index, so the length is copied first.
-    snap.length = target.length
-  }
-  // Configurable, so that createProxy doesn't copy the snapshot.
+  // Each property of a snapshot is configurable and not writable, so that a
+  // proxy over it, such as the object that useSnapshot returns, can return
+  // another object for a value. A snapshot isn't frozen either (#1220).
   Object.defineProperty(snap, snapshotBrand, {
     value: getObjectId(target),
     configurable: true,
   })
   snapCache.set(target, [version, snap])
-  Reflect.ownKeys(target).forEach((key) => {
-    if (Object.getOwnPropertyDescriptor(snap, key)) {
-      // Only the known case is Array.length so far.
-      return
+  for (const key of Reflect.ownKeys(target)) {
+    if (isArray && key === 'length') {
+      continue
     }
     const own = Reflect.getOwnPropertyDescriptor(
       target,
       key,
     ) as PropertyDescriptor
-    if (!('value' in own)) {
+    const enumerable = own.enumerable as boolean
+    if ('value' in own) {
+      const proxyState = !refSet.has(own.value) && proxyStateMap.get(own.value)
+      Object.defineProperty(snap, key, {
+        value: proxyState
+          ? createSnapshotDefault(proxyState[0], proxyState[1]())
+          : own.value,
+        enumerable,
+        configurable: true,
+      })
+    } else {
       // A getter is copied, not run, so that each read runs it with the
       // snapshot that it is read from as `this`. A setter is left out, and
       // a key with only a setter stays an accessor, without a getter.
       Object.defineProperty(snap, key, {
-        enumerable: own.enumerable as boolean,
-        configurable: true,
         get:
           own.get &&
           (process.env.NODE_ENV !== 'production'
             ? watchGetter(own.get, key)
             : own.get),
+        enumerable,
+        configurable: true,
       } as PropertyDescriptor)
-      return
     }
-    const value: unknown = own.value
-    const desc: PropertyDescriptor = {
-      value,
-      enumerable: own.enumerable as boolean,
-      // This is intentional to avoid copying in createProxy.
-      // It's still non-writable, so it avoids assigning a value.
-      configurable: true,
-    }
-    if (!refSet.has(value as object) && proxyStateMap.has(value as object)) {
-      const [target, ensureVersion] = proxyStateMap.get(
-        value as object,
-      ) as ProxyState
-      desc.value = createSnapshotDefault(target, ensureVersion()) as Snapshot<T>
-    }
-    Object.defineProperty(snap, key, desc)
-  })
-  // Object.preventExtensions is removed. ref: https://github.com/pmndrs/valtio/pull/1220
+  }
   return snap
 }
 
@@ -204,8 +196,8 @@ const warnInGetter = (returned?: boolean) => {
 
 const createHandlerDefault = <T extends object>(
   isInitializing: () => boolean,
-  addChildListener: (key: string | symbol, value: unknown) => void,
-  removeChildListener: (key: string | symbol) => void,
+  addChild: (key: string | symbol, value: unknown) => void,
+  removeChild: (key: string | symbol) => void,
   notifyUpdate: (keys: readonly (string | symbol)[]) => void,
   findRemovedIndices: (newLength: number) => readonly string[],
 ): ProxyHandler<T> => ({
@@ -225,7 +217,7 @@ const createHandlerDefault = <T extends object>(
   }),
   deleteProperty(target: T, key: string | symbol) {
     const hadKey = hasOwn(target, key)
-    removeChildListener(key)
+    removeChild(key)
     const deleted = Reflect.deleteProperty(target, key)
     if (deleted && hadKey) {
       notifyUpdate([key, OWN_KEYS])
@@ -233,14 +225,16 @@ const createHandlerDefault = <T extends object>(
     return deleted
   },
   set(target: T, key: string | symbol, value: any, receiver: object) {
-    const hasPrevValue = !isInitializing() && Reflect.has(target, key)
-    const prevValue = Reflect.get(target, key, receiver)
-    if (
-      hasPrevValue &&
-      (objectIs(prevValue, value) ||
-        (proxyCache.has(value) && objectIs(prevValue, proxyCache.get(value))))
-    ) {
-      return true
+    // Writing the value that is there, or the proxy of the object written,
+    // changes nothing.
+    if (!isInitializing() && Reflect.has(target, key)) {
+      const prevValue = Reflect.get(target, key, receiver)
+      if (
+        objectIs(prevValue, value) ||
+        (proxyCache.has(value) && objectIs(prevValue, proxyCache.get(value)))
+      ) {
+        return true
+      }
     }
     const hadKey = hasOwn(target, key)
     const length = Array.isArray(target) && target.length
@@ -253,8 +247,8 @@ const createHandlerDefault = <T extends object>(
     // proxy() can throw, so the current child stays linked until it passes.
     const nextValue =
       !proxyStateMap.has(value) && canProxy(value) ? proxy(value) : value
-    removeChildListener(key)
-    addChildListener(key, nextValue)
+    removeChild(key)
+    addChild(key, nextValue)
     Reflect.set(target, key, nextValue, receiver)
     const keys = [key]
     if (!hadKey && hasOwn(target, key)) {
@@ -266,7 +260,7 @@ const createHandlerDefault = <T extends object>(
       }
     }
     removedIndices.forEach((index) => {
-      removeChildListener(index)
+      removeChild(index)
       keys.push(index)
     })
     if (removedIndices.length) {
@@ -350,12 +344,6 @@ const deliverIfOutermost = (): readonly unknown[] =>
     ? noErrors
     : deliver()
 
-const throwIfErrors = (errors: readonly unknown[]) => {
-  if (errors.length) {
-    throw new AggregateError(errors, 'subscribe callback failed')
-  }
-}
-
 // A write outside batch() never throws because of a subscriber,
 // so that multi-step writes such as array methods always complete.
 const reportErrors = (errors: readonly unknown[]) => {
@@ -367,12 +355,11 @@ const reportErrors = (errors: readonly unknown[]) => {
 }
 
 // Pushes a write's version to every ancestor linked when it starts,
-// nearest first, without growing the call stack.
-const pushVersion = (visit: Visit, nextVersion: number) => {
-  // Every write is delivered like a batch of one, so that all
-  // subscriptions notified by it are queued before any callback runs.
-  ++batchDepth
-  try {
+// nearest first, without growing the call stack. Every write is delivered
+// like a batch of one, so that all subscriptions notified by it are queued
+// before any callback runs.
+const pushVersion = (visit: Visit, nextVersion: number) =>
+  batchAsWrite(() => {
     const queue = [visit]
     for (const visitNode of queue) {
       visitNode(nextVersion)?.forEach((link, _, parentLinks) => {
@@ -384,11 +371,7 @@ const pushVersion = (visit: Visit, nextVersion: number) => {
         queue.push(visitParent)
       })
     }
-  } finally {
-    --batchDepth
-  }
-  reportErrors(deliverIfOutermost())
-}
+  })
 
 // internal functions
 let objectIs: (a: unknown, b: unknown) => boolean = Object.is
@@ -477,12 +460,14 @@ export function proxy<T extends object>(baseObject: T = {} as T): T {
     }
     return version
   }
-  const addChildListener = (key: string | symbol, value: unknown) => {
+  // A child proxy is linked to this proxy only once something needs this
+  // proxy's version.
+  const addChild = (key: string | symbol, value: unknown) => {
     const childProxyState =
       !refSet.has(value as object) && proxyStateMap.get(value as object)
     if (childProxyState) {
       if (process.env.NODE_ENV !== 'production' && childProxyStates.has(key)) {
-        throw new Error('child listener already exists')
+        throw new Error('child already exists')
       }
       childProxyStates.set(key, [
         childProxyState,
@@ -503,7 +488,7 @@ export function proxy<T extends object>(baseObject: T = {} as T): T {
     }
     return indices
   }
-  const removeChildListener = (key: string | symbol) => {
+  const removeChild = (key: string | symbol) => {
     const entry = childProxyStates.get(key)
     if (entry) {
       childProxyStates.delete(key)
@@ -548,8 +533,8 @@ export function proxy<T extends object>(baseObject: T = {} as T): T {
   let initializing = true
   const handler = createHandler<T>(
     () => initializing,
-    addChildListener,
-    removeChildListener,
+    addChild,
+    removeChild,
     notifyUpdate,
     findRemovedIndices,
   )
@@ -636,12 +621,11 @@ export function subscribe<T extends object>(
     console.warn('Please use proxy object')
   }
   const addListener = (proxyState as ProxyState)[2]
-  const subscription: Subscription = { callback, active: false }
+  const subscription: Subscription = { callback, active: true }
   const removeListener = addListener(
     () => pendingSubscriptions.add(subscription),
     options && [...(keys || []), ...(options.ownKeys ? [OWN_KEYS] : [])],
   )
-  subscription.active = true
   return () => {
     subscription.active = false
     removeListener()
@@ -666,26 +650,28 @@ const batchAsWrite = <T>(fn: () => T): T => runBatch(fn, false)
 
 const runBatch = <T>(fn: () => T, throwErrors: boolean): T => {
   ++batchDepth
-  let result: T
+  let result: T | undefined
+  let error: unknown
+  let threw = false
   try {
     result = fn()
-  } catch (error) {
+  } catch (e) {
+    error = e
+    threw = true
+  } finally {
     --batchDepth
-    const errors = deliverIfOutermost()
-    if (throwErrors && errors.length) {
-      throw new AggregateError([error, ...errors], 'batch failed')
-    }
-    reportErrors(errors)
+  }
+  const errors = deliverIfOutermost()
+  if (throwErrors && errors.length) {
+    throw threw
+      ? new AggregateError([error, ...errors], 'batch failed')
+      : new AggregateError(errors, 'subscribe callback failed')
+  }
+  reportErrors(errors)
+  if (threw) {
     throw error
   }
-  --batchDepth
-  const errors = deliverIfOutermost()
-  if (throwErrors) {
-    throwIfErrors(errors)
-  } else {
-    reportErrors(errors)
-  }
-  return result
+  return result as T
 }
 
 /**
