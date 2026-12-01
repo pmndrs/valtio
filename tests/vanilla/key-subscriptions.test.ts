@@ -442,6 +442,43 @@ describe('recipe from the subscribe docs: find which keys changed', () => {
     expect(state).toEqual({ a: 1, b: 2 })
   })
 
+  it('reports a key once for a write and a delete made in a callback', () => {
+    const state = proxy<Record<string, number>>({ a: 0, b: 0 })
+    const changed: (string | symbol)[] = []
+    subscribeEachKey(state, (key) => {
+      changed.push(key)
+      if (key === 'a') {
+        delete state.b
+      }
+    })
+
+    batch(() => {
+      state.a = 1
+      state.b = 1
+    })
+    // b is reported after its last change, once for both
+    expect(changed).toEqual(['a', 'b'])
+    expect(state).toEqual({ a: 1 })
+  })
+
+  it('reports a new key once for writes made in a callback', () => {
+    const state = proxy<Record<string, number>>({ a: 0 })
+    const changed: (string | symbol)[] = []
+    subscribeEachKey(state, (key) => {
+      changed.push(key)
+      if (key === 'a') {
+        state.b = 2
+      }
+    })
+
+    batch(() => {
+      state.a = 1
+      state.b = 1
+    })
+    expect(changed).toEqual(['a', 'b'])
+    expect(state).toEqual({ a: 1, b: 2 })
+  })
+
   it('reports symbol keys', () => {
     const sym = Symbol('s')
     const state = proxy<Record<symbol, number>>({})
