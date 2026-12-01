@@ -197,10 +197,10 @@ export function proxySet<T>(initialValues?: Iterable<T> | null) {
       for (const v of otherSet.values()) result.add(v)
       return result
     },
-    difference(other: RSetLike<unknown>): Set<any> {
+    difference(other: RSetLike<unknown>): Set<T> {
       const newSet = setFor(this)
       const otherSet = newSet(asIterable(other))
-      const result = newSet()
+      const result = newSet<T>()
       for (const v of this.values()) if (!otherSet.has(v)) result.add(v)
       return result
     },

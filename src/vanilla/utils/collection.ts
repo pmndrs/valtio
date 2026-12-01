@@ -58,7 +58,7 @@ export const clearCollection = (collection: Collection): void => {
  * Hides the internals of a new collection from its keys, keeps its tag from
  * being written, and seals it.
  */
-export const sealCollection = <T extends object>(collection: T): T => {
+export const sealCollection = <T extends Collection>(collection: T): T => {
   Object.defineProperties(collection, {
     size: { enumerable: false },
     data: { enumerable: false },
