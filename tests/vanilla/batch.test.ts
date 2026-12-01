@@ -247,6 +247,25 @@ describe('errors', () => {
     expect(handler).toHaveBeenCalledTimes(1)
   })
 
+  it('should rethrow undefined that fn throws, apart from a result of undefined', () => {
+    const state = proxy({ count: 0 })
+    const handler = vi.fn()
+    subscribe(state, handler)
+
+    let thrown = false
+    try {
+      batch(() => {
+        state.count = 1
+        throw undefined
+      })
+    } catch (e) {
+      thrown = e === undefined
+    }
+    expect(thrown).toBe(true)
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(batch(() => undefined)).toBe(undefined)
+  })
+
   it('should list the error from fn first when a callback also throws', () => {
     const state = proxy({ count: 0 })
     const fnError = new Error('fn')
