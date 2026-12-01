@@ -23,17 +23,22 @@ export function unstable_deepProxy<T>(
 
     // Normalize Sets: deep-visit each element before wrapping
     if (value instanceof Set || isProxySet(value)) {
-      return proxySet(Array.from(value as Iterable<unknown>, (v) => visit(v)))
+      const input = value as Iterable<unknown>
+      const items: unknown[] = []
+      for (const el of input) {
+        items.push(visit(el))
+      }
+      return proxySet(items)
     }
 
     // Normalize Maps: deep-visit keys and values before wrapping
     if (value instanceof Map || isProxyMap(value)) {
-      return proxyMap(
-        Array.from(
-          value as Iterable<[unknown, unknown]>,
-          ([k, v]): [unknown, unknown] => [visit(k), visit(v)],
-        ),
-      )
+      const input = value as Iterable<[unknown, unknown]>
+      const entries: [unknown, unknown][] = []
+      for (const [k, v] of input) {
+        entries.push([visit(k), visit(v)])
+      }
+      return proxyMap(entries)
     }
 
     const hit = memo.get(value)
