@@ -3,7 +3,14 @@ import {
   proxy,
   unstable_getInternalStates,
 } from '../../vanilla.js'
-import { advanceFirst, keyId, slotsOf } from './collection.js'
+import {
+  advanceFirst,
+  assertProxy,
+  clearCollection,
+  keyId,
+  sealCollection,
+  slotsOf,
+} from './collection.js'
 
 const { batchAsWrite } = unstable_getInternalStates()
 
@@ -47,6 +54,29 @@ export const isProxySet = (obj: object): boolean => {
   )
 }
 
+const asIterable = <U>(other: RSetLike<U> | Set<U>): Iterable<U> => {
+  if (typeof other === 'object' && other !== null && Symbol.iterator in other) {
+    return other as Iterable<U>
+  }
+  throw new TypeError('Expected an iterable')
+}
+
+// A set operation builds its sets with the receiver's own member in place
+// of each value that matches one. On a proxy it builds proxySets. A
+// snapshot's members are snapshots, which a proxySet can't hold, so there
+// it builds plain sets.
+const setFor =
+  (self: InternalProxySet<any>) =>
+  <V>(values?: Iterable<V>): Set<V> => {
+    const own =
+      values &&
+      Array.from(values, (value) => {
+        const slot = self.lookup[keyId(value)]
+        return slot === undefined ? value : self.data[slot]
+      })
+    return isProxyObject(self) ? proxySet(own) : new Set(own)
+  }
+
 /**
  * Creates a reactive Set that integrates with Valtio's proxy system
  *
@@ -84,107 +114,6 @@ export function proxySet<T>(initialValues?: Iterable<T> | null) {
     }
   }
 
-  const asIterable = <U>(other: RSetLike<U> | Set<U>): Iterable<U> => {
-    if (
-      typeof other === 'object' &&
-      other !== null &&
-      Symbol.iterator in other
-    ) {
-      return other as Iterable<U>
-    }
-    throw new TypeError('Expected an iterable')
-  }
-
-  // A set operation builds its sets with the receiver's own member in place
-  // of each value that matches one. On a proxy it builds proxySets. A
-  // snapshot's members are snapshots, which a proxySet can't hold, so there
-  // it builds plain sets.
-  const setFor =
-    (self: InternalProxySet<any>) =>
-    <V>(values?: Iterable<V>): Set<V> => {
-      const own =
-        values &&
-        Array.from(values, (value) => {
-          const slot = self.lookup[keyId(value)]
-          return slot === undefined ? value : self.data[slot]
-        })
-      return isProxyObject(self) ? proxySet(own) : new Set(own)
-    }
-
-  function intersectionImpl<T, U>(
-    this: InternalProxySet<T>,
-    other: RSetLike<U>,
-  ): Set<T & U>
-  function intersectionImpl<T>(this: InternalProxySet<T>, other: Set<T>): Set<T>
-  function intersectionImpl<T>(
-    this: InternalProxySet<T>,
-    other: RSetLike<unknown> | Set<T>,
-  ): Set<unknown> {
-    const newSet = setFor(this)
-    const otherSet = newSet(asIterable(other))
-    const result = newSet<T>()
-    for (const value of this.values()) {
-      if (otherSet.has(value)) {
-        result.add(value)
-      }
-    }
-    return result
-  }
-
-  function unionImpl<T, U>(
-    this: InternalProxySet<T>,
-    other: RSetLike<U>,
-  ): Set<T | U>
-  function unionImpl<T>(this: InternalProxySet<T>, other: Set<T>): Set<T>
-  function unionImpl<T>(
-    this: InternalProxySet<T>,
-    other: RSetLike<unknown> | Set<T>,
-  ): Set<unknown> {
-    const newSet = setFor(this)
-    const otherSet = newSet(asIterable(other))
-    const result = newSet<unknown>()
-    for (const v of this.values()) result.add(v)
-    for (const v of otherSet.values()) result.add(v)
-    return result
-  }
-
-  function differenceImpl<T, U>(
-    this: InternalProxySet<T>,
-    other: RSetLike<U>,
-  ): Set<T>
-  function differenceImpl<T>(this: InternalProxySet<T>, other: Set<T>): Set<T>
-  function differenceImpl<T>(
-    this: InternalProxySet<T>,
-    other: RSetLike<unknown> | Set<T>,
-  ): Set<T> {
-    const newSet = setFor(this)
-    const otherSet = newSet(asIterable(other))
-    const result = newSet<T>()
-    for (const v of this.values()) if (!otherSet.has(v)) result.add(v)
-    return result
-  }
-
-  function symmetricDifferenceImpl<T, U>(
-    this: InternalProxySet<T>,
-    other: RSetLike<U>,
-  ): Set<T | U>
-  function symmetricDifferenceImpl<T>(
-    this: InternalProxySet<T>,
-    other: Set<T>,
-  ): Set<T>
-  function symmetricDifferenceImpl<T>(
-    this: InternalProxySet<T>,
-    other: RSetLike<unknown> | Set<T>,
-  ): Set<unknown> {
-    const newSet = setFor(this)
-    const otherSet = newSet(asIterable(other))
-    const result = newSet<unknown>()
-    for (const v of this.values()) if (!otherSet.has(v)) result.add(v)
-    // (v as T) -> v is unknown from RSetLike<unknown>, but has() accepts T and safely handles type mismatches
-    for (const v of otherSet.values()) if (!this.has(v as T)) result.add(v)
-    return result
-  }
-
   const vObject: InternalProxySet<T> = {
     data: initialData,
     lookup: initialLookup,
@@ -195,9 +124,7 @@ export function proxySet<T>(initialValues?: Iterable<T> | null) {
       return this.lookup[keyId(value)] !== undefined
     },
     add(value: T) {
-      if (!isProxyObject(this)) {
-        throw new Error('Cannot perform mutations on a snapshot')
-      }
+      assertProxy(this)
       const id = keyId(value)
       if (this.lookup[id] === undefined) {
         batchAsWrite(() => {
@@ -211,9 +138,7 @@ export function proxySet<T>(initialValues?: Iterable<T> | null) {
       return this
     },
     delete(value: T) {
-      if (!isProxyObject(this)) {
-        throw new Error('Cannot perform mutations on a snapshot')
-      }
+      assertProxy(this)
       const id = keyId(value)
       const slot = this.lookup[id]
       if (slot === undefined) {
@@ -230,15 +155,7 @@ export function proxySet<T>(initialValues?: Iterable<T> | null) {
       return true
     },
     clear() {
-      if (!isProxyObject(this)) {
-        throw new Error('Cannot perform mutations on a snapshot')
-      }
-      if (this.lookup.size) {
-        batchAsWrite(() => {
-          this.data = []
-          this.lookup = { size: 0, first: 0 }
-        })
-      }
+      clearCollection(this)
     },
     forEach(cb: (value: T, valueAgain: T, set: Set<T>) => void) {
       for (const value of this.values()) {
@@ -265,10 +182,36 @@ export function proxySet<T>(initialValues?: Iterable<T> | null) {
       return this.values()
     },
     [Symbol.toStringTag]: 'Set',
-    intersection: intersectionImpl,
-    union: unionImpl,
-    difference: differenceImpl,
-    symmetricDifference: symmetricDifferenceImpl,
+    intersection(other: RSetLike<unknown>): Set<any> {
+      const newSet = setFor(this)
+      const otherSet = newSet(asIterable(other))
+      const result = newSet()
+      for (const v of this.values()) if (otherSet.has(v)) result.add(v)
+      return result
+    },
+    union(other: RSetLike<unknown>): Set<any> {
+      const newSet = setFor(this)
+      const otherSet = newSet(asIterable(other))
+      const result = newSet()
+      for (const v of this.values()) result.add(v)
+      for (const v of otherSet.values()) result.add(v)
+      return result
+    },
+    difference(other: RSetLike<unknown>): Set<T> {
+      const newSet = setFor(this)
+      const otherSet = newSet(asIterable(other))
+      const result = newSet<T>()
+      for (const v of this.values()) if (!otherSet.has(v)) result.add(v)
+      return result
+    },
+    symmetricDifference(other: RSetLike<unknown>): Set<any> {
+      const newSet = setFor(this)
+      const otherSet = newSet(asIterable(other))
+      const result = newSet()
+      for (const v of this.values()) if (!otherSet.has(v)) result.add(v)
+      for (const v of otherSet.values()) if (!this.has(v as T)) result.add(v)
+      return result
+    },
     isSubsetOf(other: RSetLike<T>) {
       for (const v of this.values()) if (!other.has(v)) return false
       return true
@@ -283,18 +226,7 @@ export function proxySet<T>(initialValues?: Iterable<T> | null) {
     },
   }
 
-  const proxiedObject = proxy(vObject)
-  Object.defineProperties(proxiedObject, {
-    size: { enumerable: false },
-    data: { enumerable: false },
-    lookup: { enumerable: false },
-    toJSON: { enumerable: false },
-    // The tag tells what the collection is, so it can't be written.
-    [Symbol.toStringTag]: { writable: false },
-  })
-  Object.seal(proxiedObject)
-
-  return proxiedObject as InternalProxySet<T> & {
+  return sealCollection(proxy(vObject)) as InternalProxySet<T> & {
     $$valtioSnapshot: Omit<InternalProxySet<T>, 'set' | 'delete' | 'clear'>
   }
 }

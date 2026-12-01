@@ -1,6 +1,6 @@
-import { unstable_getInternalStates } from '../../vanilla.js'
+import { isProxyObject, unstable_getInternalStates } from '../../vanilla.js'
 
-const { proxyStateMap, refSet, snapshotBrand, getObjectId } =
+const { batchAsWrite, proxyStateMap, refSet, snapshotBrand, getObjectId } =
   unstable_getInternalStates()
 
 // An object that has Symbol.iterator isn't proxied, so a lookup stores that
@@ -30,7 +30,45 @@ export const keyId = (key: unknown): string | symbol => {
   return `${typeof key}:${key === 0 ? 0 : key}`
 }
 
-type Collection = { data: unknown[]; lookup: { first: number } }
+type Collection = { data: unknown[]; lookup: { size: number; first: number } }
+
+/**
+ * Throws for a snapshot of a collection, whose methods only read.
+ */
+export const assertProxy = (collection: object): void => {
+  if (!isProxyObject(collection)) {
+    throw new Error('Cannot perform mutations on a snapshot')
+  }
+}
+
+/**
+ * Empties a collection with one notification, unless it is empty.
+ */
+export const clearCollection = (collection: Collection): void => {
+  assertProxy(collection)
+  if (collection.lookup.size) {
+    batchAsWrite(() => {
+      collection.data = []
+      collection.lookup = { size: 0, first: 0 }
+    })
+  }
+}
+
+/**
+ * Hides the internals of a new collection from its keys, keeps its tag from
+ * being written, and seals it.
+ */
+export const sealCollection = <T extends Collection>(collection: T): T => {
+  Object.defineProperties(collection, {
+    size: { enumerable: false },
+    data: { enumerable: false },
+    lookup: { enumerable: false },
+    toJSON: { enumerable: false },
+    // The tag tells what the collection is, so it can't be written.
+    [Symbol.toStringTag]: { writable: false },
+  })
+  return Object.seal(collection)
+}
 
 /**
  * Moves `lookup.first` to the next slot in use, after the slot that it

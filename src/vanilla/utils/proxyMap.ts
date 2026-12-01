@@ -4,7 +4,14 @@ import {
   ref,
   unstable_getInternalStates,
 } from '../../vanilla.js'
-import { advanceFirst, keyId, slotsOf } from './collection.js'
+import {
+  advanceFirst,
+  assertProxy,
+  clearCollection,
+  keyId,
+  sealCollection,
+  slotsOf,
+} from './collection.js'
 
 const { batchAsWrite } = unstable_getInternalStates()
 
@@ -98,9 +105,7 @@ export function proxyMap<K, V>(entries?: Iterable<[K, V]> | undefined | null) {
       return this.lookup[keyId(key)] !== undefined
     },
     set(key: K, value: V) {
-      if (!isProxyObject(this)) {
-        throw new Error('Cannot perform mutations on a snapshot')
-      }
+      assertProxy(this)
       const id = keyId(key)
       const slot = this.lookup[id] as number | undefined
       if (slot === undefined) {
@@ -118,9 +123,7 @@ export function proxyMap<K, V>(entries?: Iterable<[K, V]> | undefined | null) {
       return this
     },
     delete(key: K) {
-      if (!isProxyObject(this)) {
-        throw new Error('Cannot perform mutations on a snapshot')
-      }
+      assertProxy(this)
       const id = keyId(key)
       const slot = this.lookup[id] as number | undefined
       if (slot === undefined) {
@@ -138,15 +141,7 @@ export function proxyMap<K, V>(entries?: Iterable<[K, V]> | undefined | null) {
       return true
     },
     clear() {
-      if (!isProxyObject(this)) {
-        throw new Error('Cannot perform mutations on a snapshot')
-      }
-      if (this.lookup.size) {
-        batchAsWrite(() => {
-          this.data = []
-          this.lookup = { size: 0, first: 0 }
-        })
-      }
+      clearCollection(this)
     },
     forEach(cb: (value: V, key: K, map: Map<K, V>) => void) {
       for (const [key, value] of this.entries()) {
@@ -184,18 +179,7 @@ export function proxyMap<K, V>(entries?: Iterable<[K, V]> | undefined | null) {
     },
   }
 
-  const proxiedObject = proxy(vObject)
-  Object.defineProperties(proxiedObject, {
-    size: { enumerable: false },
-    lookup: { enumerable: false },
-    data: { enumerable: false },
-    toJSON: { enumerable: false },
-    // The tag tells what the collection is, so it can't be written.
-    [Symbol.toStringTag]: { writable: false },
-  })
-  Object.seal(proxiedObject)
-
-  return proxiedObject as unknown as Map<K, V> & {
+  return sealCollection(proxy(vObject)) as unknown as Map<K, V> & {
     $$valtioSnapshot: Omit<Map<K, V>, 'set' | 'delete' | 'clear'>
   }
 }

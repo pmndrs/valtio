@@ -5,12 +5,6 @@ import { isProxySet, proxySet } from './proxySet.js'
 const isObject = (x: unknown): x is object =>
   typeof x === 'object' && x !== null
 
-const cloneContainer = <T extends object>(src: T): T => {
-  return (
-    Array.isArray(src) ? [] : Object.create(Object.getPrototypeOf(src))
-  ) as T
-}
-
 /**
  * Deeply proxies an input while normalizing Maps/Sets into proxyMap/proxySet.
  * - Primitives, and objects for which isRef returns true, are returned as-is.
@@ -24,11 +18,11 @@ export function unstable_deepProxy<T>(
 ): T {
   const memo = new WeakMap<object, unknown>()
 
-  const visit = (value: unknown) => {
+  const visit = (value: unknown): unknown => {
     if (!isObject(value) || isRef(value)) return value
 
     // Normalize Sets: deep-visit each element before wrapping
-    if (value instanceof Set || isProxySet(value as object)) {
+    if (value instanceof Set || isProxySet(value)) {
       const input = value as Iterable<unknown>
       const items: unknown[] = []
       for (const el of input) {
@@ -38,7 +32,7 @@ export function unstable_deepProxy<T>(
     }
 
     // Normalize Maps: deep-visit keys and values before wrapping
-    if (value instanceof Map || isProxyMap(value as object)) {
+    if (value instanceof Map || isProxyMap(value)) {
       const input = value as Iterable<[unknown, unknown]>
       const entries: [unknown, unknown][] = []
       for (const [k, v] of input) {
@@ -51,7 +45,9 @@ export function unstable_deepProxy<T>(
 
     if (hit) return hit
 
-    const target = cloneContainer(value)
+    const target: object = Array.isArray(value)
+      ? []
+      : Object.create(Object.getPrototypeOf(value))
     memo.set(value, target)
 
     for (const key of Reflect.ownKeys(value)) {
