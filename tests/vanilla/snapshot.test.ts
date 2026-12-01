@@ -94,6 +94,19 @@ describe('snapshot', () => {
     expect(Object.keys(snap)).toEqual(['0'])
   })
 
+  it('should take the length of an array as a number, also from a proxy over it', () => {
+    const base = new Proxy(new Array(3), {
+      get(target, key, receiver) {
+        return key === 'length'
+          ? String(target.length)
+          : Reflect.get(target, key, receiver)
+      },
+    })
+    const snap = snapshot(proxy(base))
+    expect(snap.length).toBe(3)
+    expect(Object.keys(snap)).toEqual([])
+  })
+
   it('should reuse the snapshot while the state is unchanged', () => {
     const state = proxy({ count: 0 })
     expect(snapshot(state)).toBe(snapshot(state))

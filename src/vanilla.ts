@@ -83,10 +83,11 @@ const createSnapshotDefault = <T extends object>(
     return cache[1] as T
   }
   const isArray = Array.isArray(target)
-  // An array gets its length first, so that holes at the end stay.
-  const snap: any = isArray
-    ? new Array(target.length)
-    : Object.create(Object.getPrototypeOf(target))
+  const snap: any = isArray ? [] : Object.create(Object.getPrototypeOf(target))
+  if (isArray) {
+    // Holes at the end set no index, so the length is copied first.
+    snap.length = target.length
+  }
   // Apart from an array's length, each property of a snapshot is
   // configurable, and each value isn't writable, so that a proxy over it,
   // such as the object that useSnapshot returns, can return another object
