@@ -89,27 +89,37 @@ const subscribeEachKey = (proxyObject, onKey) => {
     )
   }
   Reflect.ownKeys(proxyObject).forEach(follow)
+  let active = true
   const unsubscribeOwnKeys = subscribe(
     proxyObject,
     () => {
+      // The subscriptions are updated before any key is reported, so that
+      // onKey can unsubscribe, and an error from it leaves no key unfollowed.
       const keys = new Set(Reflect.ownKeys(proxyObject))
+      const changed = []
       unsubscribes.forEach((unsubscribe, key) => {
         if (!keys.has(key)) {
           unsubscribe()
           unsubscribes.delete(key)
-          onKey(key)
+          changed.push(key)
         }
       })
       keys.forEach((key) => {
         if (!unsubscribes.has(key)) {
           follow(key)
-          onKey(key)
+          changed.push(key)
         }
       })
+      for (const key of changed) {
+        if (active) {
+          onKey(key)
+        }
+      }
     },
     { ownKeys: true },
   )
   return () => {
+    active = false
     unsubscribeOwnKeys()
     unsubscribes.forEach((unsubscribe) => unsubscribe())
   }
@@ -127,7 +137,13 @@ state.c = 0 // logs 'changed c'
 delete state.a // logs 'changed a'
 ```
 
-A key that is added and deleted again within one `batch` isn't reported, since it isn't there when the callbacks run. A change of a value costs one callback for its key. Adding or removing a key costs a pass over the keys of the proxy. A key changed under another one, such as `state.a.x`, isn't reported for `a`: follow that object with its own subscriptions.
+A key that is added and deleted again within one `batch` isn't reported, since it isn't there when the callbacks run. A key changed under another one, such as `state.a.x`, isn't reported for `a`: follow that object with its own subscriptions.
+
+It holds one subscription for each key. A change of a value costs one callback for its key, and adding or removing a key costs a pass over the keys of the proxy.
+
+The keys that are added or deleted in one write or `batch` are reported from one callback, so if `onKey` throws for one of them, the ones after it aren't reported, though they are still followed. Catch the errors in `onKey` if it can throw.
+
+It reports which keys changed, not their previous values, nor where an item went in an array. To know those, compare with what you saw before, as a binding to another store does.
 
 ## Notifications are synchronous
 

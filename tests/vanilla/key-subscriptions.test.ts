@@ -293,27 +293,37 @@ describe('recipe from the subscribe docs: find which keys changed', () => {
       )
     }
     Reflect.ownKeys(proxyObject).forEach(follow)
+    let active = true
     const unsubscribeOwnKeys = subscribe(
       proxyObject,
       () => {
+        // The subscriptions are updated before any key is reported, so that
+        // onKey can unsubscribe, and an error from it leaves no key unfollowed.
         const keys = new Set(Reflect.ownKeys(proxyObject))
+        const changed: (string | symbol)[] = []
         unsubscribes.forEach((unsubscribe, key) => {
           if (!keys.has(key)) {
             unsubscribe()
             unsubscribes.delete(key)
-            onKey(key)
+            changed.push(key)
           }
         })
         keys.forEach((key) => {
           if (!unsubscribes.has(key)) {
             follow(key)
-            onKey(key)
+            changed.push(key)
           }
         })
+        for (const key of changed) {
+          if (active) {
+            onKey(key)
+          }
+        }
       },
       { ownKeys: true },
     )
     return () => {
+      active = false
       unsubscribeOwnKeys()
       unsubscribes.forEach((unsubscribe) => unsubscribe())
     }
@@ -348,6 +358,61 @@ describe('recipe from the subscribe docs: find which keys changed', () => {
     unsubscribe()
     state.b = 2
     expect(changed).toHaveLength(6)
+  })
+
+  it('adds no subscription after onKey unsubscribes', () => {
+    const state = proxy<Record<string, number>>({})
+    const changed: (string | symbol)[] = []
+    const unsubscribe = subscribeEachKey(state, (key) => {
+      changed.push(key)
+      unsubscribe()
+    })
+
+    batch(() => {
+      state.a = 1
+      state.b = 1
+    })
+    state.b = 2
+    state.c = 1
+    expect(changed).toEqual(['a'])
+  })
+
+  it('keeps following every key when onKey throws', () => {
+    const state = proxy<Record<string, number>>({})
+    const changed: (string | symbol)[] = []
+    subscribeEachKey(state, (key) => {
+      if (key === 'a' && !state.a) {
+        throw new Error('sync failed')
+      }
+      changed.push(key)
+    })
+
+    expect(() =>
+      batch(() => {
+        state.a = 0
+        state.b = 1
+      }),
+    ).toThrow()
+    state.b = 2
+    state.a = 1
+    // b was added along with a, so it isn't reported, but it is followed
+    expect(changed).toEqual(['b', 'a'])
+  })
+
+  it('reports a key added during delivery', () => {
+    const state = proxy<Record<string, number>>({ a: 0 })
+    const changed: (string | symbol)[] = []
+    subscribeEachKey(state, (key) => {
+      changed.push(key)
+      if (key === 'a') {
+        state.b = 1
+      }
+    })
+
+    state.a = 1
+    expect(changed).toEqual(['a', 'b'])
+    state.b = 2
+    expect(changed).toEqual(['a', 'b', 'b'])
   })
 
   it('reports a key deleted in a batch after a key was added', () => {
