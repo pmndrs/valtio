@@ -122,6 +122,7 @@ const subscribeEachKey = (proxyObject, onKey) => {
     active = false
     unsubscribeOwnKeys()
     unsubscribes.forEach((unsubscribe) => unsubscribe())
+    unsubscribes.clear()
   }
 }
 
@@ -137,7 +138,7 @@ state.c = 0 // logs 'changed c'
 delete state.a // logs 'changed a'
 ```
 
-A key that is added and deleted again within one `batch` isn't reported, since it isn't there when the callbacks run. A key changed under another one, such as `state.a.x`, isn't reported for `a`: follow that object with its own subscriptions.
+A key that is added and deleted again within one `batch` isn't reported, since it isn't there when the callbacks run. A write made inside a callback is delivered after the current callbacks, as a write of its own, so a key that it changes is reported again. A key changed under another one, such as `state.a.x`, isn't reported for `a`: follow that object with its own subscriptions.
 
 It holds one subscription for each key. A change of a value costs one callback for its key, and adding or removing a key costs a pass over the keys of the proxy.
 

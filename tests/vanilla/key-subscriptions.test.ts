@@ -326,6 +326,7 @@ describe('recipe from the subscribe docs: find which keys changed', () => {
       active = false
       unsubscribeOwnKeys()
       unsubscribes.forEach((unsubscribe) => unsubscribe())
+      unsubscribes.clear()
     }
   }
 
@@ -413,6 +414,72 @@ describe('recipe from the subscribe docs: find which keys changed', () => {
     expect(changed).toEqual(['a', 'b'])
     state.b = 2
     expect(changed).toEqual(['a', 'b', 'b'])
+  })
+
+  it('reports a key again for a write made in a callback', () => {
+    const state = proxy<Record<string, number>>({ a: 0, b: 0 })
+    const changed: (string | symbol)[] = []
+    subscribeEachKey(state, (key) => {
+      changed.push(key)
+      if (key === 'a') {
+        delete state.b
+      }
+    })
+    subscribe(
+      state,
+      () => {
+        state.b = 2
+      },
+      { keys: ['a'] },
+    )
+
+    batch(() => {
+      state.a = 1
+      state.b = 1
+    })
+    // once for the batch, and once for the writes made in the callbacks
+    expect(changed).toEqual(['a', 'b', 'b'])
+    expect(state).toEqual({ a: 1, b: 2 })
+  })
+
+  it('reports symbol keys', () => {
+    const sym = Symbol('s')
+    const state = proxy<Record<symbol, number>>({})
+    const changed: (string | symbol)[] = []
+    subscribeEachKey(state, (key) => changed.push(key))
+
+    state[sym] = 1
+    state[sym] = 2
+    delete state[sym]
+    expect(changed).toEqual([sym, sym, sym])
+  })
+
+  it('reports the indices and the length of an array', () => {
+    const state = proxy([1, 2, 3])
+    const changed: (string | symbol)[] = []
+    subscribeEachKey(state, (key) => changed.push(key))
+
+    state.push(4)
+    expect(changed.slice().sort()).toEqual(['3', 'length'])
+    changed.length = 0
+    state.length = 1
+    expect(changed.slice().sort()).toEqual(['1', '2', '3', 'length'])
+  })
+
+  it('reports no pending key after onKey unsubscribes', () => {
+    const state = proxy({ a: 0, b: 0, c: 0 })
+    const changed: (string | symbol)[] = []
+    const unsubscribe = subscribeEachKey(state, (key) => {
+      changed.push(key)
+      unsubscribe()
+    })
+
+    batch(() => {
+      state.a = 1
+      state.b = 1
+      state.c = 1
+    })
+    expect(changed).toEqual(['a'])
   })
 
   it('reports a key deleted in a batch after a key was added', () => {
