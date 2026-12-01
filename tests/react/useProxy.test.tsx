@@ -181,4 +181,21 @@ describe('useProxy', () => {
     await act(() => vi.advanceTimersByTimeAsync(0))
     expect(screen.getByText('count: 1')).toBeInTheDocument()
   })
+
+  it('should not re-render a component that reads no key', async () => {
+    const state = proxy({ count: 0 })
+    let writerCalls = 0
+
+    const Writer = () => {
+      const store = useProxy(state)
+      writerCalls++
+      return <button onClick={() => ++store.count}>increment</button>
+    }
+
+    render(<Writer />)
+    fireEvent.click(screen.getByText('increment'))
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(state.count).toBe(1)
+    expect(writerCalls).toBe(1)
+  })
 })

@@ -246,6 +246,12 @@ const getNode = (hook: Hook, s: object, p: object): Node => {
 
 type Want = { keys: Set<Key>; presence: [Node, Entry][]; whole: boolean }
 
+const unsubscribeAll = (sub: Sub) => {
+  sub.keys.forEach((off) => off())
+  sub.offPresence?.()
+  sub.offWhole?.()
+}
+
 // Installs the entries of the nodes that `from` reaches, and checks the ones
 // that weren't installed yet. Without `prune`, it only adds subscriptions,
 // for late reads. It returns whether a check failed.
@@ -295,9 +301,7 @@ const install = (hook: Hook, from: Node[], prune: boolean): boolean => {
   if (prune) {
     hook.subs.forEach((sub, p) => {
       if (!want.has(p)) {
-        sub.keys.forEach((off) => off())
-        sub.offPresence?.()
-        sub.offWhole?.()
+        unsubscribeAll(sub)
         hook.subs.delete(p)
       }
     })
@@ -362,11 +366,7 @@ const install = (hook: Hook, from: Node[], prune: boolean): boolean => {
 }
 
 const uninstall = (hook: Hook) => {
-  hook.subs.forEach((sub) => {
-    sub.keys.forEach((off) => off())
-    sub.offPresence?.()
-    sub.offWhole?.()
-  })
+  hook.subs.forEach(unsubscribeAll)
   hook.subs.clear()
   hook.dirty.clear()
   hook.installed = -1
