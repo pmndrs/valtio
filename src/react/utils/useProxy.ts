@@ -1,8 +1,6 @@
 import { useLayoutEffect } from 'react'
 import { useSnapshot } from '../../react.js'
 
-const DUMMY_SYMBOL = Symbol()
-
 /**
  * useProxy
  *
@@ -29,11 +27,8 @@ export function useProxy<T extends object>(proxy: T): T {
       'useProxy() no longer accepts an options argument. Updates are synchronous.',
     )
   }
+  // A component that reads no key subscribes to nothing.
   const tracked = useSnapshot(proxy) as T
-
-  // touch dummy key so that it doesn't trigger re-renders when no keys are touched.
-  // eslint-disable-next-line @typescript-eslint/no-unused-expressions
-  ;(tracked as any)[DUMMY_SYMBOL]
 
   let isRendering = true
   // eslint-disable-next-line react-hooks/immutability
