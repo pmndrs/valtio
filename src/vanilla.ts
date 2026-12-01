@@ -356,11 +356,12 @@ const reportErrors = (errors: readonly unknown[]) => {
 }
 
 // Pushes a write's version to every ancestor linked when it starts,
-// nearest first, without growing the call stack. Every write is delivered
-// like a batch of one, so that all subscriptions notified by it are queued
-// before any callback runs.
-const pushVersion = (visit: Visit, nextVersion: number) =>
-  batchAsWrite(() => {
+// nearest first, without growing the call stack.
+const pushVersion = (visit: Visit, nextVersion: number) => {
+  // Every write is delivered like a batch of one, so that all
+  // subscriptions notified by it are queued before any callback runs.
+  ++batchDepth
+  try {
     const queue = [visit]
     for (const visitNode of queue) {
       visitNode(nextVersion)?.forEach((link, _, parentLinks) => {
@@ -372,7 +373,11 @@ const pushVersion = (visit: Visit, nextVersion: number) =>
         queue.push(visitParent)
       })
     }
-  })
+  } finally {
+    --batchDepth
+  }
+  reportErrors(deliverIfOutermost())
+}
 
 // internal functions
 let objectIs: (a: unknown, b: unknown) => boolean = Object.is
