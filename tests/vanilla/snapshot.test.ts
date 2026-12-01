@@ -591,10 +591,13 @@ describe('snapshot brand', () => {
     for (const key of Reflect.ownKeys(other)) {
       state.items[key] = Reflect.get(other, key)
     }
+    const items = state.items
     const saved = snapshot(state)
     state.items.a = 3
 
     applyChanges(state, saved)
+    // merged into the same proxy, which the brand tells
+    expect(state.items).toBe(items)
     expect(state.items.a).toBe(2)
   })
 })
