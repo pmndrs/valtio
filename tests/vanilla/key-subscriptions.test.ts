@@ -280,7 +280,16 @@ describe('recipe from the subscribe docs: find which keys changed', () => {
     const follow = (key: string | symbol) => {
       unsubscribes.set(
         key,
-        subscribe(proxyObject, () => onKey(key), { keys: [key] }),
+        subscribe(
+          proxyObject,
+          () => {
+            // a deleted key is reported below, once
+            if (Object.hasOwn(proxyObject, key)) {
+              onKey(key)
+            }
+          },
+          { keys: [key] },
+        ),
       )
     }
     Reflect.ownKeys(proxyObject).forEach(follow)
@@ -289,10 +298,10 @@ describe('recipe from the subscribe docs: find which keys changed', () => {
       () => {
         const keys = new Set(Reflect.ownKeys(proxyObject))
         unsubscribes.forEach((unsubscribe, key) => {
-          // a deleted key was reported by its own subscription
           if (!keys.has(key)) {
             unsubscribe()
             unsubscribes.delete(key)
+            onKey(key)
           }
         })
         keys.forEach((key) => {
@@ -339,5 +348,25 @@ describe('recipe from the subscribe docs: find which keys changed', () => {
     unsubscribe()
     state.b = 2
     expect(changed).toHaveLength(6)
+  })
+
+  it('reports a key deleted in a batch after a key was added', () => {
+    const state = proxy<Record<string, number>>({ a: 0, b: 0 })
+    const changed: (string | symbol)[] = []
+    subscribeEachKey(state, (key) => changed.push(key))
+
+    batch(() => {
+      state.c = 0
+      delete state.a
+    })
+    expect(changed.slice().sort()).toEqual(['a', 'c'])
+
+    batch(() => {
+      delete state.b
+      state.b = 1
+      state.d = 0
+      delete state.d
+    })
+    expect(changed.slice().sort()).toEqual(['a', 'b', 'c'])
   })
 })

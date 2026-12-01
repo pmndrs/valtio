@@ -76,7 +76,16 @@ const subscribeEachKey = (proxyObject, onKey) => {
   const follow = (key) => {
     unsubscribes.set(
       key,
-      subscribe(proxyObject, () => onKey(key), { keys: [key] }),
+      subscribe(
+        proxyObject,
+        () => {
+          // a deleted key is reported below, once
+          if (Object.hasOwn(proxyObject, key)) {
+            onKey(key)
+          }
+        },
+        { keys: [key] },
+      ),
     )
   }
   Reflect.ownKeys(proxyObject).forEach(follow)
@@ -85,10 +94,10 @@ const subscribeEachKey = (proxyObject, onKey) => {
     () => {
       const keys = new Set(Reflect.ownKeys(proxyObject))
       unsubscribes.forEach((unsubscribe, key) => {
-        // a deleted key was reported by its own subscription
         if (!keys.has(key)) {
           unsubscribe()
           unsubscribes.delete(key)
+          onKey(key)
         }
       })
       keys.forEach((key) => {
