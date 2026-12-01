@@ -59,58 +59,58 @@ const subscribeCoalesced = (
 
 type Change = [type: 'set' | 'delete', path: (string | symbol)[]]
 
+const hasOwn = (obj: object, key: string | symbol): boolean =>
+  Object.prototype.hasOwnProperty.call(obj, key)
+
 // Lists the paths at which two snapshots of a proxy differ, reading the
 // proxy alongside the newer one. Unchanged subtrees are the same objects,
 // so they are skipped without being visited.
-const diffSnapshots = (
-  prev: any,
-  next: any,
-  live: any,
-  path: (string | symbol)[],
-  changes: Change[],
-  compared: WeakMap<object, WeakSet<object>>,
-) => {
-  if (Object.is(prev, next)) {
-    return
-  }
-  if (
-    !isProxyObject(live) ||
-    typeof prev !== 'object' ||
-    prev === null ||
-    Object.getPrototypeOf(prev) !== Object.getPrototypeOf(next)
-  ) {
-    changes.push(['set', path])
-    return
-  }
+const diffSnapshots = (prev: unknown, next: unknown, live: object) => {
+  const changes: Change[] = []
   // A shared object can differ from what was there before on each path to
   // it, so only a pair already compared, as in a cycle, is skipped.
-  let comparedPrevs = compared.get(next)
-  if (!comparedPrevs) {
-    compared.set(next, (comparedPrevs = new WeakSet()))
-  }
-  if (comparedPrevs.has(prev)) {
-    return
-  }
-  comparedPrevs.add(prev)
-  stateKeys(next).forEach((key) => {
-    if (Object.prototype.hasOwnProperty.call(prev, key)) {
-      diffSnapshots(
-        prev[key],
-        next[key],
-        live[key],
-        [...path, key],
-        changes,
-        compared,
-      )
-    } else {
-      changes.push(['set', [...path, key]])
+  const compared = new WeakMap<object, WeakSet<object>>()
+  const visit = (
+    prev: any,
+    next: any,
+    live: any,
+    path: (string | symbol)[],
+  ) => {
+    if (Object.is(prev, next)) {
+      return
     }
-  })
-  stateKeys(prev).forEach((key) => {
-    if (!Object.prototype.hasOwnProperty.call(next, key)) {
-      changes.push(['delete', [...path, key]])
+    if (
+      !isProxyObject(live) ||
+      typeof prev !== 'object' ||
+      prev === null ||
+      Object.getPrototypeOf(prev) !== Object.getPrototypeOf(next)
+    ) {
+      changes.push(['set', path])
+      return
     }
-  })
+    let comparedPrevs = compared.get(next)
+    if (!comparedPrevs) {
+      compared.set(next, (comparedPrevs = new WeakSet()))
+    }
+    if (comparedPrevs.has(prev)) {
+      return
+    }
+    comparedPrevs.add(prev)
+    stateKeys(next).forEach((key) => {
+      if (hasOwn(prev, key)) {
+        visit(prev[key], next[key], live[key], [...path, key])
+      } else {
+        changes.push(['set', [...path, key]])
+      }
+    })
+    stateKeys(prev).forEach((key) => {
+      if (!hasOwn(next, key)) {
+        changes.push(['delete', [...path, key]])
+      }
+    })
+  }
+  visit(prev, next, live, [])
+  return changes
 }
 
 /**
@@ -152,8 +152,7 @@ export function devtools<T extends object>(
   let prevSnap: unknown = snapshot(proxyObject)
   const unsub1 = subscribeCoalesced(proxyObject, () => {
     const nextSnap = snapshot(proxyObject)
-    const changes: Change[] = []
-    diffSnapshots(prevSnap, nextSnap, proxyObject, [], changes, new WeakMap())
+    const changes = diffSnapshots(prevSnap, nextSnap, proxyObject)
     prevSnap = nextSnap
     const action = changes
       .filter(([_, path]) => path[0] !== DEVTOOLS)

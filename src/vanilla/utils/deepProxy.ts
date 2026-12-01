@@ -5,12 +5,6 @@ import { isProxySet, proxySet } from './proxySet.js'
 const isObject = (x: unknown): x is object =>
   typeof x === 'object' && x !== null
 
-const cloneContainer = <T extends object>(src: T): T => {
-  return (
-    Array.isArray(src) ? [] : Object.create(Object.getPrototypeOf(src))
-  ) as T
-}
-
 /**
  * Deeply proxies an input while normalizing Maps/Sets into proxyMap/proxySet.
  * - Primitives, and objects for which isRef returns true, are returned as-is.
@@ -24,34 +18,31 @@ export function unstable_deepProxy<T>(
 ): T {
   const memo = new WeakMap<object, unknown>()
 
-  const visit = (value: unknown) => {
+  const visit = (value: unknown): unknown => {
     if (!isObject(value) || isRef(value)) return value
 
     // Normalize Sets: deep-visit each element before wrapping
-    if (value instanceof Set || isProxySet(value as object)) {
-      const input = value as Iterable<unknown>
-      const items: unknown[] = []
-      for (const el of input) {
-        items.push(visit(el))
-      }
-      return proxySet(items)
+    if (value instanceof Set || isProxySet(value)) {
+      return proxySet(Array.from(value as Iterable<unknown>, (v) => visit(v)))
     }
 
     // Normalize Maps: deep-visit keys and values before wrapping
-    if (value instanceof Map || isProxyMap(value as object)) {
-      const input = value as Iterable<[unknown, unknown]>
-      const entries: [unknown, unknown][] = []
-      for (const [k, v] of input) {
-        entries.push([visit(k), visit(v)])
-      }
-      return proxyMap(entries)
+    if (value instanceof Map || isProxyMap(value)) {
+      return proxyMap(
+        Array.from(
+          value as Iterable<[unknown, unknown]>,
+          ([k, v]): [unknown, unknown] => [visit(k), visit(v)],
+        ),
+      )
     }
 
     const hit = memo.get(value)
 
     if (hit) return hit
 
-    const target = cloneContainer(value)
+    const target: object = Array.isArray(value)
+      ? []
+      : Object.create(Object.getPrototypeOf(value))
     memo.set(value, target)
 
     for (const key of Reflect.ownKeys(value)) {
