@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { proxy, ref, snapshot, subscribe } from 'valtio'
 import type { Snapshot } from 'valtio'
-import { deepClone, proxyMap, proxySet } from 'valtio/utils'
+import { applyChanges, deepClone, proxyMap, proxySet } from 'valtio/utils'
 
 describe('snapshot', () => {
   it('should return correct snapshots without subscribe', async () => {
@@ -583,5 +583,18 @@ describe('snapshot brand', () => {
     expect(Object.keys(snap)).toEqual(['count'])
     expect(proxy({ ...snap }).count).toBe(0)
     expect(proxy(JSON.parse(JSON.stringify(snap))).count).toBe(0)
+  })
+
+  it('keeps its own brand when each key of another snapshot is copied into the state', () => {
+    const state = proxy({ items: { a: 1 } as Record<string | symbol, unknown> })
+    const other = snapshot(proxy({ a: 2 }))
+    for (const key of Reflect.ownKeys(other)) {
+      state.items[key] = Reflect.get(other, key)
+    }
+    const saved = snapshot(state)
+    state.items.a = 3
+
+    applyChanges(state, saved)
+    expect(state.items.a).toBe(2)
   })
 })

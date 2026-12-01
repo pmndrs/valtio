@@ -97,7 +97,9 @@ const createSnapshotDefault = <T extends object>(
   })
   snapCache.set(target, [version, snap])
   for (const key of Reflect.ownKeys(target)) {
-    if (isArray && key === 'length') {
+    // The brand is the snapshot's own, also when the state got another
+    // snapshot's brand, such as by copying each key of that snapshot.
+    if (key === snapshotBrand || (isArray && key === 'length')) {
       continue
     }
     const own = Reflect.getOwnPropertyDescriptor(
