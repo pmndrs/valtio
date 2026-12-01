@@ -269,3 +269,75 @@ describe('subscribe with ownKeys', () => {
     expect(callback).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('recipe from the subscribe docs: find which keys changed', () => {
+  // Keep in sync with docs/api/advanced/subscribe.mdx
+  const subscribeEachKey = (
+    proxyObject: object,
+    onKey: (key: string | symbol) => void,
+  ) => {
+    const unsubscribes = new Map<string | symbol, () => void>()
+    const follow = (key: string | symbol) => {
+      unsubscribes.set(
+        key,
+        subscribe(proxyObject, () => onKey(key), { keys: [key] }),
+      )
+    }
+    Reflect.ownKeys(proxyObject).forEach(follow)
+    const unsubscribeOwnKeys = subscribe(
+      proxyObject,
+      () => {
+        const keys = new Set(Reflect.ownKeys(proxyObject))
+        unsubscribes.forEach((unsubscribe, key) => {
+          // a deleted key was reported by its own subscription
+          if (!keys.has(key)) {
+            unsubscribe()
+            unsubscribes.delete(key)
+          }
+        })
+        keys.forEach((key) => {
+          if (!unsubscribes.has(key)) {
+            follow(key)
+            onKey(key)
+          }
+        })
+      },
+      { ownKeys: true },
+    )
+    return () => {
+      unsubscribeOwnKeys()
+      unsubscribes.forEach((unsubscribe) => unsubscribe())
+    }
+  }
+
+  it('reports each key that is set, added or deleted, once', () => {
+    const state = proxy<Record<string, unknown>>({ a: 0, b: 0, nested: {} })
+    const changed: (string | symbol)[] = []
+    const unsubscribe = subscribeEachKey(state, (key) => changed.push(key))
+
+    batch(() => {
+      state.a = 1
+      state.a = 2
+      state.b = 1
+    })
+    expect(changed).toEqual(['a', 'b'])
+
+    state.c = 0
+    expect(changed).toEqual(['a', 'b', 'c'])
+    state.c = 1
+    expect(changed).toEqual(['a', 'b', 'c', 'c'])
+
+    delete state.a
+    expect(changed).toEqual(['a', 'b', 'c', 'c', 'a'])
+    state.a = 3
+    expect(changed).toEqual(['a', 'b', 'c', 'c', 'a', 'a'])
+
+    // a change under a key isn't a change of the key
+    ;(state.nested as { x?: number }).x = 1
+    expect(changed).toHaveLength(6)
+
+    unsubscribe()
+    state.b = 2
+    expect(changed).toHaveLength(6)
+  })
+})

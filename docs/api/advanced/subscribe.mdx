@@ -65,6 +65,61 @@ Keys are strings or symbols, so an array index is written as a string, such as `
 
 The callback is called with no arguments.
 
+## Find which keys changed
+
+To know which keys of a proxy were set or deleted, without comparing snapshots, give each key its own subscription, and follow keys being added or removed with `ownKeys`. A key's subscription runs once for each write, or once for a [`batch`](./batch), so each changed key is reported once:
+
+```js
+// Calls onKey with each own key of a proxy that is set or deleted.
+const subscribeEachKey = (proxyObject, onKey) => {
+  const unsubscribes = new Map()
+  const follow = (key) => {
+    unsubscribes.set(
+      key,
+      subscribe(proxyObject, () => onKey(key), { keys: [key] }),
+    )
+  }
+  Reflect.ownKeys(proxyObject).forEach(follow)
+  const unsubscribeOwnKeys = subscribe(
+    proxyObject,
+    () => {
+      const keys = new Set(Reflect.ownKeys(proxyObject))
+      unsubscribes.forEach((unsubscribe, key) => {
+        // a deleted key was reported by its own subscription
+        if (!keys.has(key)) {
+          unsubscribe()
+          unsubscribes.delete(key)
+        }
+      })
+      keys.forEach((key) => {
+        if (!unsubscribes.has(key)) {
+          follow(key)
+          onKey(key)
+        }
+      })
+    },
+    { ownKeys: true },
+  )
+  return () => {
+    unsubscribeOwnKeys()
+    unsubscribes.forEach((unsubscribe) => unsubscribe())
+  }
+}
+
+const state = proxy({ a: 0, b: 0 })
+subscribeEachKey(state, (key) => console.log('changed', key))
+
+batch(() => {
+  state.a = 1
+  state.a = 2
+  state.b = 1
+}) // logs 'changed a' and 'changed b'
+state.c = 0 // logs 'changed c'
+delete state.a // logs 'changed a'
+```
+
+A change of a value costs one callback for its key. Adding or removing a key costs a pass over the keys of the proxy. A key changed under another one, such as `state.a.x`, isn't reported for `a`: follow that object with its own subscriptions.
+
 ## Notifications are synchronous
 
 The callback runs synchronously after each change, before the assignment returns. Several changes notify several times, unless they are wrapped in [`batch`](./batch) or made inside a callback (see below):
