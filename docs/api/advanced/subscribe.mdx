@@ -144,13 +144,13 @@ delete state.a // logs 'changed a'
 
 A key that is added and deleted again within one `batch` isn't reported, since it isn't there when the callbacks run. A write made inside a callback is delivered after the current callbacks, so a key that it changes can be reported again, or only once together with an earlier change. So the reports don't list every change, but they are enough to keep another store up to date with the values written to the keys: read the current value of a key when it is reported, rather than counting the reports. A getter isn't written, so its key isn't reported when what it reads changes: compute it in the other store instead. A key changed under another one, such as `state.a.x`, isn't reported for `a`: follow that object with its own subscriptions.
 
-It holds one subscription for each key. A change of a value costs one callback for its key, and adding or removing a key costs a pass over the keys of the proxy. Shortening an array also checks each index that it removes, holes included, since the array has key subscriptions, so keep sparse data in an object or a `proxyMap`.
+It holds one subscription for each key. A change of a value costs one callback for its key, and adding or removing a key costs a pass over the keys of the proxy. Shortening an array also checks each index that it removes, holes included, since the array has key subscriptions, so keep sparse data in an object or a `proxyMap`. The recipe follows the own keys of a proxy, though, not the entries of a `proxyMap` or a `proxySet`, whose methods write their internal data.
 
 The keys that are added or deleted in one write or `batch` are reported from one callback, so if `onKey` throws for one of them, the ones after it aren't reported, though they are still followed. Catch the errors in `onKey` if it can throw.
 
 It reports which keys changed, not their previous values, nor where an item went in an array. To know those, compare with what you saw before, as a binding to another store does.
 
-To keep another store in step, start it from the current keys, since only later changes are reported, and tell a deleted key from one that holds `undefined` by whether it is still there:
+To keep another store in step with the values written to a proxy, start it from the current keys, since only later changes are reported, and leave out any getter, whose key isn't reported. Tell a deleted key from one that holds `undefined` by whether it is still there:
 
 ```js
 const other = new Map(Reflect.ownKeys(state).map((key) => [key, state[key]]))
@@ -161,6 +161,9 @@ const unsubscribe = subscribeEachKey(state, (key) => {
     other.delete(key)
   }
 })
+
+// when the binding is no longer needed
+unsubscribe()
 ```
 
 ## Notifications are synchronous
