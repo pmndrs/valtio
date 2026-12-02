@@ -480,12 +480,26 @@ describe('recipe from the subscribe docs: find which keys changed', () => {
   })
 
   it('keeps another store in step, as the docs show', () => {
-    const state = proxy<Record<string, unknown>>({ a: 1, b: 2 })
+    let getterRuns = 0
+    const state = proxy<Record<string, unknown>>({
+      a: 1,
+      b: 2,
+      get doubled() {
+        getterRuns++
+        return (this.b as number) * 2
+      },
+    })
+    const isData = (key: string | symbol) =>
+      'value' in Reflect.getOwnPropertyDescriptor(state, key)!
     const entries = () =>
       new Map(
-        Reflect.ownKeys(state).map((key) => [key, Reflect.get(state, key)]),
+        Reflect.ownKeys(state)
+          .filter(isData)
+          .map((key) => [key, Reflect.get(state, key)]),
       )
     const other = entries()
+    expect(other.has('doubled')).toBe(false)
+    expect(getterRuns).toBe(0)
     subscribeEachKey(state, (key) => {
       if (Object.prototype.hasOwnProperty.call(state, key)) {
         other.set(key, Reflect.get(state, key))
@@ -518,7 +532,8 @@ describe('recipe from the subscribe docs: find which keys changed', () => {
     state.b = 5
     unsubscribe()
     expect(other).toEqual(entries())
-    expect(state).toEqual({ b: 5, e: 5 })
+    expect(Object.fromEntries(entries())).toEqual({ b: 5, e: 5 })
+    expect(getterRuns).toBe(0)
   })
 
   it('reports a key that onKey deletes while new keys are reported', () => {

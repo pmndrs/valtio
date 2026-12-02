@@ -153,7 +153,12 @@ It reports which keys changed, not their previous values, nor where an item went
 To keep another store in step with the values written to a proxy, start it from the current keys, since only later changes are reported, and leave out any getter, whose key isn't reported. Tell a deleted key from one that holds `undefined` by whether it is still there:
 
 ```js
-const other = new Map(Reflect.ownKeys(state).map((key) => [key, state[key]]))
+// the data keys only, so that no getter runs or goes stale
+const other = new Map(
+  Reflect.ownKeys(state)
+    .filter((key) => 'value' in Reflect.getOwnPropertyDescriptor(state, key))
+    .map((key) => [key, state[key]]),
+)
 const unsubscribe = subscribeEachKey(state, (key) => {
   if (Object.prototype.hasOwnProperty.call(state, key)) {
     other.set(key, state[key])
