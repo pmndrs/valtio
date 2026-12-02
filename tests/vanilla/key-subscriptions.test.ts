@@ -488,25 +488,41 @@ describe('recipe from the subscribe docs: find which keys changed', () => {
         getterRuns++
         return (this.b as number) * 2
       },
+      get half() {
+        return (this.b as number) / 2
+      },
+      set half(value: number) {
+        this.b = value * 2
+      },
     })
-    const isData = (key: string | symbol) =>
-      'value' in Reflect.getOwnPropertyDescriptor(state, key)!
-    const entries = () =>
-      new Map(
-        Reflect.ownKeys(state)
-          .filter(isData)
-          .map((key) => [key, Reflect.get(state, key)]),
-      )
-    const other = entries()
-    expect(other.has('doubled')).toBe(false)
-    expect(getterRuns).toBe(0)
+    // Keep in sync with docs/api/advanced/subscribe.mdx
+    const valueOf = (key: string | symbol) => {
+      const desc = Reflect.getOwnPropertyDescriptor(state, key)
+      return desc && 'value' in desc ? desc : undefined
+    }
+    const other = new Map<string | symbol, unknown>()
+    Reflect.ownKeys(state).forEach((key) => {
+      const desc = valueOf(key)
+      if (desc) {
+        other.set(key, desc.value)
+      }
+    })
     subscribeEachKey(state, (key) => {
-      if (Object.prototype.hasOwnProperty.call(state, key)) {
-        other.set(key, Reflect.get(state, key))
+      const desc = valueOf(key)
+      if (desc) {
+        other.set(key, desc.value)
       } else {
         other.delete(key)
       }
     })
+    const entries = () =>
+      new Map(
+        Reflect.ownKeys(state)
+          .filter((key) => valueOf(key))
+          .map((key) => [key, valueOf(key)!.value]),
+      )
+    expect(other).toEqual(entries())
+    expect(other.has('doubled')).toBe(false)
 
     state.a = 3
     expect(other).toEqual(entries())
@@ -533,6 +549,11 @@ describe('recipe from the subscribe docs: find which keys changed', () => {
     unsubscribe()
     expect(other).toEqual(entries())
     expect(Object.fromEntries(entries())).toEqual({ b: 5, e: 5 })
+    // a setter reports its key, which holds no value to copy
+    state.half = 4
+    expect(other).toEqual(entries())
+    expect(other.has('half')).toBe(false)
+    expect(other.get('b')).toBe(8)
     expect(getterRuns).toBe(0)
   })
 
