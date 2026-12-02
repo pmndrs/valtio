@@ -521,6 +521,23 @@ describe('recipe from the subscribe docs: find which keys changed', () => {
     expect(state).toEqual({ b: 5, e: 5 })
   })
 
+  it('reports a key that onKey deletes while new keys are reported', () => {
+    const state = proxy<Record<string, number>>({ a: 0, b: 0 })
+    const changed: (string | symbol)[] = []
+    subscribeEachKey(state, (key) => {
+      changed.push(key)
+      if (key === 'c') {
+        delete state.b
+      }
+    })
+
+    state.c = 0
+    expect(changed).toEqual(['c', 'b'])
+    expect(state).toEqual({ a: 0, c: 0 })
+    state.b = 1
+    expect(changed).toEqual(['c', 'b', 'b'])
+  })
+
   it('reports symbol keys', () => {
     const sym = Symbol('s')
     const state = proxy<Record<symbol, number>>({})

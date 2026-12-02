@@ -70,6 +70,8 @@ The callback is called with no arguments.
 To know which keys of a proxy were set or deleted, without comparing snapshots, give each key its own subscription, and follow keys being added or removed with `ownKeys`. A key's subscription runs once for each write, or once for a [`batch`](./batch), so each changed key is reported once:
 
 ```js
+import { batch, proxy, subscribe } from 'valtio'
+
 // Calls onKey with each own key of a proxy that is set or deleted.
 const subscribeEachKey = (proxyObject, onKey) => {
   const unsubscribes = new Map()
@@ -127,7 +129,9 @@ const subscribeEachKey = (proxyObject, onKey) => {
 }
 
 const state = proxy({ a: 0, b: 0 })
-subscribeEachKey(state, (key) => console.log('changed', key))
+const unsubscribe = subscribeEachKey(state, (key) =>
+  console.log('changed', key),
+)
 
 batch(() => {
   state.a = 1
