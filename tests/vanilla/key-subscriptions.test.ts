@@ -284,7 +284,7 @@ describe('recipe from the subscribe docs: find which keys changed', () => {
           proxyObject,
           () => {
             // a deleted key is reported below, once
-            if (Object.hasOwn(proxyObject, key)) {
+            if (Object.prototype.hasOwnProperty.call(proxyObject, key)) {
               onKey(key)
             }
           },
@@ -477,6 +477,48 @@ describe('recipe from the subscribe docs: find which keys changed', () => {
     })
     expect(changed).toEqual(['a', 'b'])
     expect(state).toEqual({ a: 1, b: 2 })
+  })
+
+  it('keeps another store in step, as the docs show', () => {
+    const state = proxy<Record<string, unknown>>({ a: 1, b: 2 })
+    const entries = () =>
+      new Map(
+        Reflect.ownKeys(state).map((key) => [key, Reflect.get(state, key)]),
+      )
+    const other = entries()
+    subscribeEachKey(state, (key) => {
+      if (Object.prototype.hasOwnProperty.call(state, key)) {
+        other.set(key, Reflect.get(state, key))
+      } else {
+        other.delete(key)
+      }
+    })
+
+    state.a = 3
+    expect(other).toEqual(entries())
+    state.c = undefined
+    expect(other.has('c')).toBe(true)
+    delete state.c
+    expect(other).toEqual(entries())
+    batch(() => {
+      state.d = 1
+      delete state.a
+      state.b = 4
+    })
+    expect(other).toEqual(entries())
+    // writes made in a callback
+    const unsubscribe = subscribe(
+      state,
+      () => {
+        state.e = 5
+        delete state.d
+      },
+      { keys: ['b'] },
+    )
+    state.b = 5
+    unsubscribe()
+    expect(other).toEqual(entries())
+    expect(state).toEqual({ b: 5, e: 5 })
   })
 
   it('reports symbol keys', () => {
