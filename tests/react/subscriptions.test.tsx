@@ -38,6 +38,9 @@ const useItem = <T extends object>(parent: Record<string, T>, key: string) => {
     }
     return unsubscribe
   }, [parent, key, item])
+  // Suspense cleans up only layout effects, so this keeps following the key
+  // while Suspense hides the component.
+  useEffect(() => subscribe(parent, rerender, { keys: [key] }), [parent, key])
   return useSnapshot(item)
 }
 
@@ -192,6 +195,35 @@ describe('subscriptions', () => {
     expect(screen.queryByText('a: 0')).not.toBeInTheDocument()
     expect(screen.getByText('b: 0')).toBeInTheDocument()
     expect(parentRender).toHaveBeenCalledTimes(1)
+  })
+
+  it('should follow an item that is replaced while Suspense hides it', async () => {
+    const state = proxy({
+      items: { a: { label: 'one', pending: false } } as Record<
+        string,
+        { label: string; pending: boolean }
+      >,
+    })
+    const Row = () => {
+      const tracked = useItem(state.items, 'a')
+      if (tracked.pending) {
+        throw new Promise(() => {})
+      }
+      return <div>{tracked.label}</div>
+    }
+    render(
+      <Suspense fallback="loading">
+        <Row />
+      </Suspense>,
+    )
+    await act(async () => {
+      state.items.a!.pending = true
+    })
+    expect(screen.getByText('loading')).toBeInTheDocument()
+    await act(async () => {
+      state.items.a = { label: 'two', pending: false }
+    })
+    expect(screen.getByText('two')).toBeInTheDocument()
   })
 
   it('should follow a replaced array item, with its index as a string', () => {

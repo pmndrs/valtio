@@ -189,7 +189,7 @@ return <div>{profile.name}</div>
 To give each item its own component, so that a write to one item re-renders only that item's component, the item's component also has to follow the item's key on its parent. This hook subscribes to the key with [`subscribe`](../advanced/subscribe#subscribe-to-keys), and renders the component again when the key is set, so that it reads the new item:
 
 ```jsx
-import { useLayoutEffect, useReducer } from 'react'
+import { useEffect, useLayoutEffect, useReducer } from 'react'
 import { proxy, subscribe, useSnapshot } from 'valtio'
 
 // Like useSnapshot(parent[key]), but it follows parent[key] when it's replaced.
@@ -204,6 +204,9 @@ const useItem = (parent, key) => {
     }
     return unsubscribe
   }, [parent, key, item])
+  // Suspense cleans up only layout effects, so this keeps following the key
+  // while Suspense hides the component.
+  useEffect(() => subscribe(parent, rerender, { keys: [key] }), [parent, key])
   return useSnapshot(item)
 }
 
@@ -241,9 +244,13 @@ function TodoList() {
 
 A write to an item, such as `state.todos.a.done = true`, re-renders only that item's component, and so does replacing the item, such as `state.todos.a = { title: 'Buy bread', done: false }`. Adding or deleting an item re-renders the list, which reads only the keys.
 
+The hook subscribes to the key in a layout effect, as `useSnapshot` does, so that a replacement made in a layout effect is shown before paint. It subscribes again in an effect, which stays while Suspense hides the component, so that a replacement still renders a component that is suspended.
+
+The key has to hold an object while the item's component is mounted, since `useSnapshot` needs a proxy. So the list has to unmount the component when the key is deleted, as a list that renders the keys does.
+
 The list passes the key to the item's component, not `tracked.todos[id]`: a component that passes on an object without reading under it re-renders for every change under it, as [What a component re-renders for](#what-a-component-re-renders-for) says.
 
-Keys are strings, so for an array, pass the index as a string, such as `String(index)`.
+Keys are strings or symbols, so for an array, pass the index as a string, such as `String(index)`. Remove an item from an array with `splice`, not `delete`, which leaves a hole that a list rendered by the length still renders.
 
 ## What a component re-renders for
 
