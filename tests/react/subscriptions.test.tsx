@@ -4,10 +4,12 @@ import {
   Suspense,
   memo,
   startTransition,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useReducer,
   useState,
+  useSyncExternalStore,
 } from 'react'
 import type { ReactNode } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
@@ -27,8 +29,14 @@ import {
 type Item = { count: number }
 
 // The item-hook pattern: an item follows its key on the parent.
+// Keep in sync with docs/api/basic/useSnapshot.mdx
 const useItem = <T extends object>(parent: Record<string, T>, key: string) => {
-  const item = parent[key]!
+  const subscribeKey = useCallback(
+    (callback: () => void) => subscribe(parent, callback, { keys: [key] }),
+    [parent, key],
+  )
+  const getItem = () => parent[key]!
+  const item = useSyncExternalStore(subscribeKey, getItem, getItem)
   const [, rerender] = useReducer((n: number) => n + 1, 0)
   useLayoutEffect(() => {
     const unsubscribe = subscribe(parent, rerender, { keys: [key] })
@@ -148,6 +156,7 @@ describe('subscriptions', () => {
     expect(itemRender.mock.calls).toEqual([['a']])
 
     itemRender.mockClear()
+    const oldB = state.items.b!
     act(() => {
       state.items.b = { count: 5 }
     })
@@ -155,11 +164,263 @@ describe('subscriptions', () => {
     expect(parentRender).not.toHaveBeenCalled()
     expect(itemRender.mock.calls.every(([id]) => id === 'b')).toBe(true)
 
+    // the row follows the new item, not the old one
+    itemRender.mockClear()
+    act(() => {
+      oldB.count++
+    })
+    expect(itemRender).not.toHaveBeenCalled()
+    act(() => {
+      state.items.b!.count++
+    })
+    expect(screen.getByText('b: 6')).toBeInTheDocument()
+    expect(itemRender.mock.calls).toEqual([['b']])
+
     act(() => {
       state.items.c = { count: 7 }
     })
     expect(screen.getByText('c: 7')).toBeInTheDocument()
     expect(parentRender).toHaveBeenCalledTimes(1)
+  })
+
+  it('should take snapshots of the item only for item writes and replacements', () => {
+    const snapshotted: PropertyKey[][] = []
+    let original!: <T extends object>(target: T, version: number) => T
+    unstable_replaceInternalFunction('createSnapshot', (prev) => {
+      original = prev
+      return (...args) => {
+        snapshotted.push(Reflect.ownKeys(args[0]))
+        return prev(...args)
+      }
+    })
+    try {
+      const state = proxy({
+        items: { a: { count: 0 }, b: { count: 0 } } as Record<string, Item>,
+      })
+      const Row = ({ id }: { id: string }) => {
+        const tracked = useItem(state.items, id)
+        return <div>{`${id}: ${tracked.count}`}</div>
+      }
+      const List = () => {
+        const tracked = useSnapshot(state)
+        return (
+          <>
+            {Object.keys(tracked.items).map((id) => (
+              <Row key={id} id={id} />
+            ))}
+          </>
+        )
+      }
+      render(<List />)
+      snapshotted.length = 0
+
+      act(() => {
+        state.items.a!.count++
+      })
+      act(() => {
+        state.items.b = { count: 5 }
+      })
+      expect(screen.getByText('a: 1')).toBeInTheDocument()
+      expect(screen.getByText('b: 5')).toBeInTheDocument()
+      // no snapshot of the root or of the collection, only of items
+      expect(snapshotted.length).toBeGreaterThan(0)
+      expect(snapshotted.every((keys) => keys.join() === 'count')).toBe(true)
+    } finally {
+      unstable_replaceInternalFunction('createSnapshot', () => original)
+    }
+  })
+
+  it('should follow a replaced collection in memoized rows that are passed the parent', () => {
+    const state = proxy({ items: { a: { count: 0 } } as Record<string, Item> })
+    const Row = memo(function Row({
+      parent,
+      id,
+    }: {
+      parent: Record<string, Item>
+      id: string
+    }) {
+      const tracked = useItem(parent, id)
+      return <div>{`${id}: ${tracked.count}`}</div>
+    })
+    const List = () => {
+      const tracked = useSnapshot(state)
+      return (
+        <>
+          {Object.keys(tracked.items).map((id) => (
+            <Row key={id} parent={state.items} id={id} />
+          ))}
+        </>
+      )
+    }
+    render(<List />)
+
+    act(() => {
+      state.items = { a: { count: 5 } }
+    })
+    expect(screen.getByText('a: 5')).toBeInTheDocument()
+    act(() => {
+      state.items.a!.count++
+    })
+    expect(screen.getByText('a: 6')).toBeInTheDocument()
+  })
+
+  it('should re-render a list parent once when an item is deleted, and unmount its row', () => {
+    const state = proxy({
+      items: { a: { count: 0 }, b: { count: 0 } } as Record<string, Item>,
+    })
+    const parentRender = vi.fn()
+    const Row = ({ id }: { id: string }) => {
+      const tracked = useItem(state.items, id)
+      return <div>{`${id}: ${tracked.count}`}</div>
+    }
+    const List = () => {
+      const tracked = useSnapshot(state)
+      parentRender()
+      return (
+        <>
+          {Object.keys(tracked.items).map((id) => (
+            <Row key={id} id={id} />
+          ))}
+        </>
+      )
+    }
+    render(<List />)
+    parentRender.mockClear()
+
+    act(() => {
+      delete state.items.a
+    })
+    expect(screen.queryByText('a: 0')).not.toBeInTheDocument()
+    expect(screen.getByText('b: 0')).toBeInTheDocument()
+    expect(parentRender).toHaveBeenCalledTimes(1)
+  })
+
+  it('should follow an item that is replaced while Suspense hides it', async () => {
+    const state = proxy({
+      items: { a: { label: 'one', pending: false } } as Record<
+        string,
+        { label: string; pending: boolean }
+      >,
+    })
+    const Row = () => {
+      const tracked = useItem(state.items, 'a')
+      if (tracked.pending) {
+        throw new Promise(() => {})
+      }
+      return <div>{tracked.label}</div>
+    }
+    render(
+      <Suspense fallback="loading">
+        <Row />
+      </Suspense>,
+    )
+    await act(async () => {
+      state.items.a!.pending = true
+    })
+    expect(screen.getByText('loading')).toBeInTheDocument()
+    await act(async () => {
+      state.items.a = { label: 'two', pending: false }
+    })
+    expect(screen.getByText('two')).toBeVisible()
+    expect(screen.queryByText('loading')).not.toBeInTheDocument()
+  })
+
+  it('should render an item replaced in a suspended transition at once, as a write to it', async () => {
+    const state = proxy({
+      items: { a: { label: 'one' } } as Record<string, { label: string }>,
+    })
+    const Slow = () => {
+      throw new Promise(() => {})
+    }
+    const Row = () => <div>{useItem(state.items, 'a').label}</div>
+    const App = () => {
+      const [show, setShow] = useState(false)
+      return (
+        <Suspense fallback="loading">
+          <Row />
+          {show && <Slow />}
+          <button
+            onClick={() =>
+              startTransition(() => {
+                state.items.a = { label: 'two' }
+                setShow(true)
+              })
+            }
+          >
+            replace
+          </button>
+        </Suspense>
+      )
+    }
+    render(<App />)
+    fireEvent.click(screen.getByText('replace'))
+    await act(() => Promise.resolve())
+    expect(screen.getByText('two')).toBeVisible()
+    expect(screen.queryByText('loading')).not.toBeInTheDocument()
+  })
+
+  it('should follow a replaced array item, with its index as a string', () => {
+    const state = proxy({ items: [{ count: 0 }, { count: 0 }] })
+    const parentRender = vi.fn()
+    const itemRender = vi.fn()
+    const Row = ({ index }: { index: number }) => {
+      const tracked = useItem(
+        state.items as unknown as Record<string, Item>,
+        String(index),
+      )
+      itemRender(index)
+      return <div>{`${index}: ${tracked.count}`}</div>
+    }
+    const List = () => {
+      const tracked = useSnapshot(state)
+      parentRender()
+      return (
+        <>
+          {Array.from({ length: tracked.items.length }, (_, index) => (
+            <Row key={index} index={index} />
+          ))}
+        </>
+      )
+    }
+    render(<List />)
+    parentRender.mockClear()
+    itemRender.mockClear()
+
+    act(() => {
+      state.items[1] = { count: 5 }
+    })
+    expect(screen.getByText('1: 5')).toBeInTheDocument()
+    expect(parentRender).not.toHaveBeenCalled()
+    expect(itemRender.mock.calls.every(([index]) => index === 1)).toBe(true)
+  })
+
+  it('should follow the items at their indices after a splice', () => {
+    const state = proxy({ items: [{ count: 0 }, { count: 1 }, { count: 2 }] })
+    const Row = ({ index }: { index: number }) => {
+      const tracked = useItem(
+        state.items as unknown as Record<string, Item>,
+        String(index),
+      )
+      return <div>{`${index}: ${tracked.count}`}</div>
+    }
+    const List = () => {
+      const tracked = useSnapshot(state)
+      return (
+        <>
+          {Array.from({ length: tracked.items.length }, (_, index) => (
+            <Row key={index} index={index} />
+          ))}
+        </>
+      )
+    }
+    render(<List />)
+
+    act(() => {
+      state.items.splice(0, 1)
+    })
+    expect(screen.getByText('0: 1')).toBeInTheDocument()
+    expect(screen.getByText('1: 2')).toBeInTheDocument()
+    expect(screen.queryByText('2: 2')).not.toBeInTheDocument()
   })
 
   it('should show an item replaced in a layout effect before paint', () => {

@@ -90,3 +90,5 @@ function CounterList() {
 Because the proxy (in this case: `state.items[index]`) is a proxy object instead of a snapshot object, accessing it does not track usage. This prevents the parent component from "subscribing" to the item's internal changes, effectively isolating updates to the child component.
 
 When you call `tracked.items.map()`, you access every item in the array, causing Valtio to re-render whenever _any_ item changes. By only accessing `tracked.items.length`, Valtio only re-renders when the array length changes. Using `Array.from({ length: n }, (_, i) => ...)` creates an array by index without touching snapshot items, letting you access the proxy directly.
+
+If you replace an item, such as `state.items[0] = { id: 1, count: 5 }`, the `Counter` above keeps showing the old one: it's subscribed to the old proxy, and the list doesn't re-render, since the length is the same. Change the values of the item instead, or follow its key with the hook in [Follow an item that can be replaced](../api/basic/useSnapshot#follow-an-item-that-can-be-replaced).

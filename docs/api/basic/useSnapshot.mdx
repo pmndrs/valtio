@@ -184,6 +184,81 @@ const { profile } = useSnapshot(state)
 return <div>{profile.name}</div>
 ```
 
+### Follow an item that can be replaced
+
+An item's component that reads the item from `useSnapshot(state)`, as above, re-renders only when that item changes, and follows a replacement. But each write that re-renders an item's component then takes a snapshot of the whole collection, which copies a reference to every item, so it costs more as the collection grows. `useSnapshot(item)` takes a snapshot of the item only. To use it, the item's component also has to follow the item's key on its parent. This hook subscribes to the key with [`subscribe`](../advanced/subscribe#subscribe-to-keys), and renders the component again when the key is set, so that it reads the new item:
+
+```jsx
+import {
+  useCallback,
+  useLayoutEffect,
+  useReducer,
+  useSyncExternalStore,
+} from 'react'
+import { proxy, subscribe, useSnapshot } from 'valtio'
+
+// Like useSnapshot(parent[key]), but it follows parent[key] when it's replaced.
+const useItem = (parent, key) => {
+  const subscribeKey = useCallback(
+    (callback) => subscribe(parent, callback, { keys: [key] }),
+    [parent, key],
+  )
+  const getItem = () => parent[key]
+  const item = useSyncExternalStore(subscribeKey, getItem, getItem)
+  const [, rerender] = useReducer((n) => n + 1, 0)
+  useLayoutEffect(() => {
+    const unsubscribe = subscribe(parent, rerender, { keys: [key] })
+    if (parent[key] !== item) {
+      // replaced after this render read it
+      rerender()
+    }
+    return unsubscribe
+  }, [parent, key, item])
+  return useSnapshot(item)
+}
+
+const state = proxy({
+  todos: {
+    a: { title: 'Buy milk', done: false },
+    b: { title: 'Walk the dog', done: false },
+  },
+})
+
+function TodoItem({ todos, id }) {
+  const tracked = useItem(todos, id)
+  const toggle = () => {
+    const todo = todos[id]
+    todo.done = !todo.done
+  }
+  return (
+    <li onClick={toggle}>
+      {tracked.title} {tracked.done ? '(done)' : ''}
+    </li>
+  )
+}
+
+function TodoList() {
+  const tracked = useSnapshot(state)
+  return (
+    <ul>
+      {Object.keys(tracked.todos).map((id) => (
+        <TodoItem key={id} todos={state.todos} id={id} />
+      ))}
+    </ul>
+  )
+}
+```
+
+A write to an item, such as `state.todos.a.done = true`, re-renders only that item's component, and so does replacing the item, such as `state.todos.a = { title: 'Buy bread', done: false }`. Adding or deleting an item re-renders the list, which reads only the keys.
+
+Like `useSnapshot`, the hook follows the key in two ways. `useSyncExternalStore` renders a replacement at once, also one made inside a transition, as a write to the item is rendered, and it keeps following the key while Suspense hides a component that has committed. The layout effect shows a replacement made in a layout effect before paint. Also like `useSnapshot`, a component that suspends before its first commit follows nothing until the promise that it threw settles.
+
+The key has to hold a proxy while the item's component is mounted, since `useSnapshot` needs one, so not an object marked with `ref`, and the list has to unmount the component when the key is deleted, as a list that renders the keys does. A getter that returns an item isn't followed when what it reads changes, since its key isn't set.
+
+The list passes the item's parent, `state.todos`, and its key to the item's component, not `tracked.todos[id]`: a component that passes on an object without reading under it re-renders for every change under it, as [What a component re-renders for](#what-a-component-re-renders-for) says. With the parent as a prop, the item's component also renders again when the whole collection is replaced, also if it's wrapped in `memo`.
+
+Keys are strings or symbols, so for an array, pass the index as a string, such as `String(index)`. Remove an item from an array with `splice`, not `delete`, which leaves a hole that a list rendered by the length still renders. An index follows a position, not an item: after `splice` or `sort`, the component shows the item that is then at its index, and keeps its own state. Keep the items in an object keyed by a stable id when that state belongs to the item.
+
 ## What a component re-renders for
 
 A component re-renders when something that it read from the tracked snapshot changes. It subscribes to each key that it reads, so a change elsewhere in the state doesn't wake it.
