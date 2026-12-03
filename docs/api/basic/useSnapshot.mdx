@@ -251,9 +251,9 @@ function TodoList() {
 
 A write to an item, such as `state.todos.a.done = true`, re-renders only that item's component, and so does replacing the item, such as `state.todos.a = { title: 'Buy bread', done: false }`. Adding or deleting an item re-renders the list, which reads only the keys.
 
-Like `useSnapshot`, the hook follows the key in two ways. `useSyncExternalStore` renders a replacement at once, also one made inside a transition, as a write to the item is rendered, and it keeps following the key while Suspense hides the component. The layout effect shows a replacement made in a layout effect before paint.
+Like `useSnapshot`, the hook follows the key in two ways. `useSyncExternalStore` renders a replacement at once, also one made inside a transition, as a write to the item is rendered, and it keeps following the key while Suspense hides a component that has committed. The layout effect shows a replacement made in a layout effect before paint. Also like `useSnapshot`, a component that suspends before its first commit follows nothing until the promise that it threw settles.
 
-The key has to hold an object while the item's component is mounted, since `useSnapshot` needs a proxy. So the list has to unmount the component when the key is deleted, as a list that renders the keys does.
+The key has to hold a proxy while the item's component is mounted, since `useSnapshot` needs one, so not an object marked with `ref`, and the list has to unmount the component when the key is deleted, as a list that renders the keys does. A getter that returns an item isn't followed when what it reads changes, since its key isn't set.
 
 The list passes the key to the item's component, not `tracked.todos[id]`: a component that passes on an object without reading under it re-renders for every change under it, as [What a component re-renders for](#what-a-component-re-renders-for) says.
 

@@ -156,12 +156,25 @@ describe('subscriptions', () => {
     expect(itemRender.mock.calls).toEqual([['a']])
 
     itemRender.mockClear()
+    const oldB = state.items.b!
     act(() => {
       state.items.b = { count: 5 }
     })
     expect(screen.getByText('b: 5')).toBeInTheDocument()
     expect(parentRender).not.toHaveBeenCalled()
     expect(itemRender.mock.calls.every(([id]) => id === 'b')).toBe(true)
+
+    // the row follows the new item, not the old one
+    itemRender.mockClear()
+    act(() => {
+      oldB.count++
+    })
+    expect(itemRender).not.toHaveBeenCalled()
+    act(() => {
+      state.items.b!.count++
+    })
+    expect(screen.getByText('b: 6')).toBeInTheDocument()
+    expect(itemRender.mock.calls).toEqual([['b']])
 
     act(() => {
       state.items.c = { count: 7 }
