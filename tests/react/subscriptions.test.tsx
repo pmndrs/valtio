@@ -4,10 +4,12 @@ import {
   Suspense,
   memo,
   startTransition,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useReducer,
   useState,
+  useSyncExternalStore,
 } from 'react'
 import type { ReactNode } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
@@ -29,7 +31,12 @@ type Item = { count: number }
 // The item-hook pattern: an item follows its key on the parent.
 // Keep in sync with docs/api/basic/useSnapshot.mdx
 const useItem = <T extends object>(parent: Record<string, T>, key: string) => {
-  const item = parent[key]!
+  const subscribeKey = useCallback(
+    (callback: () => void) => subscribe(parent, callback, { keys: [key] }),
+    [parent, key],
+  )
+  const getItem = () => parent[key]!
+  const item = useSyncExternalStore(subscribeKey, getItem, getItem)
   const [, rerender] = useReducer((n: number) => n + 1, 0)
   useLayoutEffect(() => {
     const unsubscribe = subscribe(parent, rerender, { keys: [key] })
@@ -38,9 +45,6 @@ const useItem = <T extends object>(parent: Record<string, T>, key: string) => {
     }
     return unsubscribe
   }, [parent, key, item])
-  // Suspense cleans up only layout effects, so this keeps following the key
-  // while Suspense hides the component.
-  useEffect(() => subscribe(parent, rerender, { keys: [key] }), [parent, key])
   return useSnapshot(item)
 }
 
@@ -226,6 +230,39 @@ describe('subscriptions', () => {
     expect(screen.getByText('two')).toBeInTheDocument()
   })
 
+  it('should render an item replaced in a suspended transition at once, as a write to it', async () => {
+    const state = proxy({
+      items: { a: { label: 'one' } } as Record<string, { label: string }>,
+    })
+    const Slow = () => {
+      throw new Promise(() => {})
+    }
+    const Row = () => <div>{useItem(state.items, 'a').label}</div>
+    const App = () => {
+      const [show, setShow] = useState(false)
+      return (
+        <Suspense fallback="loading">
+          <Row />
+          {show && <Slow />}
+          <button
+            onClick={() =>
+              startTransition(() => {
+                state.items.a = { label: 'two' }
+                setShow(true)
+              })
+            }
+          >
+            replace
+          </button>
+        </Suspense>
+      )
+    }
+    render(<App />)
+    fireEvent.click(screen.getByText('replace'))
+    await act(() => Promise.resolve())
+    expect(screen.getByText('two')).toBeInTheDocument()
+  })
+
   it('should follow a replaced array item, with its index as a string', () => {
     const state = proxy({ items: [{ count: 0 }, { count: 0 }] })
     const parentRender = vi.fn()
@@ -259,6 +296,35 @@ describe('subscriptions', () => {
     expect(screen.getByText('1: 5')).toBeInTheDocument()
     expect(parentRender).not.toHaveBeenCalled()
     expect(itemRender.mock.calls.every(([index]) => index === 1)).toBe(true)
+  })
+
+  it('should follow the items at their indices after a splice', () => {
+    const state = proxy({ items: [{ count: 0 }, { count: 1 }, { count: 2 }] })
+    const Row = ({ index }: { index: number }) => {
+      const tracked = useItem(
+        state.items as unknown as Record<string, Item>,
+        String(index),
+      )
+      return <div>{`${index}: ${tracked.count}`}</div>
+    }
+    const List = () => {
+      const tracked = useSnapshot(state)
+      return (
+        <>
+          {Array.from({ length: tracked.items.length }, (_, index) => (
+            <Row key={index} index={index} />
+          ))}
+        </>
+      )
+    }
+    render(<List />)
+
+    act(() => {
+      state.items.splice(0, 1)
+    })
+    expect(screen.getByText('0: 1')).toBeInTheDocument()
+    expect(screen.getByText('1: 2')).toBeInTheDocument()
+    expect(screen.queryByText('2: 2')).not.toBeInTheDocument()
   })
 
   it('should show an item replaced in a layout effect before paint', () => {
