@@ -28,6 +28,8 @@ const reset = () => {
 
 Note that we're using the `deepClone()` utility function from `valtio/utils` to copy the initial object in _both_ the `reset` function and the `state` proxy. Using deepClone in the proxy function is a new requirement in v2. Valtio no longer clones the initial state by default. If you reuse the object you pass into the proxy function, you may get unexpected results.
 
+With a cycle back to the root, such as `initialObj.self = initialObj`, this reset sets `state.self` to a copy instead of `state`. The two ways below keep such a cycle.
+
 Alternatively, you can store the object in another object, which make the reset logic easier:
 
 ```js

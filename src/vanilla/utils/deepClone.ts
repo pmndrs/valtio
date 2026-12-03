@@ -6,13 +6,17 @@ const isObject = (x: unknown): x is object =>
   typeof x === 'object' && x !== null
 
 /**
- * Creates a deep clone of an object, maintaining proxy behavior for Maps and Sets
+ * Creates a deep clone of an object.
  *
  * Objects for which `isRef` returns true are kept by reference, and not
  * traversed. By default, those are the objects marked with `ref`.
  *
  * An object that is reached more than once, also through a cycle, is copied
  * once, so the copy has the same shape.
+ *
+ * A `proxyMap` or `proxySet` is copied with its internal data, which isn't
+ * rebuilt for the copies of its objects. Use `unstable_deepProxy` to rebuild
+ * them.
  */
 export function deepClone<T>(
   obj: T,
