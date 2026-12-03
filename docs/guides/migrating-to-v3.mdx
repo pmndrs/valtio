@@ -206,7 +206,7 @@ subscribe(state.user, () => {
 })
 ```
 
-To be called only for some keys of a proxy, or for keys being added or removed, pass `keys` or `ownKeys` to [`subscribe`](../api/advanced/subscribe#subscribe-to-keys).
+To be called only for some keys of a proxy, or for keys being added or removed, pass `keys` or `ownKeys` to [`subscribe`](../api/advanced/subscribe#subscribe-to-keys). To find which keys changed without comparing snapshots, give each key its own subscription, as [Find which keys changed](../api/advanced/subscribe#find-which-keys-changed) shows.
 
 `devtools` names each action after the paths at which two snapshots differ, so a change undone within the same burst is not reported.
 

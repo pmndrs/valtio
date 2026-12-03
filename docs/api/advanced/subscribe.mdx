@@ -65,6 +65,120 @@ Keys are strings or symbols, so an array index is written as a string, such as `
 
 The callback is called with no arguments.
 
+## Find which keys changed
+
+To know which keys of a proxy were set or deleted, without comparing snapshots, give each key its own subscription, and follow keys being added or removed with `ownKeys`. A key's subscription runs once for each write, or once for a [`batch`](./batch), so each changed key is reported once:
+
+```js
+import { batch, proxy, subscribe } from 'valtio'
+
+// Calls onKey with each own key of a proxy that is set or deleted.
+const subscribeEachKey = (proxyObject, onKey) => {
+  const unsubscribes = new Map()
+  const follow = (key) => {
+    unsubscribes.set(
+      key,
+      subscribe(
+        proxyObject,
+        () => {
+          // a deleted key is reported below, once
+          if (Object.prototype.hasOwnProperty.call(proxyObject, key)) {
+            onKey(key)
+          }
+        },
+        { keys: [key] },
+      ),
+    )
+  }
+  Reflect.ownKeys(proxyObject).forEach(follow)
+  let active = true
+  const unsubscribeOwnKeys = subscribe(
+    proxyObject,
+    () => {
+      // The subscriptions are updated before any key is reported, so that
+      // onKey can unsubscribe, and an error from it leaves no key unfollowed.
+      const keys = new Set(Reflect.ownKeys(proxyObject))
+      const changed = []
+      unsubscribes.forEach((unsubscribe, key) => {
+        if (!keys.has(key)) {
+          unsubscribe()
+          unsubscribes.delete(key)
+          changed.push(key)
+        }
+      })
+      keys.forEach((key) => {
+        if (!unsubscribes.has(key)) {
+          follow(key)
+          changed.push(key)
+        }
+      })
+      for (const key of changed) {
+        if (active) {
+          onKey(key)
+        }
+      }
+    },
+    { ownKeys: true },
+  )
+  return () => {
+    active = false
+    unsubscribeOwnKeys()
+    unsubscribes.forEach((unsubscribe) => unsubscribe())
+    unsubscribes.clear()
+  }
+}
+
+const state = proxy({ a: 0, b: 0 })
+const unsubscribe = subscribeEachKey(state, (key) =>
+  console.log('changed', key),
+)
+
+batch(() => {
+  state.a = 1
+  state.a = 2
+  state.b = 1
+}) // logs 'changed a' and 'changed b'
+state.c = 0 // logs 'changed c'
+delete state.a // logs 'changed a'
+
+unsubscribe() // stops following the keys
+```
+
+A key that is added and deleted again within one `batch` isn't reported, since it isn't there when the callbacks run. A write made inside a callback is delivered after the current callbacks, so a key that it changes can be reported again, or only once together with an earlier change. So the reports don't list every change, but they are enough to keep another store up to date with the values written to the keys: read the current value of a key when it is reported, rather than counting the reports. A getter isn't written, so its key isn't reported when what it reads changes: compute it in the other store instead. A key changed under another one, such as `state.a.x`, isn't reported for `a`: follow that object with its own subscriptions.
+
+It holds one subscription for each key. A change of a value costs one callback for its key, and adding or removing a key costs a pass over the keys of the proxy, so add many keys in one `batch`, which costs one pass. Shortening an array also checks each index that it removes, holes included, since the array has key subscriptions, so keep sparse data in an object or a `proxyMap`. The recipe follows the own keys of a proxy, though, not the entries of a `proxyMap` or a `proxySet`, whose methods write their internal data. Like any subscription, it follows assignments and `delete`, so add keys by assigning them: a key defined with `Object.defineProperty` on the proxy isn't reliably followed, as [Change state by assignment and `delete` on the proxy](../../how-tos/some-gotchas#change-state-by-assignment-and-delete-on-the-proxy) says.
+
+The keys that are added or deleted in one write or `batch` are reported from one callback, so if `onKey` throws for one of them, the ones after it aren't reported, though they are still followed. Catch the errors in `onKey` if it can throw.
+
+It reports which keys changed, not their previous values, nor where an item went in an array. To know those, compare with what you saw before, as a binding to another store does.
+
+To keep another store in step with the values written to a proxy, start it from the current data keys, since only later changes are reported. When a key is reported, read its descriptor: copy a data property, and leave out anything else, a deleted key or a getter. A getter would go stale in the other store, and assigning to one that has a setter reports its key too. The descriptor also tells a deleted key from one that holds `undefined`:
+
+```js
+const valueOf = (key) => {
+  const desc = Reflect.getOwnPropertyDescriptor(state, key)
+  return desc && 'value' in desc ? desc : undefined
+}
+const other = new Map()
+Reflect.ownKeys(state).forEach((key) => {
+  const desc = valueOf(key)
+  if (desc) {
+    other.set(key, desc.value)
+  }
+})
+const unsubscribeSync = subscribeEachKey(state, (key) => {
+  const desc = valueOf(key)
+  if (desc) {
+    other.set(key, desc.value)
+  } else {
+    other.delete(key)
+  }
+})
+
+// when the binding is no longer needed
+unsubscribeSync()
+```
+
 ## Notifications are synchronous
 
 The callback runs synchronously after each change, before the assignment returns. Several changes notify several times, unless they are wrapped in [`batch`](./batch) or made inside a callback (see below):

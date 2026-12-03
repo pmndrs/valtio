@@ -269,3 +269,368 @@ describe('subscribe with ownKeys', () => {
     expect(callback).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('recipe from the subscribe docs: find which keys changed', () => {
+  // Keep in sync with docs/api/advanced/subscribe.mdx
+  const subscribeEachKey = (
+    proxyObject: object,
+    onKey: (key: string | symbol) => void,
+  ) => {
+    const unsubscribes = new Map<string | symbol, () => void>()
+    const follow = (key: string | symbol) => {
+      unsubscribes.set(
+        key,
+        subscribe(
+          proxyObject,
+          () => {
+            // a deleted key is reported below, once
+            if (Object.prototype.hasOwnProperty.call(proxyObject, key)) {
+              onKey(key)
+            }
+          },
+          { keys: [key] },
+        ),
+      )
+    }
+    Reflect.ownKeys(proxyObject).forEach(follow)
+    let active = true
+    const unsubscribeOwnKeys = subscribe(
+      proxyObject,
+      () => {
+        // The subscriptions are updated before any key is reported, so that
+        // onKey can unsubscribe, and an error from it leaves no key unfollowed.
+        const keys = new Set(Reflect.ownKeys(proxyObject))
+        const changed: (string | symbol)[] = []
+        unsubscribes.forEach((unsubscribe, key) => {
+          if (!keys.has(key)) {
+            unsubscribe()
+            unsubscribes.delete(key)
+            changed.push(key)
+          }
+        })
+        keys.forEach((key) => {
+          if (!unsubscribes.has(key)) {
+            follow(key)
+            changed.push(key)
+          }
+        })
+        for (const key of changed) {
+          if (active) {
+            onKey(key)
+          }
+        }
+      },
+      { ownKeys: true },
+    )
+    return () => {
+      active = false
+      unsubscribeOwnKeys()
+      unsubscribes.forEach((unsubscribe) => unsubscribe())
+      unsubscribes.clear()
+    }
+  }
+
+  it('reports each key that is set, added or deleted, once', () => {
+    const state = proxy<Record<string, unknown>>({ a: 0, b: 0, nested: {} })
+    const changed: (string | symbol)[] = []
+    const unsubscribe = subscribeEachKey(state, (key) => changed.push(key))
+
+    batch(() => {
+      state.a = 1
+      state.a = 2
+      state.b = 1
+    })
+    expect(changed).toEqual(['a', 'b'])
+
+    state.c = 0
+    expect(changed).toEqual(['a', 'b', 'c'])
+    state.c = 1
+    expect(changed).toEqual(['a', 'b', 'c', 'c'])
+
+    delete state.a
+    expect(changed).toEqual(['a', 'b', 'c', 'c', 'a'])
+    state.a = 3
+    expect(changed).toEqual(['a', 'b', 'c', 'c', 'a', 'a'])
+
+    // a change under a key isn't a change of the key
+    ;(state.nested as { x?: number }).x = 1
+    expect(changed).toHaveLength(6)
+
+    unsubscribe()
+    state.b = 2
+    expect(changed).toHaveLength(6)
+  })
+
+  it('adds no subscription after onKey unsubscribes', () => {
+    const state = proxy<Record<string, number>>({})
+    const changed: (string | symbol)[] = []
+    const unsubscribe = subscribeEachKey(state, (key) => {
+      changed.push(key)
+      unsubscribe()
+    })
+
+    batch(() => {
+      state.a = 1
+      state.b = 1
+    })
+    state.b = 2
+    state.c = 1
+    expect(changed).toEqual(['a'])
+  })
+
+  it('keeps following every key when onKey throws', () => {
+    const state = proxy<Record<string, number>>({})
+    const changed: (string | symbol)[] = []
+    subscribeEachKey(state, (key) => {
+      if (key === 'a' && !state.a) {
+        throw new Error('sync failed')
+      }
+      changed.push(key)
+    })
+
+    expect(() =>
+      batch(() => {
+        state.a = 0
+        state.b = 1
+      }),
+    ).toThrow()
+    state.b = 2
+    state.a = 1
+    // b was added along with a, so it isn't reported, but it is followed
+    expect(changed).toEqual(['b', 'a'])
+  })
+
+  it('reports a key added during delivery', () => {
+    const state = proxy<Record<string, number>>({ a: 0 })
+    const changed: (string | symbol)[] = []
+    subscribeEachKey(state, (key) => {
+      changed.push(key)
+      if (key === 'a') {
+        state.b = 1
+      }
+    })
+
+    state.a = 1
+    expect(changed).toEqual(['a', 'b'])
+    state.b = 2
+    expect(changed).toEqual(['a', 'b', 'b'])
+  })
+
+  it('reports a key again for a write made in a callback', () => {
+    const state = proxy<Record<string, number>>({ a: 0, b: 0 })
+    const changed: (string | symbol)[] = []
+    subscribeEachKey(state, (key) => {
+      changed.push(key)
+      if (key === 'a') {
+        delete state.b
+      }
+    })
+    subscribe(
+      state,
+      () => {
+        state.b = 2
+      },
+      { keys: ['a'] },
+    )
+
+    batch(() => {
+      state.a = 1
+      state.b = 1
+    })
+    // once for the batch, and once for the writes made in the callbacks
+    expect(changed).toEqual(['a', 'b', 'b'])
+    expect(state).toEqual({ a: 1, b: 2 })
+  })
+
+  it('reports a key once for a write and a delete made in a callback', () => {
+    const state = proxy<Record<string, number>>({ a: 0, b: 0 })
+    const changed: (string | symbol)[] = []
+    subscribeEachKey(state, (key) => {
+      changed.push(key)
+      if (key === 'a') {
+        delete state.b
+      }
+    })
+
+    batch(() => {
+      state.a = 1
+      state.b = 1
+    })
+    // b is reported after its last change, once for both
+    expect(changed).toEqual(['a', 'b'])
+    expect(state).toEqual({ a: 1 })
+  })
+
+  it('reports a new key once for writes made in a callback', () => {
+    const state = proxy<Record<string, number>>({ a: 0 })
+    const changed: (string | symbol)[] = []
+    subscribeEachKey(state, (key) => {
+      changed.push(key)
+      if (key === 'a') {
+        state.b = 2
+      }
+    })
+
+    batch(() => {
+      state.a = 1
+      state.b = 1
+    })
+    expect(changed).toEqual(['a', 'b'])
+    expect(state).toEqual({ a: 1, b: 2 })
+  })
+
+  it('keeps another store in step, as the docs show', () => {
+    let getterRuns = 0
+    const state = proxy<Record<string, unknown>>({
+      a: 1,
+      b: 2,
+      get doubled() {
+        getterRuns++
+        return (this.b as number) * 2
+      },
+      get half() {
+        return (this.b as number) / 2
+      },
+      set half(value: number) {
+        this.b = value * 2
+      },
+    })
+    // Keep in sync with docs/api/advanced/subscribe.mdx
+    const valueOf = (key: string | symbol) => {
+      const desc = Reflect.getOwnPropertyDescriptor(state, key)
+      return desc && 'value' in desc ? desc : undefined
+    }
+    const other = new Map<string | symbol, unknown>()
+    Reflect.ownKeys(state).forEach((key) => {
+      const desc = valueOf(key)
+      if (desc) {
+        other.set(key, desc.value)
+      }
+    })
+    subscribeEachKey(state, (key) => {
+      const desc = valueOf(key)
+      if (desc) {
+        other.set(key, desc.value)
+      } else {
+        other.delete(key)
+      }
+    })
+    const entries = () =>
+      new Map(
+        Reflect.ownKeys(state)
+          .filter((key) => valueOf(key))
+          .map((key) => [key, valueOf(key)!.value]),
+      )
+    expect(other).toEqual(entries())
+    expect(other.has('doubled')).toBe(false)
+
+    state.a = 3
+    expect(other).toEqual(entries())
+    state.c = undefined
+    expect(other.has('c')).toBe(true)
+    delete state.c
+    expect(other).toEqual(entries())
+    batch(() => {
+      state.d = 1
+      delete state.a
+      state.b = 4
+    })
+    expect(other).toEqual(entries())
+    // writes made in a callback
+    const unsubscribe = subscribe(
+      state,
+      () => {
+        state.e = 5
+        delete state.d
+      },
+      { keys: ['b'] },
+    )
+    state.b = 5
+    unsubscribe()
+    expect(other).toEqual(entries())
+    expect(Object.fromEntries(entries())).toEqual({ b: 5, e: 5 })
+    // a setter reports its key, which holds no value to copy
+    state.half = 4
+    expect(other).toEqual(entries())
+    expect(other.has('half')).toBe(false)
+    expect(other.get('b')).toBe(8)
+    expect(getterRuns).toBe(0)
+  })
+
+  it('reports a key that onKey deletes while new keys are reported', () => {
+    const state = proxy<Record<string, number>>({ a: 0, b: 0 })
+    const changed: (string | symbol)[] = []
+    subscribeEachKey(state, (key) => {
+      changed.push(key)
+      if (key === 'c') {
+        delete state.b
+      }
+    })
+
+    state.c = 0
+    expect(changed).toEqual(['c', 'b'])
+    expect(state).toEqual({ a: 0, c: 0 })
+    state.b = 1
+    expect(changed).toEqual(['c', 'b', 'b'])
+  })
+
+  it('reports symbol keys', () => {
+    const sym = Symbol('s')
+    const state = proxy<Record<symbol, number>>({})
+    const changed: (string | symbol)[] = []
+    subscribeEachKey(state, (key) => changed.push(key))
+
+    state[sym] = 1
+    state[sym] = 2
+    delete state[sym]
+    expect(changed).toEqual([sym, sym, sym])
+  })
+
+  it('reports the indices and the length of an array', () => {
+    const state = proxy([1, 2, 3])
+    const changed: (string | symbol)[] = []
+    subscribeEachKey(state, (key) => changed.push(key))
+
+    state.push(4)
+    expect(changed.slice().sort()).toEqual(['3', 'length'])
+    changed.length = 0
+    state.length = 1
+    expect(changed.slice().sort()).toEqual(['1', '2', '3', 'length'])
+  })
+
+  it('reports no pending key after onKey unsubscribes', () => {
+    const state = proxy({ a: 0, b: 0, c: 0 })
+    const changed: (string | symbol)[] = []
+    const unsubscribe = subscribeEachKey(state, (key) => {
+      changed.push(key)
+      unsubscribe()
+    })
+
+    batch(() => {
+      state.a = 1
+      state.b = 1
+      state.c = 1
+    })
+    expect(changed).toEqual(['a'])
+  })
+
+  it('reports a key deleted in a batch after a key was added', () => {
+    const state = proxy<Record<string, number>>({ a: 0, b: 0 })
+    const changed: (string | symbol)[] = []
+    subscribeEachKey(state, (key) => changed.push(key))
+
+    batch(() => {
+      state.c = 0
+      delete state.a
+    })
+    expect(changed.slice().sort()).toEqual(['a', 'c'])
+
+    batch(() => {
+      delete state.b
+      state.b = 1
+      state.d = 0
+      delete state.d
+    })
+    expect(changed.slice().sort()).toEqual(['a', 'b', 'c'])
+  })
+})
