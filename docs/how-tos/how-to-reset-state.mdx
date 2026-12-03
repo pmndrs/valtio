@@ -33,7 +33,7 @@ With a cycle back to the root, such as `initialObj.self = initialObj`, this rese
 Alternatively, you can store the object in another object, which make the reset logic easier:
 
 ```js
-const state = proxy({ obj: initialObj })
+const state = proxy({ obj: deepClone(initialObj) })
 
 const reset = () => {
   state.obj = deepClone(initialObj)

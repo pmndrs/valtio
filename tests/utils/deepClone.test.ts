@@ -107,6 +107,15 @@ describe('deepClone', () => {
     expect(cloned.b[0]).toBe(cloned.a)
   })
 
+  it('should give a proxy of the copy one object where the original shares one', () => {
+    const shared = { count: 0 }
+    const state = proxy(deepClone({ a: shared, b: shared }))
+
+    state.a.count++
+    expect(state.b.count).toBe(1)
+    expect(shared.count).toBe(0)
+  })
+
   it('should share no copies between calls', () => {
     const shared = { count: 0 }
     const original = { a: shared, b: shared }
