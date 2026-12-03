@@ -184,6 +184,67 @@ const { profile } = useSnapshot(state)
 return <div>{profile.name}</div>
 ```
 
+### Follow an item that can be replaced
+
+To give each item its own component, so that a write to one item re-renders only that item's component, the item's component also has to follow the item's key on its parent. This hook subscribes to the key with [`subscribe`](../advanced/subscribe#subscribe-to-keys), and renders the component again when the key is set, so that it reads the new item:
+
+```jsx
+import { useLayoutEffect, useReducer } from 'react'
+import { proxy, subscribe, useSnapshot } from 'valtio'
+
+// Like useSnapshot(parent[key]), but it follows parent[key] when it's replaced.
+const useItem = (parent, key) => {
+  const item = parent[key]
+  const [, rerender] = useReducer((n) => n + 1, 0)
+  useLayoutEffect(() => {
+    const unsubscribe = subscribe(parent, rerender, { keys: [key] })
+    if (parent[key] !== item) {
+      // replaced after this render read it
+      rerender()
+    }
+    return unsubscribe
+  }, [parent, key, item])
+  return useSnapshot(item)
+}
+
+const state = proxy({
+  todos: {
+    a: { title: 'Buy milk', done: false },
+    b: { title: 'Walk the dog', done: false },
+  },
+})
+
+function TodoItem({ id }) {
+  const tracked = useItem(state.todos, id)
+  const toggle = () => {
+    const todo = state.todos[id]
+    todo.done = !todo.done
+  }
+  return (
+    <li onClick={toggle}>
+      {tracked.title} {tracked.done ? '(done)' : ''}
+    </li>
+  )
+}
+
+function TodoList() {
+  const tracked = useSnapshot(state)
+  return (
+    <ul>
+      {Object.keys(tracked.todos).map((id) => (
+        <TodoItem key={id} id={id} />
+      ))}
+    </ul>
+  )
+}
+```
+
+A write to an item, such as `state.todos.a.done = true`, re-renders only that item's component, and so does replacing the item, such as `state.todos.a = { title: 'Buy bread', done: false }`. Adding or deleting an item re-renders the list, which reads only the keys.
+
+The list passes the key to the item's component, not `tracked.todos[id]`: a component that passes on an object without reading under it re-renders for every change under it, as [What a component re-renders for](#what-a-component-re-renders-for) says.
+
+Keys are strings, so for an array, pass the index as a string, such as `String(index)`.
+
 ## What a component re-renders for
 
 A component re-renders when something that it read from the tracked snapshot changes. It subscribes to each key that it reads, so a change elsewhere in the state doesn't wake it.

@@ -27,6 +27,7 @@ import {
 type Item = { count: number }
 
 // The item-hook pattern: an item follows its key on the parent.
+// Keep in sync with docs/api/basic/useSnapshot.mdx
 const useItem = <T extends object>(parent: Record<string, T>, key: string) => {
   const item = parent[key]!
   const [, rerender] = useReducer((n: number) => n + 1, 0)
@@ -160,6 +161,72 @@ describe('subscriptions', () => {
     })
     expect(screen.getByText('c: 7')).toBeInTheDocument()
     expect(parentRender).toHaveBeenCalledTimes(1)
+  })
+
+  it('should re-render a list parent once when an item is deleted, and unmount its row', () => {
+    const state = proxy({
+      items: { a: { count: 0 }, b: { count: 0 } } as Record<string, Item>,
+    })
+    const parentRender = vi.fn()
+    const Row = ({ id }: { id: string }) => {
+      const tracked = useItem(state.items, id)
+      return <div>{`${id}: ${tracked.count}`}</div>
+    }
+    const List = () => {
+      const tracked = useSnapshot(state)
+      parentRender()
+      return (
+        <>
+          {Object.keys(tracked.items).map((id) => (
+            <Row key={id} id={id} />
+          ))}
+        </>
+      )
+    }
+    render(<List />)
+    parentRender.mockClear()
+
+    act(() => {
+      delete state.items.a
+    })
+    expect(screen.queryByText('a: 0')).not.toBeInTheDocument()
+    expect(screen.getByText('b: 0')).toBeInTheDocument()
+    expect(parentRender).toHaveBeenCalledTimes(1)
+  })
+
+  it('should follow a replaced array item, with its index as a string', () => {
+    const state = proxy({ items: [{ count: 0 }, { count: 0 }] })
+    const parentRender = vi.fn()
+    const itemRender = vi.fn()
+    const Row = ({ index }: { index: number }) => {
+      const tracked = useItem(
+        state.items as unknown as Record<string, Item>,
+        String(index),
+      )
+      itemRender(index)
+      return <div>{`${index}: ${tracked.count}`}</div>
+    }
+    const List = () => {
+      const tracked = useSnapshot(state)
+      parentRender()
+      return (
+        <>
+          {Array.from({ length: tracked.items.length }, (_, index) => (
+            <Row key={index} index={index} />
+          ))}
+        </>
+      )
+    }
+    render(<List />)
+    parentRender.mockClear()
+    itemRender.mockClear()
+
+    act(() => {
+      state.items[1] = { count: 5 }
+    })
+    expect(screen.getByText('1: 5')).toBeInTheDocument()
+    expect(parentRender).not.toHaveBeenCalled()
+    expect(itemRender.mock.calls.every(([index]) => index === 1)).toBe(true)
   })
 
   it('should show an item replaced in a layout effect before paint', () => {
