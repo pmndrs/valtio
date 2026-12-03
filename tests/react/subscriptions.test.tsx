@@ -183,6 +183,53 @@ describe('subscriptions', () => {
     expect(parentRender).toHaveBeenCalledTimes(1)
   })
 
+  it('should take snapshots of the item only for item writes and replacements', () => {
+    const snapshotted: PropertyKey[][] = []
+    let original!: <T extends object>(target: T, version: number) => T
+    unstable_replaceInternalFunction('createSnapshot', (prev) => {
+      original = prev
+      return (...args) => {
+        snapshotted.push(Reflect.ownKeys(args[0]))
+        return prev(...args)
+      }
+    })
+    try {
+      const state = proxy({
+        items: { a: { count: 0 }, b: { count: 0 } } as Record<string, Item>,
+      })
+      const Row = ({ id }: { id: string }) => {
+        const tracked = useItem(state.items, id)
+        return <div>{`${id}: ${tracked.count}`}</div>
+      }
+      const List = () => {
+        const tracked = useSnapshot(state)
+        return (
+          <>
+            {Object.keys(tracked.items).map((id) => (
+              <Row key={id} id={id} />
+            ))}
+          </>
+        )
+      }
+      render(<List />)
+      snapshotted.length = 0
+
+      act(() => {
+        state.items.a!.count++
+      })
+      act(() => {
+        state.items.b = { count: 5 }
+      })
+      expect(screen.getByText('a: 1')).toBeInTheDocument()
+      expect(screen.getByText('b: 5')).toBeInTheDocument()
+      // no snapshot of the root or of the collection, only of items
+      expect(snapshotted.length).toBeGreaterThan(0)
+      expect(snapshotted.every((keys) => keys.join() === 'count')).toBe(true)
+    } finally {
+      unstable_replaceInternalFunction('createSnapshot', () => original)
+    }
+  })
+
   it('should follow a replaced collection in memoized rows that are passed the parent', () => {
     const state = proxy({ items: { a: { count: 0 } } as Record<string, Item> })
     const Row = memo(function Row({
