@@ -143,6 +143,7 @@ describe('deepClone', () => {
     expect(cloned.steps[0]!.next!.next).toBe(cloned.steps[0])
     const copy = proxy(cloned)
     expect(copy.steps[1]!.next!.name).toBe('draft')
+    expect(copy.steps[0]!.next!.next).toBe(copy.steps[0])
     expect(copy.back).toBe(copy.steps[1])
   })
 

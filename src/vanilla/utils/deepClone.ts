@@ -15,8 +15,7 @@ const isObject = (x: unknown): x is object =>
  * once, so the copy has the same shape.
  *
  * A `proxyMap` or `proxySet` is copied with its internal data, which isn't
- * rebuilt for the copies of its objects. Use `unstable_deepProxy` to rebuild
- * them.
+ * rebuilt for the copies of its objects.
  */
 export function deepClone<T>(
   obj: T,
