@@ -40,7 +40,7 @@ const reset = () => {
 }
 ```
 
-With `applyChanges` from `valtio/utils`, a reset keeps the nested proxies and writes only the values that changed. It copies the initial object, so no `deepClone` is needed for the reset. The state still starts from a clone:
+With `applyChanges` from `valtio/utils`, a reset keeps the nested proxies and writes only the values that changed. Since it keeps them, it doesn't rebuild a cycle, or an object that two keys share, once the state has changed them, while replacing the object under a key does. It copies the initial object, so no `deepClone` is needed for the reset. The state still starts from a clone:
 
 ```js
 import { proxy } from 'valtio'
