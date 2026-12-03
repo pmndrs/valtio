@@ -183,6 +183,40 @@ describe('subscriptions', () => {
     expect(parentRender).toHaveBeenCalledTimes(1)
   })
 
+  it('should follow a replaced collection in memoized rows that are passed the parent', () => {
+    const state = proxy({ items: { a: { count: 0 } } as Record<string, Item> })
+    const Row = memo(function Row({
+      parent,
+      id,
+    }: {
+      parent: Record<string, Item>
+      id: string
+    }) {
+      const tracked = useItem(parent, id)
+      return <div>{`${id}: ${tracked.count}`}</div>
+    })
+    const List = () => {
+      const tracked = useSnapshot(state)
+      return (
+        <>
+          {Object.keys(tracked.items).map((id) => (
+            <Row key={id} parent={state.items} id={id} />
+          ))}
+        </>
+      )
+    }
+    render(<List />)
+
+    act(() => {
+      state.items = { a: { count: 5 } }
+    })
+    expect(screen.getByText('a: 5')).toBeInTheDocument()
+    act(() => {
+      state.items.a!.count++
+    })
+    expect(screen.getByText('a: 6')).toBeInTheDocument()
+  })
+
   it('should re-render a list parent once when an item is deleted, and unmount its row', () => {
     const state = proxy({
       items: { a: { count: 0 }, b: { count: 0 } } as Record<string, Item>,
@@ -240,7 +274,8 @@ describe('subscriptions', () => {
     await act(async () => {
       state.items.a = { label: 'two', pending: false }
     })
-    expect(screen.getByText('two')).toBeInTheDocument()
+    expect(screen.getByText('two')).toBeVisible()
+    expect(screen.queryByText('loading')).not.toBeInTheDocument()
   })
 
   it('should render an item replaced in a suspended transition at once, as a write to it', async () => {
@@ -273,7 +308,8 @@ describe('subscriptions', () => {
     render(<App />)
     fireEvent.click(screen.getByText('replace'))
     await act(() => Promise.resolve())
-    expect(screen.getByText('two')).toBeInTheDocument()
+    expect(screen.getByText('two')).toBeVisible()
+    expect(screen.queryByText('loading')).not.toBeInTheDocument()
   })
 
   it('should follow a replaced array item, with its index as a string', () => {

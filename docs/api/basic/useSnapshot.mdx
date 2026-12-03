@@ -186,7 +186,7 @@ return <div>{profile.name}</div>
 
 ### Follow an item that can be replaced
 
-To give each item its own component, so that a write to one item re-renders only that item's component, the item's component also has to follow the item's key on its parent. This hook subscribes to the key with [`subscribe`](../advanced/subscribe#subscribe-to-keys), and renders the component again when the key is set, so that it reads the new item:
+An item's component that reads the item from `useSnapshot(state)`, as above, re-renders only when that item changes, and follows a replacement. But each write to an item then takes a snapshot of the whole collection, which copies a reference to every item, so it costs more as the collection grows. `useSnapshot(item)` takes a snapshot of the item only. To use it, the item's component also has to follow the item's key on its parent. This hook subscribes to the key with [`subscribe`](../advanced/subscribe#subscribe-to-keys), and renders the component again when the key is set, so that it reads the new item:
 
 ```jsx
 import {
@@ -224,10 +224,10 @@ const state = proxy({
   },
 })
 
-function TodoItem({ id }) {
-  const tracked = useItem(state.todos, id)
+function TodoItem({ todos, id }) {
+  const tracked = useItem(todos, id)
   const toggle = () => {
-    const todo = state.todos[id]
+    const todo = todos[id]
     todo.done = !todo.done
   }
   return (
@@ -242,7 +242,7 @@ function TodoList() {
   return (
     <ul>
       {Object.keys(tracked.todos).map((id) => (
-        <TodoItem key={id} id={id} />
+        <TodoItem key={id} todos={state.todos} id={id} />
       ))}
     </ul>
   )
@@ -255,7 +255,7 @@ Like `useSnapshot`, the hook follows the key in two ways. `useSyncExternalStore`
 
 The key has to hold a proxy while the item's component is mounted, since `useSnapshot` needs one, so not an object marked with `ref`, and the list has to unmount the component when the key is deleted, as a list that renders the keys does. A getter that returns an item isn't followed when what it reads changes, since its key isn't set.
 
-The list passes the key to the item's component, not `tracked.todos[id]`: a component that passes on an object without reading under it re-renders for every change under it, as [What a component re-renders for](#what-a-component-re-renders-for) says.
+The list passes the item's parent, `state.todos`, and its key to the item's component, not `tracked.todos[id]`: a component that passes on an object without reading under it re-renders for every change under it, as [What a component re-renders for](#what-a-component-re-renders-for) says. With the parent as a prop, the item's component also renders again when the whole collection is replaced, also if it's wrapped in `memo`.
 
 Keys are strings or symbols, so for an array, pass the index as a string, such as `String(index)`. Remove an item from an array with `splice`, not `delete`, which leaves a hole that a list rendered by the length still renders. An index follows a position, not an item: after `splice` or `sort`, the component shows the item that is then at its index, and keeps its own state. Keep the items in an object keyed by a stable id when that state belongs to the item.
 
