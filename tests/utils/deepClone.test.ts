@@ -107,6 +107,18 @@ describe('deepClone', () => {
     expect(cloned.b[0]).toBe(cloned.a)
   })
 
+  it('should copy a proxy that contains itself into a plain object', () => {
+    type State = { count: number; self?: State }
+    const state = proxy<State>({ count: 0 })
+    state.self = state
+    const cloned = deepClone(state)
+
+    expect(cloned).not.toBe(state)
+    expect(cloned.self).toBe(cloned)
+    cloned.count++
+    expect(state.count).toBe(0)
+  })
+
   it('should copy a snapshot of a cycle into an object that can go into a proxy', () => {
     type Step = { name: string; next?: Step }
     const first: Step = { name: 'draft' }
