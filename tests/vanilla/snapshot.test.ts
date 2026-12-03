@@ -1,7 +1,7 @@
-import { createProxy, getUntracked } from 'proxy-compare'
 import { describe, expect, expectTypeOf, it, vi } from 'vitest'
-import { proxy, snapshot } from 'valtio'
+import { proxy, ref, snapshot, subscribe } from 'valtio'
 import type { Snapshot } from 'valtio'
+import { applyChanges, deepClone, proxyMap, proxySet } from 'valtio/utils'
 
 describe('snapshot', () => {
   it('should return correct snapshots without subscribe', async () => {
@@ -24,28 +24,17 @@ describe('snapshot', () => {
     expect(snap1).toBe(snap2)
   })
 
-  it('should not cause proxy-compare to copy', async () => {
+  it('should keep snapshot properties configurable', async () => {
     const state = proxy({ foo: 1 })
     const snap1 = snapshot(state)
-    // Ensure configurable is true, otherwise proxy-compare will copy the object
-    // so that its Proxy.get trap can work, and we don't want that perf overhead.
+    // A non-configurable, non-writable property would make useSnapshot's
+    // tracking proxy copy the object, and we don't want that perf overhead.
     expect(Object.getOwnPropertyDescriptor(snap1, 'foo')).toEqual({
       configurable: true,
       enumerable: true,
       value: 1,
       writable: false,
     })
-    // Technically getUntracked is smart enough to not return the copy, so this
-    // assertion doesn't strictly mean we avoided the copy
-    const cmp = createProxy(snap1, new WeakMap())
-    expect(getUntracked(cmp)).toBe(snap1)
-  })
-
-  it('should create a new proxy from a snapshot', async () => {
-    const state = proxy({ c: 0 })
-    const snap1 = snapshot(state)
-    const state2 = proxy(snap1)
-    expect(state2.c).toBe(0)
   })
 
   it('should not change snapshot with modifying the original proxy', async () => {
@@ -66,7 +55,7 @@ describe('snapshot', () => {
     expect(snap2.obj).toBe(snap1.obj)
   })
 
-  it('should warn and throw for a non-proxy object', () => {
+  it('[DEV-ONLY] should warn and throw for a non-proxy object', () => {
     const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
     expect(() => snapshot({} as any)).toThrow()
@@ -95,6 +84,27 @@ describe('snapshot', () => {
     const snap = snapshot(proxy(root))
 
     expect(snap.child.selected).toBe(1)
+  })
+
+  it('should keep the length of an array that ends in holes', () => {
+    const state = proxy([1])
+    state.length = 3
+    const snap = snapshot(state)
+    expect(snap.length).toBe(3)
+    expect(Object.keys(snap)).toEqual(['0'])
+  })
+
+  it('should take the length of an array as a number, also from a proxy over it', () => {
+    const base = new Proxy(new Array(3), {
+      get(target, key, receiver) {
+        return key === 'length'
+          ? String(target.length)
+          : Reflect.get(target, key, receiver)
+      },
+    })
+    const snap = snapshot(proxy(base))
+    expect(snap.length).toBe(3)
+    expect(Object.keys(snap)).toEqual([])
   })
 
   it('should reuse the snapshot while the state is unchanged', () => {
@@ -243,5 +253,364 @@ describe('snapshot', () => {
 
       expectTypeOf<A>().toEqualTypeOf<B>()
     })
+  })
+})
+
+describe('snapshot getters', () => {
+  it('should run a getter on each read, with the snapshot as this', () => {
+    const compute = vi.fn((count: number) => count * 2)
+    const state = proxy({
+      count: 1,
+      get doubled() {
+        return compute(this.count)
+      },
+    })
+    const snap = snapshot(state)
+    expect(compute).not.toHaveBeenCalled()
+
+    expect(snap.doubled).toBe(2)
+    expect(snap.doubled).toBe(2)
+    expect(compute).toHaveBeenCalledTimes(2)
+
+    state.count = 2
+    expect(snap.doubled).toBe(2)
+    expect(snapshot(state).doubled).toBe(4)
+  })
+
+  it('should give an object from a getter a new identity on each read', () => {
+    const state = proxy({
+      count: 1,
+      get box() {
+        return { count: this.count }
+      },
+    })
+    const snap = snapshot(state)
+    expect(snap.box).toEqual({ count: 1 })
+    expect(snap.box).not.toBe(snap.box)
+  })
+
+  it('should throw from a getter on read, not from snapshot()', () => {
+    const state = proxy({
+      get failing(): number {
+        throw new Error('failed')
+      },
+    })
+    const snap = snapshot(state)
+    expect(() => snap.failing).toThrow('failed')
+  })
+
+  it('should leave the setter out', () => {
+    const state = proxy({
+      count: 1,
+      get doubled() {
+        return this.count * 2
+      },
+      set doubled(value: number) {
+        this.count = value / 2
+      },
+    })
+    const snap = snapshot(state) as { doubled: number }
+    expect(() => {
+      snap.doubled = 4
+    }).toThrow(TypeError)
+    state.doubled = 4
+    expect(state.count).toBe(2)
+  })
+
+  it('should not let a getter result change the state', () => {
+    const state = proxy({
+      todos: [{ done: false }, { done: true }],
+      get open() {
+        return this.todos.filter((todo) => !todo.done)
+      },
+    })
+    const callback = vi.fn()
+    subscribe(state, callback)
+    const snap = snapshot(state) as typeof state
+    expect(() => {
+      snap.open[0]!.done = true
+    }).toThrow(TypeError)
+    expect(state.todos[0]!.done).toBe(false)
+    expect(callback).not.toHaveBeenCalled()
+  })
+
+  it('should keep a key with only a setter as an accessor without a getter', () => {
+    const state = proxy({
+      set value(_value: number) {},
+    })
+    const snap = snapshot(state) as { value?: number }
+    const desc = Object.getOwnPropertyDescriptor(snap, 'value')!
+    expect('value' in desc).toBe(false)
+    expect(desc.get).toBeUndefined()
+    expect(desc.set).toBeUndefined()
+    expect(snap.value).toBeUndefined()
+  })
+
+  it('[DEV-ONLY] should warn once when a getter reads a proxy while it runs on a snapshot', () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const state = proxy({
+      count: 1,
+      get closure(): number {
+        return state.count * 2
+      },
+      get viaThis(): number {
+        return this.count * 2
+      },
+    })
+    expect(state.closure).toBe(2)
+    expect(consoleWarn).not.toHaveBeenCalled()
+
+    const snap = snapshot(state)
+    expect(snap.viaThis).toBe(2)
+    expect(consoleWarn).not.toHaveBeenCalled()
+
+    expect(snap.closure).toBe(2)
+    expect(snap.closure).toBe(2)
+    expect(consoleWarn).toHaveBeenCalledTimes(1)
+    expect(consoleWarn.mock.calls[0]![0]).toContain('closure')
+    consoleWarn.mockRestore()
+  })
+
+  it('[DEV-ONLY] should warn once when a getter returns a proxy while it runs on a snapshot', () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const child = proxy({ count: 0 })
+    const state = proxy({
+      get selected() {
+        return child
+      },
+    })
+    const snap = snapshot(state)
+    expect(snap.selected).toBe(child)
+    expect(snap.selected).toBe(child)
+    const messages = consoleWarn.mock.calls.map(([message]) => String(message))
+    consoleWarn.mockRestore()
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toContain('selected')
+    expect(messages[0]).toContain('returned a proxy')
+  })
+
+  it('[DEV-ONLY] should name ref when a getter reads a proxy marked with ref through this', () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const state = proxy({
+      child: ref(proxy({ count: 1 })),
+      get count() {
+        return this.child.count
+      },
+    })
+    expect(snapshot(state).count).toBe(1)
+    const messages = consoleWarn.mock.calls.map(([message]) => message)
+    consoleWarn.mockRestore()
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toContain('an object marked with `ref`')
+  })
+
+  it('[DEV-ONLY] should name the key that a getter runs under when it warns', () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const other = proxy({ count: 1 })
+    const get = () => other.count
+    const state = proxy(
+      Object.defineProperties(
+        {},
+        {
+          a: { get, enumerable: true, configurable: true },
+          b: { get, enumerable: true, configurable: true },
+        },
+      ) as { a: number; b: number },
+    )
+    expect(snapshot(state).b).toBe(1)
+    const messages = consoleWarn.mock.calls.map(([message]) => message)
+    consoleWarn.mockRestore()
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toContain('The getter b ')
+  })
+
+  it('[DEV-ONLY] should name the key of a getter that a copy of a snapshot takes into state', () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const other = proxy({ count: 1 })
+    const source = proxy({
+      get a() {
+        return other.count
+      },
+    })
+    const destination = proxy(
+      Object.defineProperty(
+        {},
+        'b',
+        Object.getOwnPropertyDescriptor(snapshot(source), 'a')!,
+      ) as { b: number },
+    )
+    expect(snapshot(destination).b).toBe(1)
+    const messages = consoleWarn.mock.calls.map(([message]) => message)
+    consoleWarn.mockRestore()
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toContain('The getter b ')
+  })
+
+  it('[DEV-ONLY] should not warn for a getter that a copy of a snapshot takes into state', () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const source = proxy({
+      count: 1,
+      get doubled(): number {
+        return this.count * 2
+      },
+    })
+    const desc = Object.getOwnPropertyDescriptor(snapshot(source), 'doubled')!
+    const destination = proxy(
+      Object.defineProperty({ count: 2 }, 'doubled', desc) as {
+        count: number
+        doubled: number
+      },
+    )
+    expect(destination.doubled).toBe(4)
+    expect(consoleWarn).not.toHaveBeenCalled()
+    consoleWarn.mockRestore()
+  })
+})
+
+describe('snapshot brand', () => {
+  const message =
+    'Cannot assign a Valtio snapshot into a proxy. Copy it with deepClone(), merge it with applyChanges(), or wrap it with ref() to store it as is.'
+
+  it('throws for proxy(snapshot)', () => {
+    const snap = snapshot(proxy({ count: 0 }))
+    expect(() => proxy(snap)).toThrow(message)
+  })
+
+  it('throws for a snapshot assigned into state, directly or nested', () => {
+    const state = proxy<{ value?: object; list: object[] }>({ list: [] })
+    const snap = snapshot(proxy({ child: { count: 0 } }))
+
+    expect(() => {
+      state.value = snap
+    }).toThrow(message)
+    expect(() => {
+      state.value = { child: snap.child }
+    }).toThrow(message)
+    expect(() => state.list.push(snap)).toThrow(message)
+    expect(state.value).toBeUndefined()
+    expect(state.list).toEqual([])
+  })
+
+  it('throws again when a rejected object is used again', () => {
+    const value = { nested: { child: snapshot(proxy({ count: 0 })) } }
+    expect(() => proxy(value)).toThrow(message)
+    expect(() => proxy(value)).toThrow(message)
+
+    const state = proxy<{ value?: object }>({})
+    expect(() => {
+      state.value = value
+    }).toThrow(message)
+    expect(state.value).toBeUndefined()
+  })
+
+  it('gives a rejected object one proxy once it is fixed', () => {
+    type Value = { child: { parent?: Value }; bad: { count: number } }
+    const value: Value = { child: {}, bad: snapshot(proxy({ count: 0 })) }
+    value.child.parent = value
+    expect(() => proxy(value)).toThrow(message)
+
+    value.bad = { count: 0 }
+    const state = proxy(value)
+    expect(state.child.parent).toBe(state)
+    const listener = vi.fn()
+    subscribe(state, listener)
+    state.child.parent!.bad.count = 1
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(snapshot(state).bad.count).toBe(1)
+  })
+
+  it('keeps the current child linked when an assignment throws', () => {
+    const state = proxy({ child: { count: 0 } })
+    const snap = snapshot(state)
+    const listener = vi.fn()
+    subscribe(state, listener)
+
+    expect(() => {
+      state.child = snap.child
+    }).toThrow(message)
+    state.child.count++
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(snapshot(state).child.count).toBe(1)
+  })
+
+  it('throws for a snapshot set in a proxyMap', () => {
+    const map = proxyMap<string, object>()
+    const snap = snapshot(proxy({ count: 0 }))
+    expect(() => map.set('a', snap)).toThrow(message)
+  })
+
+  it('looks up a snapshot in a proxySet without throwing', () => {
+    const item = proxy({ count: 0 })
+    const set = proxySet<object>([item])
+    const snap = snapshot(proxy({ count: 0 }))
+    expect(set.has(snap)).toBe(false)
+    expect(set.delete(snap)).toBe(false)
+    expect(set.has(item)).toBe(true)
+    expect(() => set.add(snap)).toThrow(message)
+  })
+
+  it('looks up a proxySet member as adding it would', () => {
+    const item = { count: 0 }
+    proxy(item)
+    ref(item)
+    const set = proxySet<object>([item])
+    expect(set.has(item)).toBe(true)
+
+    const snap = snapshot(proxy({ count: 0 }))
+    set.add(ref(snap))
+    expect(set.has(snap)).toBe(true)
+    expect(set.delete(snap)).toBe(true)
+
+    // proxy() made for an object that adding stores as is
+    const date = new Date()
+    proxy(date)
+    set.add(date)
+    expect(set.has(date)).toBe(true)
+    const existing = proxy({ count: 0 })
+    proxy(existing)
+    set.add(existing)
+    expect(set.has(existing)).toBe(true)
+
+    // a lookup makes no proxy, so adding still checks for the snapshot
+    const holder = { child: snapshot(proxy({ count: 0 })) }
+    expect(set.has(holder)).toBe(false)
+    expect(() => set.add(holder)).toThrow(message)
+  })
+
+  it('stores a snapshot wrapped with ref as is', () => {
+    const state = proxy<{ history: object[] }>({ history: [] })
+    const snap = snapshot(proxy({ count: 0 }))
+    state.history.push(ref(snap))
+    expect(state.history[0]).toBe(snap)
+  })
+
+  it('makes a proxy from a deep clone of a snapshot', () => {
+    const snap = snapshot(proxy({ child: { count: 0 } }))
+    const state = proxy<{ child: { count: number } }>(deepClone(snap))
+    state.child.count = 1
+    expect(state.child.count).toBe(1)
+  })
+
+  it('leaves the brand out of Object.keys, spread and JSON', () => {
+    const snap = snapshot(proxy({ count: 0 }))
+    expect(Object.keys(snap)).toEqual(['count'])
+    expect(proxy({ ...snap }).count).toBe(0)
+    expect(proxy(JSON.parse(JSON.stringify(snap))).count).toBe(0)
+  })
+
+  it('keeps its own brand when each key of another snapshot is copied into the state', () => {
+    const state = proxy({ items: { a: 1 } as Record<string | symbol, unknown> })
+    const other = snapshot(proxy({ a: 2 }))
+    for (const key of Reflect.ownKeys(other)) {
+      state.items[key] = Reflect.get(other, key)
+    }
+    const items = state.items
+    const saved = snapshot(state)
+    state.items.a = 3
+
+    applyChanges(state, saved)
+    // merged into the same proxy, which the brand tells
+    expect(state.items).toBe(items)
+    expect(state.items.a).toBe(2)
   })
 })
