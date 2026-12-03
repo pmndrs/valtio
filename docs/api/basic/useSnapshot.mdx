@@ -186,7 +186,7 @@ return <div>{profile.name}</div>
 
 ### Follow an item that can be replaced
 
-An item's component that reads the item from `useSnapshot(state)`, as above, re-renders only when that item changes, and follows a replacement. But each write to an item then takes a snapshot of the whole collection, which copies a reference to every item, so it costs more as the collection grows. `useSnapshot(item)` takes a snapshot of the item only. To use it, the item's component also has to follow the item's key on its parent. This hook subscribes to the key with [`subscribe`](../advanced/subscribe#subscribe-to-keys), and renders the component again when the key is set, so that it reads the new item:
+An item's component that reads the item from `useSnapshot(state)`, as above, re-renders only when that item changes, and follows a replacement. But each write that re-renders an item's component then takes a snapshot of the whole collection, which copies a reference to every item, so it costs more as the collection grows. `useSnapshot(item)` takes a snapshot of the item only. To use it, the item's component also has to follow the item's key on its parent. This hook subscribes to the key with [`subscribe`](../advanced/subscribe#subscribe-to-keys), and renders the component again when the key is set, so that it reads the new item:
 
 ```jsx
 import {
