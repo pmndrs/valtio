@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { proxy, ref, unstable_isRef } from 'valtio'
+import { proxy, ref, snapshot, unstable_isRef } from 'valtio'
 import { deepClone } from 'valtio/utils'
 
 describe('deepClone', () => {
@@ -73,5 +73,64 @@ describe('deepClone', () => {
     expect(cloned.other).not.toBe(original.other)
     expect(cloned.other).toEqual(original.other)
     expect(unstable_isRef(inner)).toBe(false)
+  })
+
+  it('should copy a cycle once, pointing into the copy', () => {
+    type Node = { name: string; self?: Node; children: Node[] }
+    const original: Node = { name: 'root', children: [] }
+    original.self = original
+    original.children.push({ name: 'child', self: original, children: [] })
+    const cloned = deepClone(original)
+
+    expect(cloned).not.toBe(original)
+    expect(cloned.self).toBe(cloned)
+    expect(cloned.children[0]!.self).toBe(cloned)
+    expect(cloned.children[0]).not.toBe(original.children[0])
+  })
+
+  it('should copy an array that contains itself', () => {
+    const original: unknown[] = [1]
+    original.push(original)
+    const cloned = deepClone(original)
+
+    expect(cloned).not.toBe(original)
+    expect(cloned[0]).toBe(1)
+    expect(cloned[1]).toBe(cloned)
+  })
+
+  it('should copy an object reached twice once', () => {
+    const shared = { count: 0 }
+    const original = { a: shared, b: [shared] }
+    const cloned = deepClone(original)
+
+    expect(cloned.a).not.toBe(shared)
+    expect(cloned.b[0]).toBe(cloned.a)
+  })
+
+  it('should copy a snapshot of a cycle into an object that can go into a proxy', () => {
+    type Step = { name: string; next?: Step }
+    const first: Step = { name: 'draft' }
+    const second: Step = { name: 'approval', next: first }
+    first.next = second
+    const state = proxy({ steps: [first, second], back: second })
+    const snap = snapshot(state)
+    const cloned = deepClone(snap)
+
+    expect(cloned.back).toBe(cloned.steps[1])
+    expect(cloned.steps[0]!.next!.next).toBe(cloned.steps[0])
+    const copy = proxy(cloned)
+    expect(copy.steps[1]!.next!.name).toBe('draft')
+    expect(copy.back).toBe(copy.steps[1])
+  })
+
+  it('should keep an object marked with ref inside a cycle by identity', () => {
+    const inner = ref({ count: 0 })
+    type Node = { inner: { count: number }; self?: Node }
+    const original: Node = { inner }
+    original.self = original
+    const cloned = deepClone(original)
+
+    expect(cloned.self).toBe(cloned)
+    expect(cloned.inner).toBe(inner)
   })
 })
