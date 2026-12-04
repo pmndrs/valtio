@@ -88,6 +88,16 @@ describe('deepClone', () => {
     expect(cloned.children[0]).not.toBe(original.children[0])
   })
 
+  it('should copy a cycle through a symbol key', () => {
+    const key = Symbol()
+    const original: Record<symbol, unknown> = {}
+    original[key] = original
+    const cloned = deepClone(original)
+
+    expect(cloned).not.toBe(original)
+    expect(cloned[key]).toBe(cloned)
+  })
+
   it('should copy an array that contains itself', () => {
     const original: unknown[] = [1]
     original.push(original)

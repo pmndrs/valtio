@@ -21,13 +21,14 @@ export function deepClone<T>(
   obj: T,
   isRef: (x: object) => boolean = unstable_isRef,
 ): T {
-  const copies = new WeakMap<object, unknown>()
+  const copies = new WeakMap<object, object>()
   const visit = (value: unknown): unknown => {
     if (!isObject(value) || isRef(value)) {
       return value
     }
-    if (copies.has(value)) {
-      return copies.get(value)
+    const found = copies.get(value)
+    if (found) {
+      return found
     }
     const copy: Record<PropertyKey, unknown> = Array.isArray(value)
       ? []
