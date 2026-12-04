@@ -28,17 +28,19 @@ const reset = () => {
 
 Note that we're using the `deepClone()` utility function from `valtio/utils` to copy the initial object in _both_ the `reset` function and the `state` proxy. Using deepClone in the proxy function is a new requirement in v2. Valtio no longer clones the initial state by default. If you reuse the object you pass into the proxy function, you may get unexpected results.
 
+With a cycle back to the root, such as `initialObj.self = initialObj`, this reset sets `state.self` to a copy instead of `state`. Replacing the object under a key, as below, rebuilds such a cycle.
+
 Alternatively, you can store the object in another object, which make the reset logic easier:
 
 ```js
-const state = proxy({ obj: initialObj })
+const state = proxy({ obj: deepClone(initialObj) })
 
 const reset = () => {
   state.obj = deepClone(initialObj)
 }
 ```
 
-With `applyChanges` from `valtio/utils`, a reset keeps the nested proxies and writes only the values that changed. It copies the initial object, so no `deepClone` is needed for the reset. The state still starts from a clone:
+With `applyChanges` from `valtio/utils`, a reset keeps the nested proxies and writes only the values that changed. Since it keeps them, once the state has changed which objects refer to which, such as a cycle or an object that two keys share, it restores neither that nor always the values, while replacing the object under a key restores both. It copies the initial object, so no `deepClone` is needed for the reset. The state still starts from a clone:
 
 ```js
 import { proxy } from 'valtio'
@@ -61,6 +63,7 @@ Using `structuredClone()`
 <br />
 
 In 2022, there was a new global function added called `structuredClone` that is widely available in most modern browsers. You can use `structuredClone` in the same way as `deepClone` above, however `deepClone` is preferred as it will be aware of any `ref`s in your state.
+Like `structuredClone`, `deepClone` copies an object that it reaches more than once only once, also through a cycle, so the copy keeps the shape of the original.
 
 </blockquote>
 

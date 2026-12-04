@@ -97,6 +97,8 @@ deepClone(value, (obj) => keptObjects.has(obj))
 
 A v2 function passed unchanged returns a `WeakSet`, which is truthy, so every object would be kept by reference.
 
+`deepClone` also copies an object that it reaches more than once only once, also through a cycle, so the copy keeps the shape of the original, as with `structuredClone`. In v2, a cycle overflows the stack, and an object reached twice is copied twice, so the two copies can be changed apart.
+
 ## `proxy-compare` is no longer a dependency
 
 `useSnapshot` tracks reads with its own code. Functions from the `proxy-compare` package, such as `getUntracked`, `trackMemo` and `markToTrack`, no longer work with the objects that `useSnapshot` returns.
