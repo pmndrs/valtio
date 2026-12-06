@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { proxy, ref, unstable_isRef } from 'valtio'
+import { proxy, ref, snapshot, unstable_isRef } from 'valtio'
 import {
   unstable_deepProxy as deepProxy,
   isProxyMap,
@@ -200,6 +200,69 @@ describe('deepProxy – additional edge cases', () => {
 
     expect(isProxySet(cloned.a)).toBe(true)
     expect(cloned.a).toBe(cloned.b)
+  })
+
+  it('makes one proxyMap of a Map that is reached twice', () => {
+    const shared = new Map([['x', 1]])
+    const cloned = deepProxy({ a: shared, b: shared })
+
+    expect(isProxyMap(cloned.a)).toBe(true)
+    expect(cloned.a).toBe(cloned.b)
+  })
+
+  it('keeps a cycle through plain objects reactive', () => {
+    const a: any = { name: 'a' }
+    const b: any = { name: 'b' }
+    a.b = b
+    b.a = a
+
+    const cloned = deepProxy(a)
+    const before = snapshot(cloned)
+    cloned.b.name = 'x'
+    expect(snapshot(cloned)).not.toBe(before)
+    expect(snapshot(cloned).b.name).toBe('x')
+  })
+
+  it('keeps a cycle through an object and a Set reactive', () => {
+    const set = new Set<unknown>()
+    const original = { set }
+    set.add(set)
+    set.add(original)
+
+    const cloned = deepProxy(original)
+    expect(cloned.set.has(cloned)).toBe(true)
+    const before = snapshot(cloned)
+    cloned.set.add(123)
+    expect(snapshot(cloned)).not.toBe(before)
+    expect(snapshot(cloned).set.size).toBe(3)
+  })
+
+  it('gives the proxy of an object that is a key in a cycle through a Map', () => {
+    const map = new Map<unknown, unknown>()
+    const original = { map }
+    map.set(original, map)
+
+    const cloned = deepProxy(original)
+    const [key] = cloned.map.keys()
+    expect(key).toBe(cloned)
+    expect(cloned.map.get(cloned)).toBe(cloned.map)
+  })
+
+  it('gives the proxy of an object under a read-only key', () => {
+    const obj: any = {}
+    Object.defineProperty(obj, 'fixed', {
+      value: { n: 1 },
+      enumerable: true,
+      configurable: false,
+      writable: false,
+    })
+
+    const cloned = deepProxy(obj)
+    expect(cloned.fixed).not.toBe(obj.fixed)
+    expect(cloned.fixed.n).toBe(1)
+    const before = snapshot(cloned.fixed)
+    cloned.fixed.n = 2
+    expect(snapshot(cloned.fixed)).not.toBe(before)
   })
 
   it('converts native Set/Map to proxySet/proxyMap recursively', () => {
