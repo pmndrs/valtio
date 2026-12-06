@@ -265,6 +265,34 @@ describe('deepProxy – additional edge cases', () => {
     expect(snapshot(cloned.fixed)).not.toBe(before)
   })
 
+  it('proxies a nested iterable object, which proxy() leaves as it is', () => {
+    const item = {
+      n: 1,
+      *[Symbol.iterator]() {
+        yield this.n
+      },
+    }
+
+    const cloned = deepProxy({ item, map: new Map([[item, 'x']]) })
+    const before = snapshot(cloned)
+    cloned.item.n = 2
+    expect(snapshot(cloned)).not.toBe(before)
+    expect(before.item.n).toBe(1)
+    expect(cloned.map.get(cloned.item)).toBe('x')
+  })
+
+  it('keeps the order of the keys, also of a read-only one', () => {
+    const original: any = { a: { n: 1 }, b: 2 }
+    Object.defineProperty(original, 'a', { writable: false })
+
+    const cloned = deepProxy(original)
+    expect(Object.keys(cloned)).toEqual(['a', 'b'])
+    expect(Object.getOwnPropertyDescriptor(cloned, 'a')!.writable).toBe(false)
+    expect(Object.getOwnPropertyDescriptor(cloned, 'a')!.configurable).toBe(
+      true,
+    )
+  })
+
   it('converts native Set/Map to proxySet/proxyMap recursively', () => {
     const obj = {
       s: new Set([1, 2, 3]),

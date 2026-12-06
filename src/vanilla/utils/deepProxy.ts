@@ -20,10 +20,11 @@ export function unstable_deepProxy<T>(
   // The copies are built first and proxied at the end, so that proxy() sees
   // every key of a copy, also of one in a cycle, and links its children.
   const copies = new WeakMap<object, object>()
-  const targets = new WeakSet<object>()
+  const targets: object[] = []
+  const isTarget = new WeakSet<object>()
   const later: (() => void)[] = []
   const toProxy = (x: unknown): unknown =>
-    isObject(x) && targets.has(x) ? proxy(x) : x
+    isObject(x) && isTarget.has(x) ? proxy(x) : x
 
   const visit = (value: unknown): unknown => {
     if (!isObject(value) || isRef(value)) return value
@@ -58,17 +59,24 @@ export function unstable_deepProxy<T>(
       ? []
       : Object.create(Object.getPrototypeOf(value))
     copies.set(value, target)
-    targets.add(target)
+    targets.push(target)
+    isTarget.add(target)
 
     for (const key of Reflect.ownKeys(value)) {
       const desc = Reflect.getOwnPropertyDescriptor(value, key)
       if (!desc) continue // type guard to make sure we can access metadata
       if ('value' in desc) {
         const next = visit((value as Record<PropertyKey, unknown>)[key])
-        if (desc.writable) {
+        if (desc.writable || !isObject(next)) {
           Object.defineProperty(target, key, { ...desc, value: next })
         } else {
-          // proxy() leaves a read-only key as it is, so it gets the proxy
+          // A read-only key keeps its place, and gets the proxy at the end,
+          // since proxy() leaves such a key as it is.
+          Object.defineProperty(target, key, {
+            ...desc,
+            value: next,
+            configurable: true,
+          })
           later.push(() =>
             Object.defineProperty(target, key, {
               ...desc,
@@ -86,5 +94,19 @@ export function unstable_deepProxy<T>(
 
   const root = visit(obj)
   later.forEach((run) => run())
+  // proxy() proxies the copies under the keys that it links, but leaves out
+  // some objects, such as iterables. So every copy is proxied here, and a key
+  // that still holds a copy is set to its proxy.
+  targets.forEach((target) => {
+    const proxyObject = proxy(target) as Record<PropertyKey, unknown>
+    for (const key of Reflect.ownKeys(target)) {
+      const desc = Reflect.getOwnPropertyDescriptor(target, key)
+      if (desc && 'value' in desc && desc.writable && isObject(desc.value)) {
+        if (isTarget.has(desc.value)) {
+          proxyObject[key] = proxy(desc.value)
+        }
+      }
+    }
+  })
   return toProxy(root) as T
 }
