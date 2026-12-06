@@ -161,6 +161,47 @@ describe('deepProxy – additional edge cases', () => {
     expect(cloned.left.child).toBe(cloned.right.child)
   })
 
+  it('handles a proxySet that contains itself', () => {
+    const set = proxySet<unknown>()
+    set.add(set)
+
+    const cloned = deepProxy(set)
+    expect(cloned).not.toBe(set)
+    expect(isProxySet(cloned)).toBe(true)
+    expect(cloned.size).toBe(1)
+    expect(cloned.has(cloned)).toBe(true)
+  })
+
+  it('handles a proxyMap that contains itself as a key and a value', () => {
+    const map = proxyMap<unknown, unknown>()
+    map.set(map, map)
+
+    const cloned = deepProxy(map)
+    expect(cloned).not.toBe(map)
+    expect(isProxyMap(cloned)).toBe(true)
+    expect(cloned.get(cloned)).toBe(cloned)
+  })
+
+  it('handles a cycle through a native Set and Map', () => {
+    const set = new Set<unknown>()
+    const map = new Map<string, unknown>([['set', set]])
+    set.add(map)
+
+    const cloned = deepProxy(set)
+    const clonedMap = [...cloned][0] as Map<string, unknown>
+    expect(isProxySet(cloned)).toBe(true)
+    expect(isProxyMap(clonedMap)).toBe(true)
+    expect(clonedMap.get('set')).toBe(cloned)
+  })
+
+  it('makes one proxySet of a Set that is reached twice', () => {
+    const shared = new Set([1])
+    const cloned = deepProxy({ a: shared, b: shared })
+
+    expect(isProxySet(cloned.a)).toBe(true)
+    expect(cloned.a).toBe(cloned.b)
+  })
+
   it('converts native Set/Map to proxySet/proxyMap recursively', () => {
     const obj = {
       s: new Set([1, 2, 3]),

@@ -9,7 +9,8 @@ const isObject = (x: unknown): x is object =>
  * Deeply proxies an input while normalizing Maps/Sets into proxyMap/proxySet.
  * - Primitives, and objects for which isRef returns true, are returned as-is.
  *   By default, those are the objects marked with ref().
- * - Map/proxyMap and Set/proxySet are re-instantiated by passing their existing iterables directly.
+ * - Map/proxyMap and Set/proxySet are rebuilt as proxyMap/proxySet, with their entries visited.
+ * - An object, Map or Set that is reached more than once, also through a cycle, becomes one proxy.
  * - Arrays/objects are rebuilt recursively and wrapped with proxy().
  */
 export function unstable_deepProxy<T>(
@@ -21,29 +22,29 @@ export function unstable_deepProxy<T>(
   const visit = (value: unknown): unknown => {
     if (!isObject(value) || isRef(value)) return value
 
-    // Normalize Sets: deep-visit each element before wrapping
-    if (value instanceof Set || isProxySet(value)) {
-      const input = value as Iterable<unknown>
-      const items: unknown[] = []
-      for (const el of input) {
-        items.push(visit(el))
-      }
-      return proxySet(items)
-    }
-
-    // Normalize Maps: deep-visit keys and values before wrapping
-    if (value instanceof Map || isProxyMap(value)) {
-      const input = value as Iterable<[unknown, unknown]>
-      const entries: [unknown, unknown][] = []
-      for (const [k, v] of input) {
-        entries.push([visit(k), visit(v)])
-      }
-      return proxyMap(entries)
-    }
-
     const hit = memo.get(value)
 
     if (hit) return hit
+
+    // Normalize Sets and Maps into proxySet and proxyMap. Each is memoized
+    // before its entries are visited, so it can contain itself.
+    if (value instanceof Set || isProxySet(value)) {
+      const set = proxySet<unknown>()
+      memo.set(value, set)
+      for (const el of value as Iterable<unknown>) {
+        set.add(visit(el))
+      }
+      return set
+    }
+
+    if (value instanceof Map || isProxyMap(value)) {
+      const map = proxyMap<unknown, unknown>()
+      memo.set(value, map)
+      for (const [k, v] of value as Iterable<[unknown, unknown]>) {
+        map.set(visit(k), visit(v))
+      }
+      return map
+    }
 
     const target: object = Array.isArray(value)
       ? []
