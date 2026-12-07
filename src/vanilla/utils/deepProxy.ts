@@ -106,20 +106,24 @@ export function unstable_deepProxy<T>(
   }
 
   const root = visit(obj)
-  // Children are proxied before their parents, so proxy() finds them
-  // proxied and doesn't go deep. proxy() leaves out some objects under a key,
-  // such as iterables, so every copy is proxied here, and a key that still
-  // holds a copy is set to its proxy. Collections are filled after that.
+  // Children are proxied before their parents, so each key that holds a copy
+  // is set to its proxy before its parent is proxied. proxy() then finds the
+  // children proxied and doesn't go deep or check them again, which also keeps
+  // an object that it wouldn't proxy itself, such as an iterable one, proxied.
+  // Collections are filled after that.
   targets.forEach((target) => {
-    const proxyObject = proxy(target) as Record<PropertyKey, unknown>
     for (const key of Reflect.ownKeys(target)) {
       const desc = Reflect.getOwnPropertyDescriptor(target, key)
       if (desc && 'value' in desc && desc.writable && isObject(desc.value)) {
         if (isTarget.has(desc.value)) {
-          proxyObject[key] = proxy(desc.value)
+          Object.defineProperty(target, key, {
+            ...desc,
+            value: proxy(desc.value),
+          })
         }
       }
     }
+    proxy(target)
   })
   backRefs.forEach(([target, key, next]) => {
     ;(proxy(target) as Record<PropertyKey, unknown>)[key] = proxy(next)

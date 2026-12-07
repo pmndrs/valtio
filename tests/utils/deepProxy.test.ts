@@ -281,6 +281,27 @@ describe('deepProxy – additional edge cases', () => {
     expect(cloned.map.get(cloned.item)).toBe('x')
   })
 
+  it('gives proxy() the proxies of the copies, without checking them again', () => {
+    const proto = new Proxy(
+      {},
+      {
+        has(target, key) {
+          if (key === Symbol.iterator) {
+            throw new Error('Unexpected iterator check')
+          }
+          return Reflect.has(target, key)
+        },
+      },
+    )
+    const child = Object.assign(Object.create(proto), { n: 1 })
+
+    const cloned = deepProxy({ child })
+    expect(cloned.child.n).toBe(1)
+    const before = snapshot(cloned)
+    cloned.child.n = 2
+    expect(snapshot(cloned)).not.toBe(before)
+  })
+
   it('keeps the order of the keys, also of a read-only one', () => {
     const original: any = { a: { n: 1 }, b: 2 }
     Object.defineProperty(original, 'a', { writable: false })
