@@ -293,6 +293,35 @@ describe('deepProxy – additional edge cases', () => {
     )
   })
 
+  it('handles a deeply nested object', () => {
+    let obj: { child?: object } = {}
+    for (let i = 0; i < 1500; i++) {
+      obj = { child: obj }
+    }
+
+    const cloned = deepProxy(obj)
+    expect(cloned).not.toBe(obj)
+    expect(cloned.child).not.toBe(obj.child)
+  })
+
+  it('keeps a cycle through an array reactive', () => {
+    const arr: unknown[] = [{ n: 1 }]
+    arr.push(arr)
+
+    const cloned = deepProxy(arr)
+    expect(cloned[1]).toBe(cloned)
+    const before = snapshot(cloned)
+    ;(cloned[0] as { n: number }).n = 2
+    expect(snapshot(cloned)).not.toBe(before)
+  })
+
+  it('throws for a Set without an iterator, rather than drop its entries', () => {
+    const set: any = new Set([1, 2])
+    set[Symbol.iterator] = undefined
+
+    expect(() => deepProxy(set)).toThrow(TypeError)
+  })
+
   it('converts native Set/Map to proxySet/proxyMap recursively', () => {
     const obj = {
       s: new Set([1, 2, 3]),

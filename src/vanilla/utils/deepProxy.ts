@@ -37,7 +37,10 @@ export function unstable_deepProxy<T>(
     if (value instanceof Set || isProxySet(value)) {
       const set = proxySet<unknown>()
       copies.set(value, set)
-      const items = Array.from(value as Iterable<unknown>, visit)
+      const items: unknown[] = []
+      for (const item of value as Iterable<unknown>) {
+        items.push(visit(item))
+      }
       later.push(() => items.forEach((item) => set.add(toProxy(item))))
       return set
     }
@@ -45,10 +48,10 @@ export function unstable_deepProxy<T>(
     if (value instanceof Map || isProxyMap(value)) {
       const map = proxyMap<unknown, unknown>()
       copies.set(value, map)
-      const entries = Array.from(
-        value as Iterable<[unknown, unknown]>,
-        ([k, v]) => [visit(k), visit(v)] as const,
-      )
+      const entries: [unknown, unknown][] = []
+      for (const [k, v] of value as Iterable<[unknown, unknown]>) {
+        entries.push([visit(k), visit(v)])
+      }
       later.push(() =>
         entries.forEach(([k, v]) => map.set(toProxy(k), toProxy(v))),
       )
@@ -59,7 +62,6 @@ export function unstable_deepProxy<T>(
       ? []
       : Object.create(Object.getPrototypeOf(value))
     copies.set(value, target)
-    targets.push(target)
     isTarget.add(target)
 
     for (const key of Reflect.ownKeys(value)) {
@@ -89,14 +91,16 @@ export function unstable_deepProxy<T>(
       }
     }
 
+    // after its children, so that they are proxied first, below
+    targets.push(target)
     return target
   }
 
   const root = visit(obj)
-  later.forEach((run) => run())
-  // proxy() proxies the copies under the keys that it links, but leaves out
-  // some objects, such as iterables. So every copy is proxied here, and a key
-  // that still holds a copy is set to its proxy.
+  // Children are proxied before their parents, so proxy() finds them
+  // proxied and doesn't go deep. proxy() leaves out some objects under a key,
+  // such as iterables, so every copy is proxied here, and a key that still
+  // holds a copy is set to its proxy. Collections are filled after that.
   targets.forEach((target) => {
     const proxyObject = proxy(target) as Record<PropertyKey, unknown>
     for (const key of Reflect.ownKeys(target)) {
@@ -108,5 +112,6 @@ export function unstable_deepProxy<T>(
       }
     }
   })
+  later.forEach((run) => run())
   return toProxy(root) as T
 }
