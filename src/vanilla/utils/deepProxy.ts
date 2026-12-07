@@ -22,6 +22,8 @@ export function unstable_deepProxy<T>(
   const copies = new WeakMap<object, object>()
   const targets: object[] = []
   const isTarget = new WeakSet<object>()
+  const visiting = new WeakSet<object>()
+  const backRefs: [object, PropertyKey, object][] = []
   const later: (() => void)[] = []
   const toProxy = (x: unknown): unknown =>
     isObject(x) && isTarget.has(x) ? proxy(x) : x
@@ -63,13 +65,19 @@ export function unstable_deepProxy<T>(
       : Object.create(Object.getPrototypeOf(value))
     copies.set(value, target)
     isTarget.add(target)
+    visiting.add(target)
 
     for (const key of Reflect.ownKeys(value)) {
       const desc = Reflect.getOwnPropertyDescriptor(value, key)
       if (!desc) continue // type guard to make sure we can access metadata
       if ('value' in desc) {
         const next = visit((value as Record<PropertyKey, unknown>)[key])
-        if (desc.writable || !isObject(next)) {
+        if (desc.writable && isObject(next) && visiting.has(next)) {
+          // A key back to a copy that is still being built keeps its place,
+          // and is set once the copies are proxied, so proxy() doesn't go deep.
+          Object.defineProperty(target, key, { ...desc, value: undefined })
+          backRefs.push([target, key, next])
+        } else if (desc.writable || !isObject(next)) {
           Object.defineProperty(target, key, { ...desc, value: next })
         } else {
           // A read-only key keeps its place, and gets the proxy at the end,
@@ -92,6 +100,7 @@ export function unstable_deepProxy<T>(
     }
 
     // after its children, so that they are proxied first, below
+    visiting.delete(target)
     targets.push(target)
     return target
   }
@@ -111,6 +120,9 @@ export function unstable_deepProxy<T>(
         }
       }
     }
+  })
+  backRefs.forEach(([target, key, next]) => {
+    ;(proxy(target) as Record<PropertyKey, unknown>)[key] = proxy(next)
   })
   later.forEach((run) => run())
   return toProxy(root) as T

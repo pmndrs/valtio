@@ -304,6 +304,36 @@ describe('deepProxy – additional edge cases', () => {
     expect(cloned.child).not.toBe(obj.child)
   })
 
+  it('handles a deeply nested cycle back to the root', () => {
+    type Node = { child?: Node }
+    const root: Node = {}
+    let node = root
+    for (let i = 0; i < 1500; i++) {
+      node = node.child = {}
+    }
+    node.child = root
+
+    const cloned = deepProxy(root)
+    let end = cloned
+    for (let i = 0; i < 1500; i++) {
+      end = end.child!
+    }
+    expect(end.child).toBe(cloned)
+  })
+
+  it('keeps the place of a key back to an object being copied', () => {
+    const original: any = { n: 0 }
+    original.self = original
+    original.m = 1
+
+    const cloned = deepProxy(original)
+    expect(Object.keys(cloned)).toEqual(['n', 'self', 'm'])
+    expect(cloned.self).toBe(cloned)
+    const before = snapshot(cloned)
+    cloned.self.n = 1
+    expect(snapshot(cloned)).not.toBe(before)
+  })
+
   it('keeps a cycle through an array reactive', () => {
     const arr: unknown[] = [{ n: 1 }]
     arr.push(arr)
