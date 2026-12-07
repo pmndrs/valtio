@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { proxy, ref, snapshot, unstable_isRef } from 'valtio'
+import { proxy, ref, snapshot, subscribe, unstable_isRef } from 'valtio'
 import {
   unstable_deepProxy as deepProxy,
   isProxyMap,
@@ -235,6 +235,22 @@ describe('deepProxy – additional edge cases', () => {
     cloned.set.add(123)
     expect(snapshot(cloned)).not.toBe(before)
     expect(snapshot(cloned).set.size).toBe(3)
+  })
+
+  it('notifies the subscribers of a Map that has its parent as a value', () => {
+    const original = { n: 0, map: new Map<string, unknown>() }
+    original.map.set('root', original)
+
+    const cloned = deepProxy(original)
+    const before = snapshot(cloned.map)
+    const listener = vi.fn()
+    const unsubscribe = subscribe(cloned.map, listener)
+    cloned.n++
+
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(snapshot(cloned.map)).not.toBe(before)
+    expect(snapshot(cloned.map).get('root')).toBe(snapshot(cloned))
+    unsubscribe()
   })
 
   it('gives the proxy of an object that is a key in a cycle through a Map', () => {
