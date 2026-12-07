@@ -223,6 +223,24 @@ describe('deepProxy – additional edge cases', () => {
     expect(snapshot(cloned).b.name).toBe('x')
   })
 
+  it('propagates a write in both directions of a cycle', () => {
+    const a: any = { n: 0 }
+    const b: any = { n: 0 }
+    a.b = b
+    b.a = a
+
+    const cloned = deepProxy(a)
+    const before = snapshot(cloned.b)
+    const listener = vi.fn()
+    const unsubscribe = subscribe(cloned.b, listener)
+    cloned.n++
+
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(snapshot(cloned.b)).not.toBe(before)
+    expect(snapshot(cloned.b).a).toBe(snapshot(cloned))
+    unsubscribe()
+  })
+
   it('keeps a cycle through an object and a Set reactive', () => {
     const set = new Set<unknown>()
     const original = { set }
@@ -316,6 +334,25 @@ describe('deepProxy – additional edge cases', () => {
     const before = snapshot(cloned)
     cloned.child.n = 2
     expect(snapshot(cloned)).not.toBe(before)
+  })
+
+  it('keeps a non-configurable read-only key back to the object itself', () => {
+    const original: any = {}
+    Object.defineProperty(original, 'self', {
+      value: original,
+      writable: false,
+      configurable: false,
+      enumerable: true,
+    })
+
+    const cloned = deepProxy(original)
+    expect(cloned.self).toBe(cloned)
+    expect(Object.getOwnPropertyDescriptor(cloned, 'self')).toEqual({
+      value: cloned,
+      writable: false,
+      configurable: false,
+      enumerable: true,
+    })
   })
 
   it('keeps the order of the keys, also of a read-only one', () => {
