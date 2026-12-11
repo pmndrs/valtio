@@ -773,24 +773,33 @@ const refusesSet = (
   )
 }
 
-// Whether a key's own property changed, from its descriptors before and after.
-const ownChanged = (
+// Whether what a key holds changed, from its descriptors before and after:
+// its value, or its getter and setter.
+const heldChanged = (
   prev: PropertyDescriptor | undefined,
   next: PropertyDescriptor | undefined,
 ): boolean => {
   if (!prev || !next) {
     return prev !== next
   }
-  if (
-    prev.enumerable !== next.enumerable ||
-    'value' in prev !== 'value' in next
-  ) {
+  if ('value' in prev !== 'value' in next) {
     return true
   }
   if ('value' in prev) {
     return !Object.is(prev.value, next.value)
   }
   return prev.get !== next.get || prev.set !== next.set
+}
+
+// The blocks of the proxy that stores a written value: through a proxy of a
+// proxy, the innermost one.
+const storingBlocks = (proxyState: ProxyState): BuildingBlocks => {
+  let state = proxyState
+  let inner: ProxyState | undefined
+  while ((inner = proxyStates.get(state.target))) {
+    state = inner
+  }
+  return state.buildingBlocks
 }
 
 const setTrap = (
@@ -802,15 +811,16 @@ const setTrap = (
   const proxyState = targetStates.get(target) as ProxyState
   const { buildingBlocks } = proxyState
   // Writing the value that is there, or the object whose proxy is there and
-  // that this proxy would give that proxy, changes nothing.
+  // that the proxy storing it would give that proxy, changes nothing.
   if (!proxyState.initializing && Reflect.has(target, key)) {
     const prevValue = Reflect.get(target, key, receiver)
     const found = isObject(value) && targetStates.get(value)
+    let storing: BuildingBlocks
     if (
       buildingBlocks.objectIs(buildingBlocks, prevValue, value) ||
       (found &&
         buildingBlocks.objectIs(buildingBlocks, prevValue, found.proxy) &&
-        buildingBlocks.canProxy(buildingBlocks, value))
+        (storing = storingBlocks(proxyState)).canProxy(storing, value))
     ) {
       // true, as Valtio always returned, unless the Proxy would throw for it
       return !refusesSet(target, key, value)
@@ -843,11 +853,12 @@ const setTrap = (
   const nextDesc = Reflect.getOwnPropertyDescriptor(target, key)
   // A write can fail after changing the key, such as a shorter length that
   // stops at an index that can't be deleted.
-  const changed = result || ownChanged(prevDesc, nextDesc)
+  const held = result || heldChanged(prevDesc, nextDesc)
   // Links what the object holds under the key after the write, or, for a key
-  // with a setter, the value written. A failed write that changed nothing
-  // keeps the link there is.
-  if (changed) {
+  // with a setter, the value written. A failed write that changed nothing it
+  // holds, such as one that changed only its enumerability, keeps the link
+  // there is.
+  if (held) {
     buildingBlocks.removeChild(buildingBlocks, proxyState, key)
     buildingBlocks.addChild(
       buildingBlocks,
@@ -861,7 +872,10 @@ const setTrap = (
     )
   }
   const keys: (string | symbol)[] = []
-  if (changed) {
+  if (
+    held ||
+    (prevDesc && nextDesc && prevDesc.enumerable !== nextDesc.enumerable)
+  ) {
     keys.push(key)
   }
   // A key added or removed, or one whose enumerability changed, such as by an

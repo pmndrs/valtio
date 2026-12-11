@@ -1366,6 +1366,41 @@ describe('a write refused by a key with a getter only', () => {
     expect(callback).not.toHaveBeenCalled()
   })
 
+  it('keeps the link of the value a setter stored when a refused write changes only its enumerability', () => {
+    let stored: { n: number } | undefined
+    let refuse = false
+    const target = new Proxy(
+      {
+        get value() {
+          return stored
+        },
+        set value(v) {
+          stored = v
+        },
+      },
+      {
+        set(t, key, value, receiver) {
+          if (refuse) {
+            Object.defineProperty(t, key, { enumerable: false })
+            return false
+          }
+          return Reflect.set(t, key, value, receiver)
+        },
+      },
+    )
+    const state = proxy(target)
+    const child = proxy({ n: 0 })
+    state.value = child
+    const callback = vi.fn()
+    subscribe(state, callback)
+    refuse = true
+    expect(Reflect.set(state, 'value', proxy({ n: 0 }))).toBe(false)
+    expect(Object.keys(snapshot(state))).toEqual([])
+    expect(callback).toHaveBeenCalledTimes(1)
+    child.n++
+    expect(callback).toHaveBeenCalledTimes(2)
+  })
+
   it('keeps the link of the value a setter stored when a write is refused', () => {
     let stored: { n: number } | undefined
     let refuse = false

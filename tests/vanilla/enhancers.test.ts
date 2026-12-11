@@ -752,6 +752,44 @@ describe('unstable_enhancers', () => {
     }
   })
 
+  it('lets the inner proxy decide whether writing back an object whose proxy is stored changes anything', () => {
+    const veto =
+      (raw: object): Enhancer =>
+      (blocks) => ({
+        ...blocks,
+        canProxy: (buildingBlocks, value) =>
+          value !== raw && blocks.canProxy(buildingBlocks, value),
+      })
+    // the veto on the outer one: the inner one keeps its proxy
+    {
+      const raw = { n: 0 }
+      const child = proxy(raw)
+      const inner = proxy({ child: child as { n: number } })
+      const outer = proxy(inner, { unstable_enhancers: [veto(raw)] })
+      const callback = vi.fn()
+      subscribe(outer, callback)
+      const before = snapshot(outer)
+      outer.child = raw
+      expect(outer.child).toBe(child)
+      expect(snapshot(outer)).toBe(before)
+      expect(callback).not.toHaveBeenCalled()
+    }
+    // the veto on the inner one: both store the object as it is
+    {
+      const raw = { n: 0 }
+      const inner = proxy(
+        { child: proxy(raw) as { n: number } },
+        {
+          unstable_enhancers: [veto(raw)],
+        },
+      )
+      const outer = proxy(inner)
+      outer.child = raw
+      expect(inner.child).toBe(raw)
+      expect(outer.child).toBe(raw)
+    }
+  })
+
   describe('a defineProperty trap of its own', () => {
     // A trap that links and notifies a definition, and skips the one that
     // Valtio's set makes through Reflect.set, marked by target and key.
