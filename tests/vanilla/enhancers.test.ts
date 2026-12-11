@@ -752,6 +752,27 @@ describe('unstable_enhancers', () => {
     }
   })
 
+  it('asks proxyChild before skipping a write of an object whose proxy is stored', () => {
+    const raw = { count: 0 }
+    const child = proxy(raw)
+    const keepRaw: Enhancer = (blocks) => ({
+      ...blocks,
+      proxyChild: (buildingBlocks, proxyState, value) =>
+        value === raw
+          ? value
+          : blocks.proxyChild(buildingBlocks, proxyState, value),
+    })
+    const state = proxy(
+      { child: child as { count: number } },
+      { unstable_enhancers: [keepRaw] },
+    )
+    const callback = vi.fn()
+    subscribe(state, callback)
+    state.child = raw
+    expect(state.child).toBe(raw)
+    expect(callback).toHaveBeenCalledTimes(1)
+  })
+
   it('lets the inner proxy decide whether writing back an object whose proxy is stored changes anything', () => {
     const veto =
       (raw: object): Enhancer =>

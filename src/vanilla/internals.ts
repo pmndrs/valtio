@@ -791,17 +791,6 @@ const heldChanged = (
   return prev.get !== next.get || prev.set !== next.set
 }
 
-// The blocks of the proxy that stores a written value: through a proxy of a
-// proxy, the innermost one.
-const storingBlocks = (proxyState: ProxyState): BuildingBlocks => {
-  let state = proxyState
-  let inner: ProxyState | undefined
-  while ((inner = proxyStates.get(state.target))) {
-    state = inner
-  }
-  return state.buildingBlocks
-}
-
 const setTrap = (
   target: object,
   key: string | symbol,
@@ -810,21 +799,12 @@ const setTrap = (
 ): boolean => {
   const proxyState = targetStates.get(target) as ProxyState
   const { buildingBlocks } = proxyState
-  // Writing the value that is there, or the object whose proxy is there and
-  // that the proxy storing it would give that proxy, changes nothing.
-  if (!proxyState.initializing && Reflect.has(target, key)) {
-    const prevValue = Reflect.get(target, key, receiver)
-    const found = isObject(value) && targetStates.get(value)
-    let storing: BuildingBlocks
-    if (
-      buildingBlocks.objectIs(buildingBlocks, prevValue, value) ||
-      (found &&
-        buildingBlocks.objectIs(buildingBlocks, prevValue, found.proxy) &&
-        (storing = storingBlocks(proxyState)).canProxy(storing, value))
-    ) {
-      // true, as Valtio always returned, unless the Proxy would throw for it
-      return !refusesSet(target, key, value)
-    }
+  // Writing the value that is there changes nothing: true, as Valtio always
+  // returned, unless the Proxy would throw for it.
+  const hasPrev = !proxyState.initializing && Reflect.has(target, key)
+  const prevValue = hasPrev ? Reflect.get(target, key, receiver) : undefined
+  if (hasPrev && buildingBlocks.objectIs(buildingBlocks, prevValue, value)) {
+    return !refusesSet(target, key, value)
   }
   const prevDesc = Reflect.getOwnPropertyDescriptor(target, key)
   const isArray = Array.isArray(target)
@@ -843,22 +823,36 @@ const setTrap = (
         )
       : []
   // A proxy whose object is itself a proxy forwards the value as it is: the
-  // innermost proxy, which stores it, decides whether it gets a proxy, and
-  // this one links what it stored. proxyChild can throw, so the current child
-  // stays linked until the write.
-  const nextValue = proxyStates.has(target)
+  // innermost proxy, which stores it, decides what to store and whether that
+  // changes anything, and this one links what it stored. proxyChild can
+  // throw, so the current child stays linked until the write.
+  const stacked = proxyStates.has(target)
+  const nextValue = stacked
     ? value
     : buildingBlocks.proxyChild(buildingBlocks, proxyState, value)
+  // Writing the object whose proxy is there, which proxyChild gives back,
+  // changes nothing either.
+  if (
+    hasPrev &&
+    nextValue !== value &&
+    buildingBlocks.objectIs(buildingBlocks, prevValue, nextValue)
+  ) {
+    return !refusesSet(target, key, value)
+  }
   const result = Reflect.set(target, key, nextValue, receiver)
   const nextDesc = Reflect.getOwnPropertyDescriptor(target, key)
   // A write can fail after changing the key, such as a shorter length that
-  // stops at an index that can't be deleted.
-  const held = result || heldChanged(prevDesc, nextDesc)
+  // stops at an index that can't be deleted. Through a proxy of a proxy, a
+  // write that the inner proxy skipped also returns true, so only a setter's
+  // success counts.
+  const held =
+    (result && (!stacked || !nextDesc || !('value' in nextDesc))) ||
+    heldChanged(prevDesc, nextDesc)
   // Links what the object holds under the key after the write, or, for a key
   // with a setter, the value written. A failed write that changed nothing it
   // holds, such as one that changed only its enumerability, keeps the link
-  // there is.
-  if (held) {
+  // there is, except while initializing, when there is none yet.
+  if (held || proxyState.initializing) {
     buildingBlocks.removeChild(buildingBlocks, proxyState, key)
     buildingBlocks.addChild(
       buildingBlocks,

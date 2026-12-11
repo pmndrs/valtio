@@ -1327,6 +1327,19 @@ describe('an object that is itself a Proxy and misreports a change', () => {
     expect(onOwnKeys).toHaveBeenCalledTimes(1)
   })
 
+  it('links a child that it keeps while refusing the writes of initialization', () => {
+    const child = proxy({ count: 0 })
+    const target = new Proxy({ child }, { set: () => false })
+    const state = proxy(target)
+    const before = snapshot(state)
+    const callback = vi.fn()
+    subscribe(state, callback)
+    child.count++
+    expect(callback).toHaveBeenCalledTimes(1)
+    expect(snapshot(state)).not.toBe(before)
+    expect(snapshot(state).child.count).toBe(1)
+  })
+
   it('notifies a write that turns a value into an accessor and returns false', () => {
     const target = new Proxy({ a: 1 } as { a?: number }, {
       set(t, key, value, receiver) {
