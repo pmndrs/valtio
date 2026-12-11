@@ -809,6 +809,52 @@ describe('unstable_enhancers', () => {
     expect(snapshot(outer).value).toEqual({ n: 1 })
   })
 
+  it('throws the error of a write, not one of a notifyUpdate wrapper after it', () => {
+    const thrower: Enhancer = (blocks) => ({
+      ...blocks,
+      notifyUpdate: (buildingBlocks, proxyState, keys) => {
+        blocks.notifyUpdate(buildingBlocks, proxyState, keys)
+        if (!proxyState.initializing) {
+          throw new Error('from notifyUpdate')
+        }
+      },
+    })
+    const target = new Proxy(
+      { a: 0 },
+      {
+        set(t, key, value, receiver) {
+          Reflect.set(t, key, value, receiver)
+          if (value === 1) {
+            throw new Error('from the write')
+          }
+          return true
+        },
+      },
+    )
+    const state = proxy(target, { unstable_enhancers: [thrower] })
+    expect(() => {
+      state.a = 1
+    }).toThrow('from the write')
+  })
+
+  it('calls objectIs of a proxy of a proxy only for a write', () => {
+    const calls: unknown[][] = []
+    const spy: Enhancer = (blocks) => ({
+      ...blocks,
+      objectIs: (buildingBlocks, a, b) => {
+        calls.push([a, b])
+        return blocks.objectIs(buildingBlocks, a, b)
+      },
+    })
+    const outer = proxy(proxy({ a: 1 }), { unstable_enhancers: [spy] })
+    expect(calls).toEqual([])
+    outer.a = 2
+    expect(calls).toEqual([
+      [1, 2],
+      [1, 2],
+    ])
+  })
+
   it('compares a value through a proxy of a proxy with the outer objectIs', () => {
     const never: Enhancer = (blocks) => ({ ...blocks, objectIs: () => false })
     const outer = proxy(proxy({ a: 1 }, { unstable_enhancers: [never] }), {

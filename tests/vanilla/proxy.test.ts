@@ -1415,6 +1415,36 @@ describe('an object that is itself a Proxy and misreports a change', () => {
     expect(callback).toHaveBeenCalledTimes(2)
   })
 
+  it('keeps the child of a setter when a delete only hides the key', () => {
+    let stored: { n: number } | undefined
+    const target = new Proxy(
+      {
+        get value() {
+          return stored
+        },
+        set value(v) {
+          stored = v
+        },
+      } as { value?: { n: number } },
+      {
+        deleteProperty(t, key) {
+          const desc = Reflect.getOwnPropertyDescriptor(t, key)!
+          return Reflect.defineProperty(t, key, { ...desc, enumerable: false })
+        },
+      },
+    )
+    const state = proxy(target)
+    const child = proxy({ n: 0 })
+    state.value = child
+    const callback = vi.fn()
+    subscribe(state, callback)
+    delete state.value
+    expect(state.value).toBe(child)
+    expect(callback).toHaveBeenCalledTimes(1)
+    child.n++
+    expect(callback).toHaveBeenCalledTimes(2)
+  })
+
   it('links nothing for a write that reports success but removes the key', () => {
     const child = proxy({ n: 0 })
     const target = new Proxy({ value: 0 } as { value?: unknown }, {

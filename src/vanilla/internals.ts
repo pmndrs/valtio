@@ -841,10 +841,15 @@ const setTrap = (
   }
   let result = false
   // A write can also throw after changing the object, such as one by an object
-  // that is itself a Proxy, so the reconciliation runs in finally.
+  // that is itself a Proxy, so the reconciliation runs then too, and the
+  // write's error is the one thrown.
+  let failure: [unknown] | undefined
   try {
     result = Reflect.set(target, key, nextValue, receiver)
-  } finally {
+  } catch (e) {
+    failure = [e]
+  }
+  try {
     const nextDesc = Reflect.getOwnPropertyDescriptor(target, key)
     // A write can fail after changing the key, such as a shorter length that
     // stops at an index that can't be deleted. Through a proxy of a proxy, a
@@ -853,6 +858,7 @@ const setTrap = (
     const held =
       (result &&
         (!stacked ||
+          proxyState.initializing ||
           !nextDesc ||
           !('value' in nextDesc) ||
           !(prevDesc && 'value' in prevDesc) ||
@@ -930,6 +936,13 @@ const setTrap = (
     if (keys.length) {
       buildingBlocks.notifyUpdate(buildingBlocks, proxyState, keys)
     }
+  } catch (e) {
+    if (!failure) {
+      throw e
+    }
+  }
+  if (failure) {
+    throw failure[0]
   }
   return result
 }
@@ -942,24 +955,40 @@ const deletePropertyTrap = (target: object, key: string | symbol): boolean => {
   // The child is unlinked only after the key is gone, so a key that can't be
   // deleted keeps it linked. What changed is read, not taken from the result,
   // since an object that is itself a Proxy can delete the key and return
-  // false, throw after deleting it, or change it instead.
+  // false, throw after deleting it, or change it instead. The delete's error
+  // is the one thrown.
+  let failure: [unknown] | undefined
   try {
     deleted = Reflect.deleteProperty(target, key)
-  } finally {
+  } catch (e) {
+    failure = [e]
+  }
+  try {
     const nextDesc = prevDesc && Reflect.getOwnPropertyDescriptor(target, key)
+    const held = !nextDesc || heldChanged(prevDesc, nextDesc)
     const ownKeysChanged =
       !nextDesc || prevDesc!.enumerable !== nextDesc.enumerable
-    if (prevDesc && (ownKeysChanged || heldChanged(prevDesc, nextDesc))) {
+    // A change of enumerability alone keeps the child, as in set.
+    if (prevDesc && held) {
       buildingBlocks.removeChild(buildingBlocks, proxyState, key)
       if (nextDesc && 'value' in nextDesc) {
         buildingBlocks.addChild(buildingBlocks, proxyState, key, nextDesc.value)
       }
+    }
+    if (prevDesc && (held || ownKeysChanged)) {
       buildingBlocks.notifyUpdate(
         buildingBlocks,
         proxyState,
         ownKeysChanged ? [key, OWN_KEYS] : [key],
       )
     }
+  } catch (e) {
+    if (!failure) {
+      throw e
+    }
+  }
+  if (failure) {
+    throw failure[0]
   }
   return deleted
 }
