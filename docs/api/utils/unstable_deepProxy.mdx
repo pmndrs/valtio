@@ -36,10 +36,14 @@ console.log(isProxySet(clonedProxy.mySet)) // true
 
 The second argument is an options object:
 
-- `isRef`: a function that takes an object and returns whether to keep it as it is, without copying it. By default, the objects marked with `ref()` are kept.
+- `isRef`: a function that takes an object and returns whether to keep it as it is, without copying it. By default, the objects marked with `ref()` are kept. A custom `isRef` replaces the default, so one that should keep marked objects too returns `true` for them, with `unstable_isRef`.
 - `unstable_enhancers`: [enhancers](../hacks/internals), passed to each proxy, `proxyMap` and `proxySet` that it makes.
 
 ```js
+import { unstable_isRef } from 'valtio'
+
 const kept = new WeakSet([someObject])
-const state = deepProxy(obj, { isRef: (x) => kept.has(x) })
+const state = deepProxy(obj, {
+  isRef: (x) => kept.has(x) || unstable_isRef(x),
+})
 ```
