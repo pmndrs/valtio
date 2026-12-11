@@ -983,8 +983,13 @@ const deletePropertyTrap = (target: object, key: string | symbol): boolean => {
     if (ownKeysChanged) {
       keys.push(OWN_KEYS)
     }
-    // such as an index that the object adds past the end
-    if (isArray && (target as unknown[]).length !== prevLength) {
+    // such as an index that the object adds past the end; a change of
+    // `length` itself is notified above
+    if (
+      isArray &&
+      key !== 'length' &&
+      (target as unknown[]).length !== prevLength
+    ) {
       keys.push('length')
     }
     if (keys.length) {

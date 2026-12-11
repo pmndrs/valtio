@@ -1449,6 +1449,33 @@ describe('an object that is itself a Proxy and misreports a change', () => {
     expect(onLength).toHaveBeenCalledTimes(1)
   })
 
+  it('notifies length once when a delete of length changes it', () => {
+    const target = new Proxy([0, 1, 2] as number[], {
+      deleteProperty: (t, key) =>
+        key === 'length'
+          ? Reflect.set(t, key, 1)
+          : Reflect.deleteProperty(t, key),
+    })
+    const notified: (string | symbol)[][] = []
+    const state = proxy(target, {
+      unstable_enhancers: [
+        (blocks) => ({
+          ...blocks,
+          notifyUpdate: (buildingBlocks, proxyState, keys) => {
+            notified.push([...keys])
+            blocks.notifyUpdate(buildingBlocks, proxyState, keys)
+          },
+        }),
+      ],
+    })
+    notified.length = 0
+    // returning true for a key that can't be deleted breaks the invariant of
+    // the Proxy, so it throws after changing the length
+    expect(() => Reflect.deleteProperty(state, 'length')).toThrow(TypeError)
+    expect(snapshot(state).length).toBe(1)
+    expect(notified).toEqual([['length']])
+  })
+
   it('keeps the child of a setter when a delete only hides the key', () => {
     let stored: { n: number } | undefined
     const target = new Proxy(
