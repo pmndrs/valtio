@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { batch, proxy, subscribe, unstable_getInternalStates } from 'valtio'
+import { batch, proxy, subscribe } from 'valtio'
+import { proxyStateMap } from 'valtio/vanilla/internals'
 
 describe('subscribe with keys', () => {
   it('calls back with no arguments for a set or delete of a listed key', () => {
@@ -171,7 +172,6 @@ describe('subscribe with keys', () => {
 
   it('does not link the subtree', () => {
     const state = proxy({ child: { count: 0 } })
-    const { proxyStateMap } = unstable_getInternalStates()
     const childParentLinks = proxyStateMap.get(state.child)![3]
 
     subscribe(state, () => {}, { keys: ['child'], ownKeys: true })

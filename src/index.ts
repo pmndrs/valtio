@@ -5,7 +5,6 @@ export {
   ref,
   snapshot,
   subscribe,
-  unstable_getInternalStates,
   unstable_isRef,
   unstable_replaceInternalFunction,
 } from './vanilla.js'

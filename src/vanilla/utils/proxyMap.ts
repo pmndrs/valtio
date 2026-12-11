@@ -1,9 +1,5 @@
-import {
-  isProxyObject,
-  proxy,
-  ref,
-  unstable_getInternalStates,
-} from '../../vanilla.js'
+import { isProxyObject, proxy, ref } from '../../vanilla.js'
+import { batchAsWrite } from '../internals.js'
 import {
   advanceFirst,
   assertProxy,
@@ -12,8 +8,6 @@ import {
   sealCollection,
   slotsOf,
 } from './collection.js'
-
-const { batchAsWrite } = unstable_getInternalStates()
 
 // The index of the map. It is part of the state, so a snapshot has its own:
 // the id of a key gives its slot in `data`, a slot gives its key, `size`

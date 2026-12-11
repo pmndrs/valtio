@@ -1,7 +1,11 @@
-import { isProxyObject, unstable_getInternalStates } from '../../vanilla.js'
-
-const { batchAsWrite, proxyStateMap, refSet, snapshotBrand, getObjectId } =
-  unstable_getInternalStates()
+import { isProxyObject } from '../../vanilla.js'
+import {
+  batchAsWrite,
+  getObjectId,
+  proxyStateMap,
+  refSet,
+  snapshotBrand,
+} from '../internals.js'
 
 // An object that has Symbol.iterator isn't proxied, so a lookup stores that
 // key under this symbol.

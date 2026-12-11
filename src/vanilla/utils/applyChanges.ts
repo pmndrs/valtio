@@ -1,12 +1,12 @@
-import {
-  isProxyObject,
-  unstable_getInternalStates,
-  unstable_isRef,
-} from '../../vanilla.js'
+import { isProxyObject, unstable_isRef } from '../../vanilla.js'
 import type { Snapshot } from '../../vanilla.js'
-
-const { batchAsWrite, getObjectId, proxyStateMap, snapCache, snapshotBrand } =
-  unstable_getInternalStates()
+import {
+  batchAsWrite,
+  getObjectId,
+  proxyStateMap,
+  snapCache,
+  snapshotBrand,
+} from '../internals.js'
 
 type AnyObject = Record<string | symbol, unknown>
 

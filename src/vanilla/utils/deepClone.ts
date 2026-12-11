@@ -1,6 +1,5 @@
-import { unstable_getInternalStates, unstable_isRef } from '../../vanilla.js'
-
-const { snapshotBrand } = unstable_getInternalStates()
+import { unstable_isRef } from '../../vanilla.js'
+import { snapshotBrand } from '../internals.js'
 
 const isObject = (x: unknown): x is object =>
   typeof x === 'object' && x !== null

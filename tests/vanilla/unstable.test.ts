@@ -1,10 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import {
-  proxy,
-  snapshot,
-  unstable_getInternalStates,
-  unstable_replaceInternalFunction,
-} from 'valtio'
+import { proxy, snapshot, unstable_replaceInternalFunction } from 'valtio'
+import { proxyStateMap } from 'valtio/vanilla/internals'
 
 type InternalFunctionName =
   | 'objectIs'
@@ -32,38 +28,6 @@ afterEach(() => {
   while (restores.length) {
     restores.pop()!()
   }
-})
-
-describe('unstable_getInternalStates', () => {
-  it('should expose the internal registries', () => {
-    const states = unstable_getInternalStates()
-    expect(Object.keys(states).sort()).toEqual([
-      'batchAsWrite',
-      'getObjectId',
-      'proxyCache',
-      'proxyStateMap',
-      'refSet',
-      'snapCache',
-      'snapshotBrand',
-      'versionHolder',
-    ])
-  })
-
-  it('should track a created proxy in proxyStateMap and proxyCache', () => {
-    const { proxyStateMap, proxyCache } = unstable_getInternalStates()
-    const base = { count: 0 }
-    const state = proxy(base)
-    expect(proxyStateMap.has(state)).toBe(true)
-    expect(proxyCache.get(base)).toBe(state)
-  })
-
-  it('should expose a monotonically increasing versionHolder', () => {
-    const { versionHolder } = unstable_getInternalStates()
-    const state = proxy({ count: 0 })
-    const before = versionHolder[0]
-    state.count += 1
-    expect(versionHolder[0]).toBeGreaterThan(before)
-  })
 })
 
 describe('unstable_replaceInternalFunction', () => {
@@ -101,7 +65,6 @@ describe('unstable_replaceInternalFunction', () => {
     )
 
     const state = proxy({ when: new Date(0) })
-    const { proxyStateMap } = unstable_getInternalStates()
     expect(proxyStateMap.has(state.when)).toBe(true)
   })
 

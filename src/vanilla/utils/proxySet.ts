@@ -1,8 +1,5 @@
-import {
-  isProxyObject,
-  proxy,
-  unstable_getInternalStates,
-} from '../../vanilla.js'
+import { isProxyObject, proxy } from '../../vanilla.js'
+import { batchAsWrite } from '../internals.js'
 import {
   advanceFirst,
   assertProxy,
@@ -11,8 +8,6 @@ import {
   sealCollection,
   slotsOf,
 } from './collection.js'
-
-const { batchAsWrite } = unstable_getInternalStates()
 
 // The index of the set. It is part of the state, so a snapshot has its own:
 // the id of a member gives its slot in `data`, `size` counts the members, and

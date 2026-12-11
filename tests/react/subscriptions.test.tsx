@@ -21,10 +21,10 @@ import {
   proxy,
   ref,
   subscribe,
-  unstable_getInternalStates,
   unstable_replaceInternalFunction,
   useSnapshot,
 } from 'valtio'
+import { proxyStateMap } from 'valtio/vanilla/internals'
 
 type Item = { count: number }
 
@@ -69,7 +69,6 @@ const renderBeforePaint = (element: ReactNode): string => {
 
 // Counts the listeners on a proxy that are still there.
 const countListeners = (p: object) => {
-  const { proxyStateMap } = unstable_getInternalStates()
   const [target, ensureVersion, addListener, parentLinks] =
     proxyStateMap.get(p)!
   let count = 0
