@@ -1,9 +1,5 @@
-import {
-  isProxyObject,
-  snapshot,
-  subscribe,
-  unstable_getInternalStates,
-} from '../../vanilla.js'
+import { isProxyObject, snapshot, subscribe } from '../../vanilla.js'
+import { batchAsWrite, snapshotBrand } from '../internals.js'
 import type {} from '@redux-devtools/extension'
 
 // FIXME https://github.com/reduxjs/redux-devtools/issues/1097
@@ -14,8 +10,6 @@ type Message = {
 }
 
 const DEVTOOLS = Symbol()
-
-const { batchAsWrite, snapshotBrand } = unstable_getInternalStates()
 
 // The snapshot brand is an own key of a snapshot, not of the state.
 const stateKeys = (x: object) =>

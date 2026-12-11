@@ -83,6 +83,18 @@ const isProxy = isProxyObject(value)
 const changed = snapshot(state) !== lastSnapshot
 ```
 
+## Removed `unstable_getInternalStates`
+
+`unstable_getInternalStates` is no longer exported. It returned Valtio's internal state, which any code could change, breaking Valtio. Use the public API instead:
+
+| v2                                                                | v3                                                                     |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `proxyStateMap.has(value)`                                        | [`isProxyObject(value)`](../api/advanced/isProxyObject)                |
+| `refSet.has(value)`                                               | [`unstable_isRef(value)`](../api/advanced/ref#checking-for-a-ref)      |
+| `snapCache`, `versionHolder`, or the version from `proxyStateMap` | `snapshot` and `subscribe`, as for [`getVersion`](#removed-getversion) |
+| the listeners added through `proxyStateMap`                       | [`subscribe`](../api/advanced/subscribe)                               |
+| the object behind a proxy, from `proxyStateMap`, or `proxyCache`  | none                                                                   |
+
 ## `deepClone` takes an `isRef` function
 
 The second argument of `deepClone` and `unstable_deepProxy` was a function returning a `WeakSet` of objects to keep by reference. It is now a function that takes an object and returns whether to keep it by reference. By default, the objects marked with [`ref`](../api/advanced/ref) are kept.

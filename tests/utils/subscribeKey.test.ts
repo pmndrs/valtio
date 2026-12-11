@@ -1,12 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import {
-  batch,
-  proxy,
-  snapshot,
-  subscribe,
-  unstable_getInternalStates,
-} from 'valtio'
+import { batch, proxy, snapshot, subscribe } from 'valtio'
 import { subscribeKey } from 'valtio/utils'
+import { proxyStateMap } from 'valtio/vanilla/internals'
 
 describe('subscribeKey', () => {
   const consoleWarn = console.warn
@@ -175,7 +170,6 @@ describe('subscribeKey', () => {
 
   it('should not link the subtree under its key', () => {
     const state = proxy({ nested: { count: 0 } })
-    const { proxyStateMap } = unstable_getInternalStates()
 
     subscribeKey(state, 'nested', () => {})
 
