@@ -1,7 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { getVersion, proxy, ref, snapshot, subscribe } from 'valtio'
-
-const isProxy = (x: unknown) => getVersion(x) !== undefined
+import { batch, isProxyObject, proxy, ref, snapshot, subscribe } from 'valtio'
 
 describe('proxy creation', () => {
   it('should default to an empty object', () => {
@@ -47,7 +45,7 @@ describe('proxy creation', () => {
       const state = proxy({ count: 0 })
       const wrapped = wrap(state)
       const handler = vi.fn()
-      const unsubscribe = subscribe(state, handler, true)
+      const unsubscribe = subscribe(state, handler)
       const snap = snapshot(state)
 
       wrapped.count = 1
@@ -64,7 +62,7 @@ describe('proxy creation', () => {
     const state = proxy({ child: { count: 0 } })
     const wrapped = new Proxy(state, {})
     const handler = vi.fn()
-    const unsubscribe = subscribe(state, handler, true)
+    const unsubscribe = subscribe(state, handler)
     snapshot(state)
 
     wrapped.child = { count: 1 }
@@ -80,13 +78,13 @@ describe('proxy nested values', () => {
   // Preserve JavaScript replacement semantics, including own keys and aliases.
   it('should proxy nested objects present at creation', () => {
     const state = proxy({ nested: { count: 0 } })
-    expect(isProxy(state.nested)).toBe(true)
+    expect(isProxyObject(state.nested)).toBe(true)
   })
 
   it('should proxy objects assigned after creation', () => {
     const state = proxy<{ nested?: { count: number } }>({})
     state.nested = { count: 0 }
-    expect(isProxy(state.nested)).toBe(true)
+    expect(isProxyObject(state.nested)).toBe(true)
   })
 
   it('should replace an existing proxy with a raw object', () => {
@@ -791,7 +789,13 @@ describe('proxy nested values', () => {
     expect(state.node).not.toBe(node)
     const keys = ['b', 'a', 'c', second, first]
     expect(Reflect.ownKeys(state.node)).toEqual(keys)
-    expect(Reflect.ownKeys(snapshot(state).node)).toEqual(keys)
+    const snapNode = snapshot(state).node
+    // The snapshot brand is a non-enumerable own key.
+    expect(
+      Reflect.ownKeys(snapNode).filter((key) =>
+        Object.prototype.propertyIsEnumerable.call(snapNode, key),
+      ),
+    ).toEqual(keys)
   })
 
   it('should reorder undefined values', () => {
@@ -835,11 +839,11 @@ describe('proxy nested values', () => {
     expect(state.root.a).toBe(state.root.b)
   })
 
-  it('should propagate nested mutations to the parent version', () => {
+  it('should give the parent a new snapshot on a nested mutation', () => {
     const state = proxy({ nested: { count: 0 } })
-    const before = getVersion(state)
+    const before = snapshot(state)
     state.nested.count += 1
-    expect(getVersion(state)).toBeGreaterThan(before as number)
+    expect(snapshot(state)).not.toBe(before)
   })
 })
 
@@ -862,13 +866,13 @@ describe('proxy boundaries', () => {
   for (const [name, create] of notProxied) {
     it(`should not proxy ${name}`, () => {
       const state = proxy({ value: create() })
-      expect(isProxy(state.value)).toBe(false)
+      expect(isProxyObject(state.value)).toBe(false)
     })
   }
 
   it('should proxy arrays', () => {
     const state = proxy({ value: [1, 2, 3] })
-    expect(isProxy(state.value)).toBe(true)
+    expect(isProxyObject(state.value)).toBe(true)
   })
 
   it('should proxy class instances and keep the prototype', () => {
@@ -883,7 +887,7 @@ describe('proxy boundaries', () => {
     }
     const state = proxy(new Counter())
 
-    expect(isProxy(state)).toBe(true)
+    expect(isProxyObject(state)).toBe(true)
     expect(state).toBeInstanceOf(Counter)
 
     state.inc()
@@ -897,7 +901,7 @@ describe('proxy boundaries', () => {
 
   it('should not proxy objects wrapped in ref', () => {
     const state = proxy({ value: ref({ count: 0 }) })
-    expect(isProxy(state.value)).toBe(false)
+    expect(isProxyObject(state.value)).toBe(false)
   })
 })
 
@@ -909,7 +913,7 @@ describe('proxy property descriptors', () => {
       enumerable: true,
     })
     const state = proxy(base) as { fixed: object }
-    expect(isProxy(state.fixed)).toBe(false)
+    expect(isProxyObject(state.fixed)).toBe(false)
   })
 
   it('should not proxy values returned from getters', () => {
@@ -918,7 +922,7 @@ describe('proxy property descriptors', () => {
         return { count: 0 }
       },
     })
-    expect(isProxy(state.computed)).toBe(false)
+    expect(isProxyObject(state.computed)).toBe(false)
   })
 
   it('should preserve accessors in assigned objects', () => {
@@ -946,7 +950,7 @@ describe('proxy property descriptors', () => {
     const handler = vi.fn()
     subscribe(state, handler)
 
-    expect(isProxy(state[key])).toBe(true)
+    expect(isProxyObject(state[key])).toBe(true)
     expect(key in snapshot(state)).toBe(true)
 
     state[key].count += 1
@@ -1005,16 +1009,13 @@ describe('proxy arrays', () => {
     const handler = vi.fn()
     subscribe(state, handler)
 
-    state.push(3)
-    await Promise.resolve()
+    batch(() => state.push(3))
     expect([...state]).toEqual([0, 1, 2, 3])
 
-    state.pop()
-    await Promise.resolve()
+    batch(() => state.pop())
     expect([...state]).toEqual([0, 1, 2])
 
-    state.splice(1, 1, 10, 11)
-    await Promise.resolve()
+    batch(() => state.splice(1, 1, 10, 11))
     expect([...state]).toEqual([0, 10, 11, 2])
 
     expect(handler).toBeCalledTimes(3)
@@ -1034,7 +1035,7 @@ describe('proxy arrays', () => {
   it('should proxy objects pushed into an array', () => {
     const state = proxy<{ count: number }[]>([])
     state.push({ count: 0 })
-    expect(isProxy(state[0])).toBe(true)
+    expect(isProxyObject(state[0])).toBe(true)
   })
 
   it('should support sort and reverse', () => {
@@ -1101,16 +1102,16 @@ describe('proxy deletion', () => {
     expect(handler).toBeCalledTimes(1)
   })
 
-  // Reflect.deleteProperty returns true for a key that was never present, so
-  // the delete trap notifies. Setting an unchanged value, by contrast, does not.
-  it('should notify even when deleting an absent property', async () => {
+  // Deleting a key that was never present changes nothing, so like setting
+  // an unchanged value, it notifies nobody.
+  it('should not notify when deleting an absent property', async () => {
     const state = proxy<{ count?: number }>({})
     const handler = vi.fn()
     subscribe(state, handler)
 
     delete state.count
     await Promise.resolve()
-    expect(handler).toBeCalledTimes(1)
+    expect(handler).not.toHaveBeenCalled()
   })
 
   it('should stop tracking a deleted nested proxy', async () => {
@@ -1131,24 +1132,544 @@ describe('proxy deletion', () => {
   })
 })
 
-describe('getVersion', () => {
-  it('should return undefined for a non-proxy', () => {
-    expect(getVersion({})).toBeUndefined()
-    expect(getVersion(1)).toBeUndefined()
-    expect(getVersion(null)).toBeUndefined()
+describe('isProxyObject', () => {
+  it('should be true for a proxy and its nested proxies', () => {
+    const state = proxy({ nested: { count: 0 }, list: [{ id: 1 }] })
+    expect(isProxyObject(state)).toBe(true)
+    expect(isProxyObject(state.nested)).toBe(true)
+    expect(isProxyObject(state.list[0])).toBe(true)
   })
 
-  it('should increase on mutation', () => {
+  it('should be false for non-proxies', () => {
+    expect(isProxyObject({})).toBe(false)
+    expect(isProxyObject([])).toBe(false)
+    expect(isProxyObject(1)).toBe(false)
+    expect(isProxyObject('a')).toBe(false)
+    expect(isProxyObject(null)).toBe(false)
+    expect(isProxyObject(undefined)).toBe(false)
+  })
+
+  it('should be false for snapshots', () => {
+    const state = proxy({ nested: { count: 0 } })
+    const snap = snapshot(state)
+    expect(isProxyObject(snap)).toBe(false)
+    expect(isProxyObject(snap.nested)).toBe(false)
+  })
+
+  it('should be false for a ref and true for a proxy marked with ref', () => {
+    const plain = ref({ count: 0 })
+    const child = ref(proxy({ count: 0 }))
+    const state = proxy({ plain, child })
+    expect(isProxyObject(state.plain)).toBe(false)
+    expect(isProxyObject(state.child)).toBe(true)
+  })
+
+  it('should not move the snapshot', () => {
+    const state = proxy({ nested: { count: 0 } })
+    const before = snapshot(state)
+    isProxyObject(state)
+    isProxyObject(state.nested)
+    expect(snapshot(state)).toBe(before)
+  })
+})
+
+describe('change detection with snapshot identity', () => {
+  it('should give a new snapshot on mutation', () => {
     const state = proxy({ count: 0 })
-    const before = getVersion(state) as number
+    const before = snapshot(state)
     state.count += 1
-    expect(getVersion(state)).toBeGreaterThan(before)
+    expect(snapshot(state)).not.toBe(before)
   })
 
-  it('should not change when a property is set to the same value', () => {
+  it('should keep the snapshot when a property is set to the same value', () => {
     const state = proxy({ count: 0 })
-    const before = getVersion(state)
+    const before = snapshot(state)
     state.count = 0
-    expect(getVersion(state)).toBe(before)
+    expect(snapshot(state)).toBe(before)
+  })
+})
+
+describe('prototype', () => {
+  it('[DEV-ONLY] should warn when the prototype of a proxy changes', () => {
+    const messages: unknown[] = []
+    const consoleWarn = vi
+      .spyOn(console, 'warn')
+      .mockImplementation((message) => {
+        messages.push(message)
+      })
+    const state = proxy(Object.create({ name: 'Alice' })) as {
+      __proto__: object
+      name: string
+    }
+    state.__proto__ = { name: 'Bob' }
+    Object.setPrototypeOf(state, { name: 'Carl' })
+    consoleWarn.mockRestore()
+    expect(messages).toHaveLength(2)
+    expect(String(messages[0])).toContain('prototype')
+    expect(state.name).toBe('Carl')
+  })
+})
+
+describe('the result of a write', () => {
+  it('keeps the links of the indices that a shorter length that fails partway leaves, and returns false', () => {
+    const state = proxy([{ n: 0 }, { n: 1 }, { n: 2 }])
+    // index 1 can't be deleted, so a shorter length stops there
+    Object.defineProperty(state, 1, { configurable: false })
+    const kept = state[1]!
+    const callback = vi.fn()
+    subscribe(state, callback)
+    expect(Reflect.set(state, 'length', 0)).toBe(false)
+    expect(state).toHaveLength(2)
+    expect(callback).toHaveBeenCalledTimes(1)
+    kept.n = 10
+    expect(callback).toHaveBeenCalledTimes(2)
+    expect(snapshot(state)).toEqual([{ n: 0 }, { n: 10 }])
+  })
+
+  it('notifies a shorter length over a hole that fails, with no child and no key listener', () => {
+    const list = [0, 1, 2]
+    delete list[1]
+    const state = proxy({ list })
+    Object.defineProperty(state.list, 0, { configurable: false })
+    delete state.list[2]
+    const callback = vi.fn()
+    subscribe(state, callback)
+    void snapshot(state)
+    expect(Reflect.set(state.list, 'length', 0)).toBe(false)
+    expect(state.list).toHaveLength(1)
+    expect(callback).toHaveBeenCalledTimes(1)
+    expect(snapshot(state).list).toHaveLength(1)
+  })
+
+  it('keeps the child linked when a write fails', () => {
+    const state = proxy({ child: { n: 0 } })
+    const callback = vi.fn()
+    subscribe(state, callback)
+    // read-only from now on, linked by the write that initialized it
+    Object.defineProperty(state, 'child', { writable: false })
+    expect(Reflect.set(state, 'child', { n: 5 })).toBe(false)
+    expect(() => {
+      state.child = { n: 5 }
+    }).toThrow(TypeError)
+    state.child.n = 1
+    expect(callback).toHaveBeenCalledTimes(1)
+    expect(snapshot(state)).toEqual({ child: { n: 1 } })
+  })
+
+  it('returns false for a write of the object whose proxy a non-configurable read-only key holds', () => {
+    const raw = { n: 0 }
+    const child = proxy(raw)
+    const state = proxy({} as { child: { n: number } })
+    Object.defineProperty(state, 'child', {
+      value: child,
+      enumerable: true,
+    })
+    expect(Reflect.set(state, 'child', raw)).toBe(false)
+    expect(Reflect.set(state, 'child', child)).toBe(true)
+    expect(state.child).toBe(child)
+  })
+
+  it('notifies a key that an object which is itself a Proxy changes and then refuses', () => {
+    const refusing = new Proxy({ n: 0 } as { n: number }, {
+      set(target, key, value) {
+        Reflect.set(target, key, value)
+        return false
+      },
+    })
+    const state = proxy(refusing)
+    const callback = vi.fn()
+    subscribe(state, callback)
+    expect(Reflect.set(state, 'n', 1)).toBe(false)
+    expect(state.n).toBe(1)
+    expect(callback).toHaveBeenCalledTimes(1)
+    expect(snapshot(state)).toEqual({ n: 1 })
+  })
+})
+
+describe('an object that is itself a Proxy and misreports a change', () => {
+  it('unlinks and notifies a key that it deletes while returning false', () => {
+    const child = proxy({ count: 0 })
+    const target = new Proxy({ child } as { child?: { count: number } }, {
+      deleteProperty(t, key) {
+        Reflect.deleteProperty(t, key)
+        return false
+      },
+    })
+    const state = proxy(target)
+    const callback = vi.fn()
+    subscribe(state, callback)
+    void snapshot(state)
+    expect(Reflect.deleteProperty(state, 'child')).toBe(false)
+    expect('child' in state).toBe(false)
+    expect('child' in snapshot(state)).toBe(false)
+    expect(callback).toHaveBeenCalledTimes(1)
+    child.count++
+    expect(callback).toHaveBeenCalledTimes(1)
+  })
+
+  it('notifies the own keys for a write that changes enumerability and returns false', () => {
+    const target = new Proxy({ a: 1 } as { a: number }, {
+      set(t, key, value, receiver) {
+        if (value === 2) {
+          Object.defineProperty(t, key, { enumerable: false })
+          return false
+        }
+        return Reflect.set(t, key, value, receiver)
+      },
+    })
+    const state = proxy(target)
+    const onOwnKeys = vi.fn()
+    subscribe(state, onOwnKeys, { ownKeys: true })
+    void snapshot(state)
+    expect(Reflect.set(state, 'a', 2)).toBe(false)
+    expect(Object.keys(state)).toEqual([])
+    expect(Object.keys(snapshot(state))).toEqual([])
+    expect(onOwnKeys).toHaveBeenCalledTimes(1)
+  })
+
+  it('links a child that it keeps while refusing the writes of initialization', () => {
+    const child = proxy({ count: 0 })
+    const target = new Proxy({ child }, { set: () => false })
+    const state = proxy(target)
+    const before = snapshot(state)
+    const callback = vi.fn()
+    subscribe(state, callback)
+    child.count++
+    expect(callback).toHaveBeenCalledTimes(1)
+    expect(snapshot(state)).not.toBe(before)
+    expect(snapshot(state).child.count).toBe(1)
+  })
+
+  it('links and notifies a write that changes the key and then throws', () => {
+    const previous = proxy({ n: 0 })
+    const next = proxy({ n: 0 })
+    const target = new Proxy(
+      { child: previous },
+      {
+        set(t, key, value, receiver) {
+          Reflect.set(t, key, value, receiver)
+          if (value === next) {
+            throw new Error('after write')
+          }
+          return true
+        },
+      },
+    )
+    const state = proxy(target)
+    const callback = vi.fn()
+    subscribe(state, callback)
+    void snapshot(state)
+    expect(() => {
+      state.child = next
+    }).toThrow('after write')
+    expect(state.child).toBe(next)
+    expect(callback).toHaveBeenCalledTimes(1)
+    previous.n++
+    expect(callback).toHaveBeenCalledTimes(1)
+    next.n++
+    expect(snapshot(state).child.n).toBe(1)
+    expect(callback).toHaveBeenCalledTimes(2)
+  })
+
+  it('unlinks and notifies a key that it deletes and then throws', () => {
+    const child = proxy({ count: 0 })
+    const target = new Proxy({ child } as { child?: { count: number } }, {
+      deleteProperty(t, key) {
+        Reflect.deleteProperty(t, key)
+        throw new Error('after delete')
+      },
+    })
+    const state = proxy(target)
+    const callback = vi.fn()
+    subscribe(state, callback)
+    void snapshot(state)
+    expect(() => {
+      delete state.child
+    }).toThrow('after delete')
+    expect('child' in snapshot(state)).toBe(false)
+    expect(callback).toHaveBeenCalledTimes(1)
+    child.count++
+    expect(callback).toHaveBeenCalledTimes(1)
+  })
+
+  it('relinks and notifies a key that a delete changes instead of removing', () => {
+    const child = proxy({ n: 0 })
+    const fresh = proxy({ n: 100 })
+    const target = new Proxy({ child } as { child?: { n: number } }, {
+      deleteProperty(t, key) {
+        Reflect.set(t, key, fresh)
+        return true
+      },
+    })
+    const state = proxy(target)
+    const callback = vi.fn()
+    subscribe(state, callback)
+    const before = snapshot(state)
+    delete state.child
+    expect(snapshot(state)).not.toBe(before)
+    expect(snapshot(state).child).toEqual({ n: 100 })
+    expect(callback).toHaveBeenCalledTimes(1)
+    child.n++
+    expect(callback).toHaveBeenCalledTimes(1)
+    fresh.n++
+    expect(callback).toHaveBeenCalledTimes(2)
+  })
+
+  it('links and notifies a key that a delete of a missing key adds', () => {
+    const child = proxy({ n: 0 })
+    const target = new Proxy({} as { a?: { n: number } }, {
+      deleteProperty(t, key) {
+        Reflect.set(t, key, child)
+        return true
+      },
+    })
+    const state = proxy(target)
+    const callback = vi.fn()
+    subscribe(state, callback)
+    const before = snapshot(state)
+    delete state.a
+    expect(state.a).toBe(child)
+    expect(snapshot(state)).not.toBe(before)
+    expect(Object.keys(snapshot(state))).toEqual(['a'])
+    expect(callback).toHaveBeenCalledTimes(1)
+    child.n++
+    expect(callback).toHaveBeenCalledTimes(2)
+  })
+
+  it('notifies length when a delete of a missing index adds it past the end', () => {
+    const target = new Proxy([0, 1] as number[], {
+      deleteProperty: (t, key) =>
+        key === '3' ? Reflect.set(t, key, 3) : Reflect.deleteProperty(t, key),
+    })
+    const state = proxy(target)
+    const onLength = vi.fn()
+    subscribe(state, onLength, { keys: ['length'] })
+    delete state[3]
+    expect(snapshot(state).length).toBe(4)
+    expect(onLength).toHaveBeenCalledTimes(1)
+  })
+
+  it('notifies length once when a delete of length changes it', () => {
+    const target = new Proxy([0, 1, 2] as number[], {
+      deleteProperty: (t, key) =>
+        key === 'length'
+          ? Reflect.set(t, key, 1)
+          : Reflect.deleteProperty(t, key),
+    })
+    const notified: (string | symbol)[][] = []
+    const state = proxy(target, {
+      unstable_enhancers: [
+        (blocks) => ({
+          ...blocks,
+          notifyUpdate: (buildingBlocks, proxyState, keys) => {
+            notified.push([...keys])
+            blocks.notifyUpdate(buildingBlocks, proxyState, keys)
+          },
+        }),
+      ],
+    })
+    notified.length = 0
+    // returning true for a key that can't be deleted breaks the invariant of
+    // the Proxy, so it throws after changing the length
+    expect(() => Reflect.deleteProperty(state, 'length')).toThrow(TypeError)
+    expect(snapshot(state).length).toBe(1)
+    expect(notified).toEqual([['length']])
+  })
+
+  it('keeps the child of a setter when a delete only hides the key', () => {
+    let stored: { n: number } | undefined
+    const target = new Proxy(
+      {
+        get value() {
+          return stored
+        },
+        set value(v) {
+          stored = v
+        },
+      } as { value?: { n: number } },
+      {
+        deleteProperty(t, key) {
+          const desc = Reflect.getOwnPropertyDescriptor(t, key)!
+          return Reflect.defineProperty(t, key, { ...desc, enumerable: false })
+        },
+      },
+    )
+    const state = proxy(target)
+    const child = proxy({ n: 0 })
+    state.value = child
+    const callback = vi.fn()
+    subscribe(state, callback)
+    delete state.value
+    expect(state.value).toBe(child)
+    expect(callback).toHaveBeenCalledTimes(1)
+    child.n++
+    expect(callback).toHaveBeenCalledTimes(2)
+  })
+
+  it('links nothing for a write that reports success but removes the key', () => {
+    const child = proxy({ n: 0 })
+    const target = new Proxy({ value: 0 } as { value?: unknown }, {
+      set(t, key, value, receiver) {
+        if (value === child) {
+          Reflect.deleteProperty(t, key)
+          return true
+        }
+        return Reflect.set(t, key, value, receiver)
+      },
+    })
+    const state = proxy(target)
+    state.value = child
+    expect('value' in state).toBe(false)
+    const callback = vi.fn()
+    subscribe(state, callback)
+    child.n++
+    expect(callback).not.toHaveBeenCalled()
+  })
+
+  it('notifies a write that turns a value into an accessor and returns false', () => {
+    const target = new Proxy({ a: 1 } as { a?: number }, {
+      set(t, key, value, receiver) {
+        if (value === 2) {
+          Object.defineProperty(t, key, {
+            get: undefined,
+            set: undefined,
+          } as unknown as PropertyDescriptor)
+          return false
+        }
+        return Reflect.set(t, key, value, receiver)
+      },
+    })
+    const state = proxy(target)
+    const callback = vi.fn()
+    subscribe(state, callback)
+    void snapshot(state)
+    expect(Reflect.set(state, 'a', 2)).toBe(false)
+    expect(state.a).toBeUndefined()
+    expect(snapshot(state).a).toBeUndefined()
+    expect(callback).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a write refused by a key with a getter only', () => {
+  it('links neither the value written nor notifies', () => {
+    const child = proxy({ n: 0 })
+    const state = proxy({
+      get value() {
+        return 123
+      },
+    })
+    const callback = vi.fn()
+    subscribe(state, callback)
+    expect(Reflect.set(state, 'value', child)).toBe(false)
+    child.n++
+    expect(callback).not.toHaveBeenCalled()
+  })
+
+  it('keeps the link of the value a setter stored when a refused write changes only its enumerability', () => {
+    let stored: { n: number } | undefined
+    let refuse = false
+    const target = new Proxy(
+      {
+        get value() {
+          return stored
+        },
+        set value(v) {
+          stored = v
+        },
+      },
+      {
+        set(t, key, value, receiver) {
+          if (refuse) {
+            Object.defineProperty(t, key, { enumerable: false })
+            return false
+          }
+          return Reflect.set(t, key, value, receiver)
+        },
+      },
+    )
+    const state = proxy(target)
+    const child = proxy({ n: 0 })
+    state.value = child
+    const callback = vi.fn()
+    subscribe(state, callback)
+    refuse = true
+    expect(Reflect.set(state, 'value', proxy({ n: 0 }))).toBe(false)
+    expect(Object.keys(snapshot(state))).toEqual([])
+    expect(callback).toHaveBeenCalledTimes(1)
+    child.n++
+    expect(callback).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the link of the value a setter stored when a write is refused', () => {
+    let stored: { n: number } | undefined
+    let refuse = false
+    const target = new Proxy(
+      {
+        get value() {
+          return stored
+        },
+        set value(v) {
+          stored = v
+        },
+      },
+      {
+        set(t, key, value, receiver) {
+          return !refuse && Reflect.set(t, key, value, receiver)
+        },
+      },
+    )
+    const state = proxy(target)
+    const child = proxy({ n: 0 })
+    state.value = child
+    const callback = vi.fn()
+    subscribe(state, callback)
+    refuse = true
+    expect(Reflect.set(state, 'value', proxy({ n: 0 }))).toBe(false)
+    expect(callback).not.toHaveBeenCalled()
+    child.n++
+    expect(callback).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('an object written back where its proxy is stored', () => {
+  it('stores the object itself once it is marked with ref()', () => {
+    const raw = { n: 0 }
+    const state = proxy({ child: proxy(raw) as { n: number } })
+    ref(raw)
+    state.child = raw
+    expect(state.child).toBe(raw)
+    expect(isProxyObject(state.child)).toBe(false)
+  })
+
+  it('keeps the proxy otherwise', () => {
+    const raw = { n: 0 }
+    const child = proxy(raw)
+    const state = proxy({ child: child as { n: number } })
+    const callback = vi.fn()
+    subscribe(state, callback)
+    state.child = raw
+    expect(state.child).toBe(child)
+    expect(callback).not.toHaveBeenCalled()
+  })
+})
+
+describe('a setter that the object inherits', () => {
+  it('links the value written', () => {
+    const stored = new WeakMap<object, unknown>()
+    class Box {
+      get value() {
+        return stored.get(this)
+      }
+      set value(v) {
+        stored.set(this, v)
+      }
+    }
+    const state = proxy(new Box())
+    const child = proxy({ n: 0 })
+    state.value = child
+    const callback = vi.fn()
+    subscribe(state, callback)
+    child.n++
+    expect(callback).toHaveBeenCalledTimes(1)
   })
 })

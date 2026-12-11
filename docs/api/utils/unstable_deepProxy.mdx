@@ -9,6 +9,8 @@ description: ''
 
 You can use this utility to recursively go through an object and proxy all proxiable objects with the exception of anything marked with `ref()`. `Map`s will become `proxyMap`s and `Set`s will become `proxySet`s.
 
+An object, a `Map` or a `Set` that is reached more than once, also through a cycle, becomes one proxy.
+
 ```js
 import {
   unstable_deepProxy as deepProxy,
@@ -28,4 +30,20 @@ const clonedProxy = deepProxy(obj)
 
 console.log(isProxyMap(clonedProxy.myMap)) // true
 console.log(isProxySet(clonedProxy.mySet)) // true
+```
+
+## Options
+
+The second argument is an options object:
+
+- `isRef`: a function that takes an object and returns whether to keep it as it is, without copying it. By default, the objects marked with `ref()` are kept. A custom `isRef` replaces the default, so one that should keep marked objects too returns `true` for them, with `unstable_isRef`.
+- `unstable_enhancers`: [enhancers](../hacks/internals), passed to each proxy, `proxyMap` and `proxySet` that it makes.
+
+```js
+import { unstable_isRef } from 'valtio'
+
+const kept = new WeakSet([someObject])
+const state = deepProxy(obj, {
+  isRef: (x) => kept.has(x) || unstable_isRef(x),
+})
 ```
