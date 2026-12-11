@@ -1340,6 +1340,78 @@ describe('an object that is itself a Proxy and misreports a change', () => {
     expect(snapshot(state).child.count).toBe(1)
   })
 
+  it('links and notifies a write that changes the key and then throws', () => {
+    const previous = proxy({ n: 0 })
+    const next = proxy({ n: 0 })
+    const target = new Proxy(
+      { child: previous },
+      {
+        set(t, key, value, receiver) {
+          Reflect.set(t, key, value, receiver)
+          if (value === next) {
+            throw new Error('after write')
+          }
+          return true
+        },
+      },
+    )
+    const state = proxy(target)
+    const callback = vi.fn()
+    subscribe(state, callback)
+    void snapshot(state)
+    expect(() => {
+      state.child = next
+    }).toThrow('after write')
+    expect(state.child).toBe(next)
+    expect(callback).toHaveBeenCalledTimes(1)
+    previous.n++
+    expect(callback).toHaveBeenCalledTimes(1)
+    next.n++
+    expect(snapshot(state).child.n).toBe(1)
+    expect(callback).toHaveBeenCalledTimes(2)
+  })
+
+  it('unlinks and notifies a key that it deletes and then throws', () => {
+    const child = proxy({ count: 0 })
+    const target = new Proxy({ child } as { child?: { count: number } }, {
+      deleteProperty(t, key) {
+        Reflect.deleteProperty(t, key)
+        throw new Error('after delete')
+      },
+    })
+    const state = proxy(target)
+    const callback = vi.fn()
+    subscribe(state, callback)
+    void snapshot(state)
+    expect(() => {
+      delete state.child
+    }).toThrow('after delete')
+    expect('child' in snapshot(state)).toBe(false)
+    expect(callback).toHaveBeenCalledTimes(1)
+    child.count++
+    expect(callback).toHaveBeenCalledTimes(1)
+  })
+
+  it('links nothing for a write that reports success but removes the key', () => {
+    const child = proxy({ n: 0 })
+    const target = new Proxy({ value: 0 } as { value?: unknown }, {
+      set(t, key, value, receiver) {
+        if (value === child) {
+          Reflect.deleteProperty(t, key)
+          return true
+        }
+        return Reflect.set(t, key, value, receiver)
+      },
+    })
+    const state = proxy(target)
+    state.value = child
+    expect('value' in state).toBe(false)
+    const callback = vi.fn()
+    subscribe(state, callback)
+    child.n++
+    expect(callback).not.toHaveBeenCalled()
+  })
+
   it('notifies a write that turns a value into an accessor and returns false', () => {
     const target = new Proxy({ a: 1 } as { a?: number }, {
       set(t, key, value, receiver) {
@@ -1464,5 +1536,26 @@ describe('an object written back where its proxy is stored', () => {
     state.child = raw
     expect(state.child).toBe(child)
     expect(callback).not.toHaveBeenCalled()
+  })
+})
+
+describe('a setter that the object inherits', () => {
+  it('links the value written', () => {
+    const stored = new WeakMap<object, unknown>()
+    class Box {
+      get value() {
+        return stored.get(this)
+      }
+      set value(v) {
+        stored.set(this, v)
+      }
+    }
+    const state = proxy(new Box())
+    const child = proxy({ n: 0 })
+    state.value = child
+    const callback = vi.fn()
+    subscribe(state, callback)
+    child.n++
+    expect(callback).toHaveBeenCalledTimes(1)
   })
 })

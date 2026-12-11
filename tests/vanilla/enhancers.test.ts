@@ -752,6 +752,23 @@ describe('unstable_enhancers', () => {
     }
   })
 
+  it('gives an object its proxy from the enhancers of the parent before a write that is refused', () => {
+    const a = vi.fn<Enhancer>((blocks) => blocks)
+    const b = vi.fn<Enhancer>((blocks) => blocks)
+    const target = Object.defineProperty({}, 'child', {
+      value: null,
+      writable: false,
+      configurable: false,
+    })
+    const state = proxy(target, { unstable_enhancers: [a] })
+    const raw = { n: 0 }
+    expect(Reflect.set(state, 'child', raw)).toBe(false)
+    // the first creation keeps the proxy, as documented; a proxy() call
+    // before the write gives it other enhancers
+    proxy(raw, { unstable_enhancers: [b] })
+    expect(b).not.toHaveBeenCalled()
+  })
+
   it('asks proxyChild before skipping a write of an object whose proxy is stored', () => {
     const raw = { count: 0 }
     const child = proxy(raw)

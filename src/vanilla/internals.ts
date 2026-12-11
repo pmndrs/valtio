@@ -839,72 +839,83 @@ const setTrap = (
   ) {
     return !refusesSet(target, key, value)
   }
-  const result = Reflect.set(target, key, nextValue, receiver)
-  const nextDesc = Reflect.getOwnPropertyDescriptor(target, key)
-  // A write can fail after changing the key, such as a shorter length that
-  // stops at an index that can't be deleted. Through a proxy of a proxy, a
-  // write that the inner proxy skipped also returns true, so only a setter's
-  // success counts.
-  const held =
-    (result && (!stacked || !nextDesc || !('value' in nextDesc))) ||
-    heldChanged(prevDesc, nextDesc)
-  // Links what the object holds under the key after the write, or, for a key
-  // with a setter, the value written. A failed write that changed nothing it
-  // holds, such as one that changed only its enumerability, keeps the link
-  // there is, except while initializing, when there is none yet.
-  if (held || proxyState.initializing) {
-    buildingBlocks.removeChild(buildingBlocks, proxyState, key)
-    buildingBlocks.addChild(
-      buildingBlocks,
-      proxyState,
-      key,
-      nextDesc && 'value' in nextDesc
-        ? nextDesc.value
-        : result
-          ? nextValue
-          : undefined,
-    )
-  }
-  const keys: (string | symbol)[] = []
-  if (
-    held ||
-    (prevDesc && nextDesc && prevDesc.enumerable !== nextDesc.enumerable)
-  ) {
-    keys.push(key)
-  }
-  // A key added or removed, or one whose enumerability changed, such as by an
-  // object that is itself a Proxy, changes what Object.keys lists.
-  if (
-    !prevDesc !== !nextDesc ||
-    (prevDesc && prevDesc.enumerable !== nextDesc!.enumerable)
-  ) {
-    keys.push(OWN_KEYS)
-  }
-  // An index added past the end lengthens an array without this trap, too.
-  // A write to `length` is notified above, also when it fails partway, and a
-  // setter that sets the length goes through this trap itself.
-  if (
-    isArray &&
-    key !== 'length' &&
-    !prevDesc &&
-    nextDesc &&
-    (target as unknown[]).length !== prevLength
-  ) {
-    keys.push('length')
-  }
-  let removed = false
-  removedIndices.forEach((index) => {
-    if (!hasOwn(target, index)) {
-      buildingBlocks.removeChild(buildingBlocks, proxyState, index)
-      keys.push(index)
-      removed = true
+  let result = false
+  // A write can also throw after changing the object, such as one by an object
+  // that is itself a Proxy, so the reconciliation runs in finally.
+  try {
+    result = Reflect.set(target, key, nextValue, receiver)
+  } finally {
+    const nextDesc = Reflect.getOwnPropertyDescriptor(target, key)
+    // A write can fail after changing the key, such as a shorter length that
+    // stops at an index that can't be deleted. Through a proxy of a proxy, a
+    // write that the inner proxy skipped also returns true, so only a setter's
+    // success counts.
+    const held =
+      (result && (!stacked || !nextDesc || !('value' in nextDesc))) ||
+      heldChanged(prevDesc, nextDesc)
+    // Links what the object holds under the key after the write, or, for a key
+    // with a setter, the value written. A failed write that changed nothing it
+    // holds, such as one that changed only its enumerability, keeps the link
+    // there is, except while initializing, when there is none yet.
+    if (held || proxyState.initializing) {
+      buildingBlocks.removeChild(buildingBlocks, proxyState, key)
+      buildingBlocks.addChild(
+        buildingBlocks,
+        proxyState,
+        key,
+        nextDesc
+          ? 'value' in nextDesc
+            ? nextDesc.value
+            : result
+              ? nextValue
+              : undefined
+          : // a setter that the object inherits, not a key that the write removed
+            result && Reflect.has(target, key)
+            ? nextValue
+            : undefined,
+      )
     }
-  })
-  if (removed && !keys.includes(OWN_KEYS)) {
-    keys.push(OWN_KEYS)
-  }
-  if (keys.length) {
-    buildingBlocks.notifyUpdate(buildingBlocks, proxyState, keys)
+    const keys: (string | symbol)[] = []
+    if (
+      held ||
+      (prevDesc && nextDesc && prevDesc.enumerable !== nextDesc.enumerable)
+    ) {
+      keys.push(key)
+    }
+    // A key added or removed, or one whose enumerability changed, such as by an
+    // object that is itself a Proxy, changes what Object.keys lists.
+    if (
+      !prevDesc !== !nextDesc ||
+      (prevDesc && prevDesc.enumerable !== nextDesc!.enumerable)
+    ) {
+      keys.push(OWN_KEYS)
+    }
+    // An index added past the end lengthens an array without this trap, too.
+    // A write to `length` is notified above, also when it fails partway, and a
+    // setter that sets the length goes through this trap itself.
+    if (
+      isArray &&
+      key !== 'length' &&
+      !prevDesc &&
+      nextDesc &&
+      (target as unknown[]).length !== prevLength
+    ) {
+      keys.push('length')
+    }
+    let removed = false
+    removedIndices.forEach((index) => {
+      if (!hasOwn(target, index)) {
+        buildingBlocks.removeChild(buildingBlocks, proxyState, index)
+        keys.push(index)
+        removed = true
+      }
+    })
+    if (removed && !keys.includes(OWN_KEYS)) {
+      keys.push(OWN_KEYS)
+    }
+    if (keys.length) {
+      buildingBlocks.notifyUpdate(buildingBlocks, proxyState, keys)
+    }
   }
   return result
 }
@@ -913,14 +924,18 @@ const deletePropertyTrap = (target: object, key: string | symbol): boolean => {
   const proxyState = targetStates.get(target) as ProxyState
   const { buildingBlocks } = proxyState
   const hadKey = hasOwn(target, key)
-  const deleted = Reflect.deleteProperty(target, key)
+  let deleted = false
   // The child is unlinked only after the key is gone, so a key that can't be
   // deleted keeps it linked. Whether it is gone is read, not taken from the
   // result, since an object that is itself a Proxy can delete the key and
-  // return false.
-  if (hadKey && !hasOwn(target, key)) {
-    buildingBlocks.removeChild(buildingBlocks, proxyState, key)
-    buildingBlocks.notifyUpdate(buildingBlocks, proxyState, [key, OWN_KEYS])
+  // return false, or throw after deleting it.
+  try {
+    deleted = Reflect.deleteProperty(target, key)
+  } finally {
+    if (hadKey && !hasOwn(target, key)) {
+      buildingBlocks.removeChild(buildingBlocks, proxyState, key)
+      buildingBlocks.notifyUpdate(buildingBlocks, proxyState, [key, OWN_KEYS])
+    }
   }
   return deleted
 }
