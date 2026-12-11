@@ -951,6 +951,8 @@ const deletePropertyTrap = (target: object, key: string | symbol): boolean => {
   const proxyState = targetStates.get(target) as ProxyState
   const { buildingBlocks } = proxyState
   const prevDesc = Reflect.getOwnPropertyDescriptor(target, key)
+  const isArray = Array.isArray(target)
+  const prevLength = isArray ? (target as unknown[]).length : 0
   let deleted = false
   // The child is unlinked only after the key is gone, so a key that can't be
   // deleted keeps it linked. What changed is read, not taken from the result,
@@ -977,12 +979,16 @@ const deletePropertyTrap = (target: object, key: string | symbol): boolean => {
         buildingBlocks.addChild(buildingBlocks, proxyState, key, nextDesc.value)
       }
     }
-    if (held || ownKeysChanged) {
-      buildingBlocks.notifyUpdate(
-        buildingBlocks,
-        proxyState,
-        ownKeysChanged ? [key, OWN_KEYS] : [key],
-      )
+    const keys: (string | symbol)[] = held || ownKeysChanged ? [key] : []
+    if (ownKeysChanged) {
+      keys.push(OWN_KEYS)
+    }
+    // such as an index that the object adds past the end
+    if (isArray && (target as unknown[]).length !== prevLength) {
+      keys.push('length')
+    }
+    if (keys.length) {
+      buildingBlocks.notifyUpdate(buildingBlocks, proxyState, keys)
     }
   } catch (e) {
     if (!failure) {

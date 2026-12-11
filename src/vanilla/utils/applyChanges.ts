@@ -239,10 +239,10 @@ const apply = (proxyObject: AnyObject, data: AnyObject): void => {
  * A key that the proxy refuses to write or delete, such as a read-only one,
  * is skipped, not retried or rolled back, and the rest applies. A refused
  * write keeps what it changed, such as an array whose shorter `length`
- * stopped at an index that can't be deleted, and that is notified. An error found before the writes,
- * such as for a snapshot of a collection, leaves the state as it was. A trap
- * that throws during the writes, such as an enhancer's, stops them, and what
- * was written is notified.
+ * stopped at an index that can't be deleted, and that is notified. An error
+ * found before the writes, such as for a snapshot of a collection, leaves
+ * the state as it was. A trap that throws during the writes, such as an
+ * enhancer's, stops them, and what was written is notified.
  *
  * `next` can be plain data, a snapshot, or a value read from `useSnapshot`.
  * Its plain objects, arrays and snapshots are merged into the proxies that

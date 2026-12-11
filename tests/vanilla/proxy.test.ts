@@ -1436,6 +1436,19 @@ describe('an object that is itself a Proxy and misreports a change', () => {
     expect(callback).toHaveBeenCalledTimes(2)
   })
 
+  it('notifies length when a delete of a missing index adds it past the end', () => {
+    const target = new Proxy([0, 1] as number[], {
+      deleteProperty: (t, key) =>
+        key === '3' ? Reflect.set(t, key, 3) : Reflect.deleteProperty(t, key),
+    })
+    const state = proxy(target)
+    const onLength = vi.fn()
+    subscribe(state, onLength, { keys: ['length'] })
+    delete state[3]
+    expect(snapshot(state).length).toBe(4)
+    expect(onLength).toHaveBeenCalledTimes(1)
+  })
+
   it('keeps the child of a setter when a delete only hides the key', () => {
     let stored: { n: number } | undefined
     const target = new Proxy(
