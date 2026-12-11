@@ -1392,6 +1392,29 @@ describe('an object that is itself a Proxy and misreports a change', () => {
     expect(callback).toHaveBeenCalledTimes(1)
   })
 
+  it('relinks and notifies a key that a delete changes instead of removing', () => {
+    const child = proxy({ n: 0 })
+    const fresh = proxy({ n: 100 })
+    const target = new Proxy({ child } as { child?: { n: number } }, {
+      deleteProperty(t, key) {
+        Reflect.set(t, key, fresh)
+        return true
+      },
+    })
+    const state = proxy(target)
+    const callback = vi.fn()
+    subscribe(state, callback)
+    const before = snapshot(state)
+    delete state.child
+    expect(snapshot(state)).not.toBe(before)
+    expect(snapshot(state).child).toEqual({ n: 100 })
+    expect(callback).toHaveBeenCalledTimes(1)
+    child.n++
+    expect(callback).toHaveBeenCalledTimes(1)
+    fresh.n++
+    expect(callback).toHaveBeenCalledTimes(2)
+  })
+
   it('links nothing for a write that reports success but removes the key', () => {
     const child = proxy({ n: 0 })
     const target = new Proxy({ value: 0 } as { value?: unknown }, {

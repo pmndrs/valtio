@@ -790,6 +790,36 @@ describe('unstable_enhancers', () => {
     expect(callback).toHaveBeenCalledTimes(1)
   })
 
+  it('links through a proxy of a proxy what a setter of the inner one stored', () => {
+    let stored: { n: number } | undefined
+    const inner = proxy({
+      get value() {
+        return stored
+      },
+      set value(v) {
+        stored = v
+      },
+    })
+    const outer = proxy(inner)
+    outer.value = { n: 0 }
+    const callback = vi.fn()
+    subscribe(outer, callback)
+    outer.value!.n++
+    expect(callback).toHaveBeenCalledTimes(1)
+    expect(snapshot(outer).value).toEqual({ n: 1 })
+  })
+
+  it('compares a value through a proxy of a proxy with the outer objectIs', () => {
+    const never: Enhancer = (blocks) => ({ ...blocks, objectIs: () => false })
+    const outer = proxy(proxy({ a: 1 }, { unstable_enhancers: [never] }), {
+      unstable_enhancers: [never],
+    })
+    const callback = vi.fn()
+    subscribe(outer, callback)
+    outer.a = 1
+    expect(callback).toHaveBeenCalledTimes(1)
+  })
+
   it('lets the inner proxy decide whether writing back an object whose proxy is stored changes anything', () => {
     const veto =
       (raw: object): Enhancer =>

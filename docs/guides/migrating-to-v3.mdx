@@ -111,7 +111,7 @@ An enhancer reaches only the proxies made with it. A library that acted on every
 
 ## A write that fails returns `false`
 
-A write that fails, such as to a read-only key, now returns `false` from the proxy's `set` trap, as on a plain object, so an assignment throws a `TypeError` in strict mode. In v2, it returned `true`. A write of the value already stored still returns `true`, also to a read-only key, unless the key can't change and holds another value, such as the proxy of the object written.
+A write that fails, such as to a read-only key, now returns `false` from the proxy's `set` trap, as on a plain object, so an assignment throws a `TypeError` in strict mode. In v2, it returned `true`. A write of the value already stored still returns `true`, also to a read-only key, unless the key can't change and holds another value, such as the proxy of the object written, or the key can't change and has a getter without a setter.
 
 `applyChanges` skips a key that the proxy refuses, and applies the rest.
 

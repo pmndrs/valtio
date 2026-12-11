@@ -848,11 +848,25 @@ const setTrap = (
     const nextDesc = Reflect.getOwnPropertyDescriptor(target, key)
     // A write can fail after changing the key, such as a shorter length that
     // stops at an index that can't be deleted. Through a proxy of a proxy, a
-    // write that the inner proxy skipped also returns true, so only a setter's
-    // success counts.
+    // write that the inner proxy skipped also returns true, so for a value
+    // the outer one compares it before and after with its objectIs.
     const held =
-      (result && (!stacked || !nextDesc || !('value' in nextDesc))) ||
+      (result &&
+        (!stacked ||
+          !nextDesc ||
+          !('value' in nextDesc) ||
+          !(prevDesc && 'value' in prevDesc) ||
+          !buildingBlocks.objectIs(
+            buildingBlocks,
+            prevDesc.value,
+            nextDesc.value,
+          ))) ||
       heldChanged(prevDesc, nextDesc)
+    // For a setter, the value written, or, through a proxy of a proxy, what
+    // the inner proxy linked: its proxy of the value.
+    const written = stacked
+      ? proxyStates.get(target)!.children.get(key)?.[0].proxy
+      : nextValue
     // Links what the object holds under the key after the write, or, for a key
     // with a setter, the value written. A failed write that changed nothing it
     // holds, such as one that changed only its enumerability, keeps the link
@@ -867,11 +881,11 @@ const setTrap = (
           ? 'value' in nextDesc
             ? nextDesc.value
             : result
-              ? nextValue
+              ? written
               : undefined
           : // a setter that the object inherits, not a key that the write removed
             result && Reflect.has(target, key)
-            ? nextValue
+            ? written
             : undefined,
       )
     }
@@ -923,18 +937,28 @@ const setTrap = (
 const deletePropertyTrap = (target: object, key: string | symbol): boolean => {
   const proxyState = targetStates.get(target) as ProxyState
   const { buildingBlocks } = proxyState
-  const hadKey = hasOwn(target, key)
+  const prevDesc = Reflect.getOwnPropertyDescriptor(target, key)
   let deleted = false
   // The child is unlinked only after the key is gone, so a key that can't be
-  // deleted keeps it linked. Whether it is gone is read, not taken from the
-  // result, since an object that is itself a Proxy can delete the key and
-  // return false, or throw after deleting it.
+  // deleted keeps it linked. What changed is read, not taken from the result,
+  // since an object that is itself a Proxy can delete the key and return
+  // false, throw after deleting it, or change it instead.
   try {
     deleted = Reflect.deleteProperty(target, key)
   } finally {
-    if (hadKey && !hasOwn(target, key)) {
+    const nextDesc = prevDesc && Reflect.getOwnPropertyDescriptor(target, key)
+    const ownKeysChanged =
+      !nextDesc || prevDesc!.enumerable !== nextDesc.enumerable
+    if (prevDesc && (ownKeysChanged || heldChanged(prevDesc, nextDesc))) {
       buildingBlocks.removeChild(buildingBlocks, proxyState, key)
-      buildingBlocks.notifyUpdate(buildingBlocks, proxyState, [key, OWN_KEYS])
+      if (nextDesc && 'value' in nextDesc) {
+        buildingBlocks.addChild(buildingBlocks, proxyState, key, nextDesc.value)
+      }
+      buildingBlocks.notifyUpdate(
+        buildingBlocks,
+        proxyState,
+        ownKeysChanged ? [key, OWN_KEYS] : [key],
+      )
     }
   }
   return deleted
