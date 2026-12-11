@@ -964,18 +964,20 @@ const deletePropertyTrap = (target: object, key: string | symbol): boolean => {
     failure = [e]
   }
   try {
-    const nextDesc = prevDesc && Reflect.getOwnPropertyDescriptor(target, key)
-    const held = !nextDesc || heldChanged(prevDesc, nextDesc)
+    // Read also for a key that wasn't there, which such an object can add.
+    const nextDesc = Reflect.getOwnPropertyDescriptor(target, key)
+    const held = heldChanged(prevDesc, nextDesc)
     const ownKeysChanged =
-      !nextDesc || prevDesc!.enumerable !== nextDesc.enumerable
+      !prevDesc !== !nextDesc ||
+      (!!prevDesc && prevDesc.enumerable !== nextDesc!.enumerable)
     // A change of enumerability alone keeps the child, as in set.
-    if (prevDesc && held) {
+    if (held) {
       buildingBlocks.removeChild(buildingBlocks, proxyState, key)
       if (nextDesc && 'value' in nextDesc) {
         buildingBlocks.addChild(buildingBlocks, proxyState, key, nextDesc.value)
       }
     }
-    if (prevDesc && (held || ownKeysChanged)) {
+    if (held || ownKeysChanged) {
       buildingBlocks.notifyUpdate(
         buildingBlocks,
         proxyState,

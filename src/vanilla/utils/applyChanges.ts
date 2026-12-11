@@ -237,7 +237,9 @@ const apply = (proxyObject: AnyObject, data: AnyObject): void => {
  * subscribers of values that didn't change. It notifies once.
  *
  * A key that the proxy refuses to write or delete, such as a read-only one,
- * keeps its value, and the rest applies. An error found before the writes,
+ * is skipped, not retried or rolled back, and the rest applies. A refused
+ * write keeps what it changed, such as an array whose shorter `length`
+ * stopped at an index that can't be deleted, and that is notified. An error found before the writes,
  * such as for a snapshot of a collection, leaves the state as it was. A trap
  * that throws during the writes, such as an enhancer's, stops them, and what
  * was written is notified.

@@ -1415,6 +1415,27 @@ describe('an object that is itself a Proxy and misreports a change', () => {
     expect(callback).toHaveBeenCalledTimes(2)
   })
 
+  it('links and notifies a key that a delete of a missing key adds', () => {
+    const child = proxy({ n: 0 })
+    const target = new Proxy({} as { a?: { n: number } }, {
+      deleteProperty(t, key) {
+        Reflect.set(t, key, child)
+        return true
+      },
+    })
+    const state = proxy(target)
+    const callback = vi.fn()
+    subscribe(state, callback)
+    const before = snapshot(state)
+    delete state.a
+    expect(state.a).toBe(child)
+    expect(snapshot(state)).not.toBe(before)
+    expect(Object.keys(snapshot(state))).toEqual(['a'])
+    expect(callback).toHaveBeenCalledTimes(1)
+    child.n++
+    expect(callback).toHaveBeenCalledTimes(2)
+  })
+
   it('keeps the child of a setter when a delete only hides the key', () => {
     let stored: { n: number } | undefined
     const target = new Proxy(

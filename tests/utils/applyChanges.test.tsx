@@ -850,4 +850,15 @@ describe('applyChanges with useSnapshot', () => {
     expect(state.other).toBe(1)
     expect(state.point).not.toBe(point)
   })
+
+  it('should keep and notify what a refused shorter length removed', () => {
+    const state = proxy([0, 1, 2])
+    Object.defineProperty(state, '1', { configurable: false })
+    const callback = vi.fn()
+    subscribe(state, callback)
+    applyChanges(state, [0])
+    expect(state).toEqual([0, 1])
+    expect(snapshot(state)).toEqual([0, 1])
+    expect(callback).toHaveBeenCalledTimes(1)
+  })
 })

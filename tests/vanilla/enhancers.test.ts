@@ -837,6 +837,28 @@ describe('unstable_enhancers', () => {
     }).toThrow('from the write')
   })
 
+  it('notifies through a proxy of a proxy a value replaced, even when the outer objectIs calls it equal', () => {
+    const written = { n: 0 }
+    // equal contents are equal, except for the raw object written, so that
+    // the write isn't skipped before it reaches the inner proxy
+    const byContents: Enhancer = (blocks) => ({
+      ...blocks,
+      objectIs: (_, a, b) =>
+        Object.is(a, b) ||
+        (b !== written && JSON.stringify(a) === JSON.stringify(b)),
+    })
+    const inner = proxy({ child: { n: 0 } })
+    const outer = proxy(inner, { unstable_enhancers: [byContents] })
+    const callback = vi.fn()
+    subscribe(outer, callback)
+    const before = snapshot(outer)
+    const prevChild = outer.child
+    outer.child = written
+    expect(outer.child).not.toBe(prevChild)
+    expect(snapshot(outer)).not.toBe(before)
+    expect(callback).toHaveBeenCalledTimes(1)
+  })
+
   it('calls objectIs of a proxy of a proxy only for a write', () => {
     const calls: unknown[][] = []
     const spy: Enhancer = (blocks) => ({
