@@ -1,11 +1,7 @@
 import { isProxyObject } from '../../vanilla.js'
-import {
-  batchAsWrite,
-  getObjectId,
-  proxyStateMap,
-  refSet,
-  snapshotBrand,
-} from '../internals.js'
+import { batchAsWrite, getObjectId, globalState } from '../internals.js'
+
+const { proxyStates, refSet, snapshotBrand } = globalState
 
 // An object that has Symbol.iterator isn't proxied, so a lookup stores that
 // key under this symbol.
@@ -29,7 +25,7 @@ export const keyId = (key: unknown): string | symbol => {
     return !refSet.has(obj) &&
       Object.prototype.hasOwnProperty.call(obj, snapshotBrand)
       ? (obj[snapshotBrand] as symbol)
-      : getObjectId(proxyStateMap.get(obj)?.[0] || obj)
+      : getObjectId(proxyStates.get(obj)?.target || obj)
   }
   return `${typeof key}:${key === 0 ? 0 : key}`
 }
@@ -59,10 +55,12 @@ export const clearCollection = (collection: Collection): void => {
 }
 
 /**
- * Hides the internals of a new collection from its keys, keeps its tag from
- * being written, and seals it.
+ * Hides the internals of a new collection from its keys, and keeps its tag
+ * from being written. It runs before proxy(), so the proxy that proxy()
+ * returns, also to a `createProxy` wrapper, already has its final keys:
+ * initialization keeps each key's enumerability.
  */
-export const sealCollection = <T extends Collection>(collection: T): T => {
+export const hideInternals = <T extends Collection>(collection: T): T =>
   Object.defineProperties(collection, {
     size: { enumerable: false },
     data: { enumerable: false },
@@ -71,8 +69,6 @@ export const sealCollection = <T extends Collection>(collection: T): T => {
     // The tag tells what the collection is, so it can't be written.
     [Symbol.toStringTag]: { writable: false },
   })
-  return Object.seal(collection)
-}
 
 /**
  * Moves `lookup.first` to the next slot in use, after the slot that it

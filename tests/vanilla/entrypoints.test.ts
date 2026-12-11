@@ -28,7 +28,6 @@ describe('entry points', () => {
       'snapshot',
       'subscribe',
       'unstable_isRef',
-      'unstable_replaceInternalFunction',
     ])
   })
 

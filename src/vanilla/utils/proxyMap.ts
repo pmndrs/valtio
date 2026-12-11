@@ -1,11 +1,16 @@
-import { isProxyObject, proxy, ref } from '../../vanilla.js'
-import { batchAsWrite } from '../internals.js'
+import { isProxyObject, ref } from '../../vanilla.js'
+import type { Unstable_ProxyOption as ProxyOption } from '../../vanilla.js'
+import {
+  batchAsWrite,
+  buildingBlocksFor,
+  proxyWithBuildingBlocks,
+} from '../internals.js'
 import {
   advanceFirst,
   assertProxy,
   clearCollection,
+  hideInternals,
   keyId,
-  sealCollection,
   slotsOf,
 } from './collection.js'
 
@@ -61,8 +66,14 @@ export const isProxyMap = (obj: object): boolean => {
  * const key = {}
  * state.set(key, "value")
  * state.get(key) //value
+ *
+ * `options.unstable_enhancers` is an unstable API, as for `proxy`: the
+ * enhancers of the collection and of the objects in it.
  */
-export function proxyMap<K, V>(entries?: Iterable<[K, V]> | undefined | null) {
+export function proxyMap<K, V>(
+  entries?: Iterable<[K, V]> | undefined | null,
+  options?: ProxyOption,
+) {
   const initialData: Array<V> = []
   const initialLookup: Lookup<K> = { size: 0, first: 0 }
 
@@ -173,7 +184,9 @@ export function proxyMap<K, V>(entries?: Iterable<[K, V]> | undefined | null) {
     },
   }
 
-  return sealCollection(proxy(vObject)) as unknown as Map<K, V> & {
+  return Object.seal(
+    proxyWithBuildingBlocks(hideInternals(vObject), buildingBlocksFor(options)),
+  ) as unknown as Map<K, V> & {
     $$valtioSnapshot: Omit<Map<K, V>, 'set' | 'delete' | 'clear'>
   }
 }

@@ -341,9 +341,10 @@ describe('proxySet', () => {
 
     it('should keep its tag', () => {
       const set = proxySet()
-      expect(() => Reflect.set(set, Symbol.toStringTag, 'Other')).toThrow(
-        TypeError,
-      )
+      expect(Reflect.set(set, Symbol.toStringTag, 'Other')).toBe(false)
+      expect(() => {
+        ;(set as any)[Symbol.toStringTag] = 'Other'
+      }).toThrow(TypeError)
       expect(isProxySet(set)).toBe(true)
     })
 

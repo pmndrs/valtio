@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { batch, proxy, snapshot, subscribe } from 'valtio'
 import { subscribeKey } from 'valtio/utils'
-import { proxyStateMap } from 'valtio/vanilla/internals'
+import { globalState } from 'valtio/vanilla/internals'
 
 describe('subscribeKey', () => {
   const consoleWarn = console.warn
@@ -173,6 +173,6 @@ describe('subscribeKey', () => {
 
     subscribeKey(state, 'nested', () => {})
 
-    expect(proxyStateMap.get(state.nested)![3].size).toBe(0)
+    expect(globalState.proxyStates.get(state.nested)!.parentLinks.size).toBe(0)
   })
 })

@@ -1,5 +1,7 @@
 import { unstable_isRef } from '../../vanilla.js'
-import { snapshotBrand } from '../internals.js'
+import { globalState } from '../internals.js'
+
+const { snapshotBrand } = globalState
 
 const isObject = (x: unknown): x is object =>
   typeof x === 'object' && x !== null
@@ -15,11 +17,20 @@ const isObject = (x: unknown): x is object =>
  *
  * A `proxyMap` or `proxySet` is copied with its internal data, which isn't
  * rebuilt for the copies of its objects.
+ *
+ * The options are an object, `{ isRef }`. A function given there, as `isRef`
+ * was given before, throws.
  */
 export function deepClone<T>(
   obj: T,
-  isRef: (x: object) => boolean = unstable_isRef,
+  options?: { isRef?: (x: object) => boolean },
 ): T {
+  if (typeof options === 'function') {
+    throw new Error(
+      'deepClone() takes an options object. Pass isRef as deepClone(obj, { isRef }).',
+    )
+  }
+  const isRef = options?.isRef || unstable_isRef
   const copies = new WeakMap<object, object>()
   const visit = (value: unknown): unknown => {
     if (!isObject(value) || isRef(value)) {

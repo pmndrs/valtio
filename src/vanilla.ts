@@ -6,6 +6,13 @@ export {
   snapshot,
   subscribe,
   unstable_isRef,
-  unstable_replaceInternalFunction,
 } from './vanilla/internals.js'
-export type { Snapshot } from './vanilla/internals.js'
+export type {
+  Snapshot,
+  Unstable_BuildingBlocks,
+  Unstable_Enhancer,
+  Unstable_GlobalState,
+  Unstable_ParentLink,
+  Unstable_ProxyOption,
+  Unstable_ProxyState,
+} from './vanilla/internals.js'

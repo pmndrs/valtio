@@ -812,4 +812,53 @@ describe('applyChanges with useSnapshot', () => {
     })
     expect(state.form.address).toBe(address)
   })
+
+  it('should skip a write or a delete that the proxy refuses, apply the others and notify once', () => {
+    const state = proxy({
+      before: 0,
+      fixed: 0,
+      gone: 1,
+      list: [0, 1, 2],
+      after: 0,
+    } as Record<string, unknown>)
+    Object.defineProperty(state, 'fixed', { writable: false })
+    Object.defineProperty(state, 'gone', { configurable: false })
+    Object.defineProperty(state.list, 1, { configurable: false })
+    const seen: unknown[] = []
+    subscribe(state, () => seen.push(snapshot(state)))
+    applyChanges(state, { before: 1, fixed: 1, list: [0], after: 1 })
+    expect(seen).toEqual([
+      { before: 1, fixed: 0, gone: 1, list: [0, 1], after: 1 },
+    ])
+  })
+
+  it('should skip a fixed key that holds the proxy of a class instance written as it is', () => {
+    class Point {
+      x = 0
+    }
+    const point = new Point()
+    const state = proxy({} as { point: Point; other: number })
+    Object.defineProperty(state, 'point', {
+      value: proxy(point),
+      enumerable: true,
+    })
+    state.other = 0
+    const callback = vi.fn()
+    subscribe(state, callback)
+    applyChanges(state, { point, other: 1 })
+    expect(callback).toHaveBeenCalledTimes(1)
+    expect(state.other).toBe(1)
+    expect(state.point).not.toBe(point)
+  })
+
+  it('should keep and notify what a refused shorter length removed', () => {
+    const state = proxy([0, 1, 2])
+    Object.defineProperty(state, '1', { configurable: false })
+    const callback = vi.fn()
+    subscribe(state, callback)
+    applyChanges(state, [0])
+    expect(state).toEqual([0, 1])
+    expect(snapshot(state)).toEqual([0, 1])
+    expect(callback).toHaveBeenCalledTimes(1)
+  })
 })

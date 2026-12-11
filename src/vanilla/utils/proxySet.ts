@@ -1,11 +1,18 @@
-import { isProxyObject, proxy } from '../../vanilla.js'
-import { batchAsWrite } from '../internals.js'
+import { isProxyObject } from '../../vanilla.js'
+import type { Unstable_ProxyOption as ProxyOption } from '../../vanilla.js'
+import {
+  batchAsWrite,
+  buildingBlocksFor,
+  globalState,
+  proxyWithBuildingBlocks,
+} from '../internals.js'
+import type { Unstable_BuildingBlocks as BuildingBlocks } from '../internals.js'
 import {
   advanceFirst,
   assertProxy,
   clearCollection,
+  hideInternals,
   keyId,
-  sealCollection,
   slotsOf,
 } from './collection.js'
 
@@ -56,21 +63,49 @@ const asIterable = <U>(other: RSetLike<U> | Set<U>): Iterable<U> => {
   throw new TypeError('Expected an iterable')
 }
 
-// A set operation builds its sets with the receiver's own member in place
-// of each value that matches one. On a proxy it builds proxySets. A
-// snapshot's members are snapshots, which a proxySet can't hold, so there
-// it builds plain sets.
-const setFor =
-  (self: InternalProxySet<any>) =>
-  <V>(values?: Iterable<V>): Set<V> => {
-    const own =
-      values &&
-      Array.from(values, (value) => {
-        const slot = self.lookup[keyId(value)]
-        return slot === undefined ? value : self.data[slot]
-      })
-    return isProxyObject(self) ? proxySet(own) : new Set(own)
+type OtherSet = { has(value: unknown): boolean; values(): Iterable<unknown> }
+
+// The other collection of a set operation, with the receiver's own member in
+// place of each value that matches one. On a proxy, it is looked up by each
+// value's id, as a proxySet looks up its own, and no proxy is made for it: a
+// plain object that ends up in the new set gets its proxy from the new set,
+// and one that is only checked gets none. On a snapshot, whose members are
+// snapshots, a value that matches no member is kept by its identity, as a
+// Set keeps it.
+const otherSetFor = (
+  self: InternalProxySet<any>,
+  other: RSetLike<unknown>,
+): OtherSet => {
+  const values = Array.from(asIterable(other), (value) => {
+    const slot = self.lookup[keyId(value)]
+    return slot === undefined ? value : self.data[slot]
+  })
+  if (!isProxyObject(self)) {
+    return new Set(values)
   }
+  const byId = new Map<string | symbol, unknown>()
+  values.forEach((value) => {
+    const id = keyId(value)
+    if (!byId.has(id)) {
+      byId.set(id, value)
+    }
+  })
+  return { has: (value) => byId.has(keyId(value)), values: () => byId.values() }
+}
+
+// The new set of a set operation. On a proxy, it is a proxySet with the
+// building blocks of the set that the method is called on, already composed,
+// so the enhancers aren't called again. On a snapshot, it is a plain set.
+const newSetFor = <V>(self: InternalProxySet<any>): Set<V> => {
+  const proxyState = globalState.proxyStates.get(self)
+  return proxyState
+    ? createProxySet<V>(undefined, () => proxyState.buildingBlocks)
+    : new Set<V>()
+}
+
+type ProxySet<T> = InternalProxySet<T> & {
+  $$valtioSnapshot: Omit<InternalProxySet<T>, 'set' | 'delete' | 'clear'>
+}
 
 /**
  * Creates a reactive Set that integrates with Valtio's proxy system
@@ -89,9 +124,21 @@ const setFor =
  *   count: 1,
  *   set: proxySet()
  * })
+ *
+ * `options.unstable_enhancers` is an unstable API, as for `proxy`: the
+ * enhancers of the collection and of the objects in it.
  */
+export function proxySet<T>(
+  initialValues?: Iterable<T> | null,
+  options?: ProxyOption,
+): ProxySet<T> {
+  return createProxySet(initialValues, buildingBlocksFor(options))
+}
 
-export function proxySet<T>(initialValues?: Iterable<T> | null) {
+function createProxySet<T>(
+  initialValues: Iterable<T> | null | undefined,
+  getBuildingBlocks: () => BuildingBlocks,
+): ProxySet<T> {
   const initialData: T[] = []
   const initialLookup: Lookup = { size: 0, first: 0 }
 
@@ -178,31 +225,27 @@ export function proxySet<T>(initialValues?: Iterable<T> | null) {
     },
     [Symbol.toStringTag]: 'Set',
     intersection(other: RSetLike<unknown>): Set<any> {
-      const newSet = setFor(this)
-      const otherSet = newSet(asIterable(other))
-      const result = newSet()
+      const otherSet = otherSetFor(this, other)
+      const result = newSetFor<any>(this)
       for (const v of this.values()) if (otherSet.has(v)) result.add(v)
       return result
     },
     union(other: RSetLike<unknown>): Set<any> {
-      const newSet = setFor(this)
-      const otherSet = newSet(asIterable(other))
-      const result = newSet()
+      const otherSet = otherSetFor(this, other)
+      const result = newSetFor<any>(this)
       for (const v of this.values()) result.add(v)
       for (const v of otherSet.values()) result.add(v)
       return result
     },
     difference(other: RSetLike<unknown>): Set<T> {
-      const newSet = setFor(this)
-      const otherSet = newSet(asIterable(other))
-      const result = newSet<T>()
+      const otherSet = otherSetFor(this, other)
+      const result = newSetFor<T>(this)
       for (const v of this.values()) if (!otherSet.has(v)) result.add(v)
       return result
     },
     symmetricDifference(other: RSetLike<unknown>): Set<any> {
-      const newSet = setFor(this)
-      const otherSet = newSet(asIterable(other))
-      const result = newSet()
+      const otherSet = otherSetFor(this, other)
+      const result = newSetFor<any>(this)
       for (const v of this.values()) if (!otherSet.has(v)) result.add(v)
       for (const v of otherSet.values()) if (!this.has(v as T)) result.add(v)
       return result
@@ -221,7 +264,7 @@ export function proxySet<T>(initialValues?: Iterable<T> | null) {
     },
   }
 
-  return sealCollection(proxy(vObject)) as InternalProxySet<T> & {
-    $$valtioSnapshot: Omit<InternalProxySet<T>, 'set' | 'delete' | 'clear'>
-  }
+  return Object.seal(
+    proxyWithBuildingBlocks(hideInternals(vObject), getBuildingBlocks),
+  ) as ProxySet<T>
 }

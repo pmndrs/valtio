@@ -608,8 +608,9 @@ describe('deepProxy – additional edge cases', () => {
     const buf = new ArrayBuffer(8)
     const kept = new WeakSet<object>([date, buf])
 
-    const cloned = deepProxy({ date, buf, nested: { date } }, (x) =>
-      kept.has(x),
+    const cloned = deepProxy(
+      { date, buf, nested: { date } },
+      { isRef: (x) => kept.has(x) },
     )
 
     expect(cloned.date).toBe(date)
@@ -617,6 +618,12 @@ describe('deepProxy – additional edge cases', () => {
     expect(cloned.nested.date).toBe(date)
     expect(cloned.date.getUTCFullYear()).toBe(2020)
     expect(unstable_isRef(date)).toBe(false)
+  })
+
+  it('throws for a function as its second argument', () => {
+    expect(() => deepProxy({}, unstable_isRef as any)).toThrow(
+      'unstable_deepProxy() takes an options object',
+    )
   })
 
   it('deeply proxies inside a proxied state object while keeping primitives by value', () => {
