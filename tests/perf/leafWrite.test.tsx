@@ -1,12 +1,21 @@
 import { useLayoutEffect, useReducer } from 'react'
 import { act, render } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
-import {
-  proxy,
-  subscribe,
-  unstable_replaceInternalFunction,
-  useSnapshot,
-} from 'valtio'
+import { describe, expect, it, vi } from 'vitest'
+import { proxy, subscribe, useSnapshot } from 'valtio'
+
+// Counts snapshot() calls, also those that valtio/react makes, which import
+// the same module.
+const counter = vi.hoisted(() => ({ snapshots: 0 }))
+vi.mock(import('valtio/vanilla'), async (importOriginal) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    snapshot: ((proxyObject: object) => {
+      ++counter.snapshots
+      return actual.snapshot(proxyObject)
+    }) as typeof actual.snapshot,
+  }
+})
 
 // The shape of #1160: N item components, and a write that changes one item.
 // Run it with `BENCH=1 pnpm vitest run tests/perf/leafWrite.test.tsx`.
@@ -16,9 +25,6 @@ type State = { items: Record<string, Item> }
 
 const SIZES = [1_000, 5_000, 50_000]
 const WRITES = 15
-
-let snapshots = 0
-let original!: <T extends object>(target: T, version: number) => T
 
 const createState = (size: number) =>
   proxy<State>({
@@ -86,7 +92,7 @@ const measure = (
   const { unmount } = mount(state, renders)
   const times: number[] = []
   renders.count = 0
-  snapshots = 0
+  counter.snapshots = 0
   for (let i = 0; i < WRITES; i++) {
     const item = state.items[`k${(i * 7919) % size}`]!
     const start = performance.now()
@@ -97,40 +103,33 @@ const measure = (
   }
   unmount()
   times.sort((a, b) => a - b)
-  return [renders.count / WRITES, times[WRITES >> 1]!, snapshots / WRITES]
+  return [
+    renders.count / WRITES,
+    times[WRITES >> 1]!,
+    counter.snapshots / WRITES,
+  ]
 }
 
 describe.skipIf(!process.env.BENCH)('#1160: one item write', () => {
   it('reports components rendered, write-to-commit time and snapshot() calls per write', () => {
-    unstable_replaceInternalFunction('createSnapshot', (prev) => {
-      original = prev
-      return (...args) => {
-        ++snapshots
-        return prev(...args)
-      }
-    })
-    try {
-      const rows = SIZES.flatMap((size) =>
-        (
-          [
-            ['root hook', mountRootHooks],
-            ['item hook', mountItemHooks],
-          ] as const
-        ).map(([pattern, mount]) => {
-          const [rendered, ms, perWrite] = measure(size, mount)
-          return {
-            pattern,
-            size,
-            rendered,
-            'write to commit (ms)': Number(ms.toFixed(2)),
-            'snapshot() calls per write': perWrite,
-          }
-        }),
-      )
-      console.table(rows)
-      expect(rows.every((row) => row.rendered === 1)).toBe(true)
-    } finally {
-      unstable_replaceInternalFunction('createSnapshot', () => original)
-    }
+    const rows = SIZES.flatMap((size) =>
+      (
+        [
+          ['root hook', mountRootHooks],
+          ['item hook', mountItemHooks],
+        ] as const
+      ).map(([pattern, mount]) => {
+        const [rendered, ms, perWrite] = measure(size, mount)
+        return {
+          pattern,
+          size,
+          rendered,
+          'write to commit (ms)': Number(ms.toFixed(2)),
+          'snapshot() calls per write': perWrite,
+        }
+      }),
+    )
+    console.table(rows)
+    expect(rows.every((row) => row.rendered === 1)).toBe(true)
   }, 600_000)
 })

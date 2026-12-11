@@ -343,9 +343,10 @@ describe('proxyMap', () => {
 
     it('should keep its tag', () => {
       const map = proxyMap()
-      expect(() => Reflect.set(map, Symbol.toStringTag, 'Other')).toThrow(
-        TypeError,
-      )
+      expect(Reflect.set(map, Symbol.toStringTag, 'Other')).toBe(false)
+      expect(() => {
+        ;(map as any)[Symbol.toStringTag] = 'Other'
+      }).toThrow(TypeError)
       expect(isProxyMap(map)).toBe(true)
     })
 

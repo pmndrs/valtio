@@ -1209,3 +1209,79 @@ describe('prototype', () => {
     expect(state.name).toBe('Carl')
   })
 })
+
+describe('the result of a write', () => {
+  it('keeps the links of the indices that a shorter length that fails partway leaves, and returns false', () => {
+    const state = proxy([{ n: 0 }, { n: 1 }, { n: 2 }])
+    // index 1 can't be deleted, so a shorter length stops there
+    Object.defineProperty(state, 1, { configurable: false })
+    const kept = state[1]!
+    const callback = vi.fn()
+    subscribe(state, callback)
+    expect(Reflect.set(state, 'length', 0)).toBe(false)
+    expect(state).toHaveLength(2)
+    expect(callback).toHaveBeenCalledTimes(1)
+    kept.n = 10
+    expect(callback).toHaveBeenCalledTimes(2)
+    expect(snapshot(state)).toEqual([{ n: 0 }, { n: 10 }])
+  })
+
+  it('notifies a shorter length over a hole that fails, with no child and no key listener', () => {
+    const list = [0, 1, 2]
+    delete list[1]
+    const state = proxy({ list })
+    Object.defineProperty(state.list, 0, { configurable: false })
+    delete state.list[2]
+    const callback = vi.fn()
+    subscribe(state, callback)
+    void snapshot(state)
+    expect(Reflect.set(state.list, 'length', 0)).toBe(false)
+    expect(state.list).toHaveLength(1)
+    expect(callback).toHaveBeenCalledTimes(1)
+    expect(snapshot(state).list).toHaveLength(1)
+  })
+
+  it('keeps the child linked when a write fails', () => {
+    const state = proxy({ child: { n: 0 } })
+    const callback = vi.fn()
+    subscribe(state, callback)
+    // read-only from now on, linked by the write that initialized it
+    Object.defineProperty(state, 'child', { writable: false })
+    expect(Reflect.set(state, 'child', { n: 5 })).toBe(false)
+    expect(() => {
+      state.child = { n: 5 }
+    }).toThrow(TypeError)
+    state.child.n = 1
+    expect(callback).toHaveBeenCalledTimes(1)
+    expect(snapshot(state)).toEqual({ child: { n: 1 } })
+  })
+
+  it('returns false for a write of the object whose proxy a non-configurable read-only key holds', () => {
+    const raw = { n: 0 }
+    const child = proxy(raw)
+    const state = proxy({} as { child: { n: number } })
+    Object.defineProperty(state, 'child', {
+      value: child,
+      enumerable: true,
+    })
+    expect(Reflect.set(state, 'child', raw)).toBe(false)
+    expect(Reflect.set(state, 'child', child)).toBe(true)
+    expect(state.child).toBe(child)
+  })
+
+  it('notifies a key that an object which is itself a Proxy changes and then refuses', () => {
+    const refusing = new Proxy({ n: 0 } as { n: number }, {
+      set(target, key, value) {
+        Reflect.set(target, key, value)
+        return false
+      },
+    })
+    const state = proxy(refusing)
+    const callback = vi.fn()
+    subscribe(state, callback)
+    expect(Reflect.set(state, 'n', 1)).toBe(false)
+    expect(state.n).toBe(1)
+    expect(callback).toHaveBeenCalledTimes(1)
+    expect(snapshot(state)).toEqual({ n: 1 })
+  })
+})

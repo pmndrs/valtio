@@ -31,3 +31,15 @@ const clonedProxy = deepProxy(obj)
 console.log(isProxyMap(clonedProxy.myMap)) // true
 console.log(isProxySet(clonedProxy.mySet)) // true
 ```
+
+## Options
+
+The second argument is an options object:
+
+- `isRef`: a function that takes an object and returns whether to keep it as it is, without copying it. By default, the objects marked with `ref()` are kept.
+- `unstable_enhancers`: [enhancers](../hacks/internals), passed to each proxy, `proxyMap` and `proxySet` that it makes.
+
+```js
+const kept = new WeakSet([someObject])
+const state = deepProxy(obj, { isRef: (x) => kept.has(x) })
+```

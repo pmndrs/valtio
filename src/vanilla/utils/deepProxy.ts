@@ -1,4 +1,5 @@
 import { proxy, unstable_isRef } from '../../vanilla.js'
+import type { Unstable_Enhancer as Enhancer } from '../../vanilla.js'
 import { isProxyMap, proxyMap } from './proxyMap.js'
 import { isProxySet, proxySet } from './proxySet.js'
 
@@ -12,11 +13,26 @@ const isObject = (x: unknown): x is object =>
  * - Map/proxyMap and Set/proxySet are rebuilt as proxyMap/proxySet, with their entries visited.
  * - An object, Map or Set that is reached more than once, also through a cycle, becomes one proxy.
  * - Arrays/objects are rebuilt recursively and wrapped with proxy().
+ *
+ * The options are an object, `{ isRef, unstable_enhancers }`. Each proxy,
+ * proxyMap and proxySet that it makes gets `unstable_enhancers`. A function
+ * given there, as `isRef` was given before, throws.
  */
 export function unstable_deepProxy<T>(
   obj: T,
-  isRef: (x: object) => boolean = unstable_isRef,
+  deepProxyOptions?: {
+    isRef?: (x: object) => boolean
+    unstable_enhancers?: readonly Enhancer[]
+  },
 ): T {
+  if (typeof deepProxyOptions === 'function') {
+    throw new Error(
+      'unstable_deepProxy() takes an options object. Pass isRef as unstable_deepProxy(obj, { isRef }).',
+    )
+  }
+  const isRef = deepProxyOptions?.isRef || unstable_isRef
+  const enhancers = deepProxyOptions?.unstable_enhancers
+  const options = enhancers && { unstable_enhancers: enhancers }
   // It works in three steps, so that proxy() sees every key of a copy, also
   // of one in a cycle, and links its children:
   // 1. visit() builds the copies of the objects (`targets`, children first).
@@ -34,7 +50,7 @@ export function unstable_deepProxy<T>(
   const backRefs: [object, PropertyKey, object][] = []
   const afterProxying: (() => void)[] = []
   const toProxy = (x: unknown): unknown =>
-    isObject(x) && isTarget.has(x) ? proxy(x) : x
+    isObject(x) && isTarget.has(x) ? proxy(x, options) : x
 
   const visit = (value: unknown): unknown => {
     if (!isObject(value) || isRef(value)) return value
@@ -43,7 +59,7 @@ export function unstable_deepProxy<T>(
     if (found) return found
 
     if (value instanceof Set || isProxySet(value)) {
-      const set = proxySet<unknown>()
+      const set = proxySet<unknown>(undefined, options)
       copies.set(value, set)
       const items: unknown[] = []
       for (const item of value as Iterable<unknown>) {
@@ -54,7 +70,7 @@ export function unstable_deepProxy<T>(
     }
 
     if (value instanceof Map || isProxyMap(value)) {
-      const map = proxyMap<unknown, unknown>()
+      const map = proxyMap<unknown, unknown>(undefined, options)
       copies.set(value, map)
       const entries: [unknown, unknown][] = []
       for (const [k, v] of value as Iterable<[unknown, unknown]>) {
@@ -114,12 +130,12 @@ export function unstable_deepProxy<T>(
         if (isTarget.has(desc.value)) {
           Object.defineProperty(target, key, {
             ...desc,
-            value: proxy(desc.value),
+            value: proxy(desc.value, options),
           })
         }
       }
     }
-    proxy(target)
+    proxy(target, options)
   })
   backRefs.forEach(([target, key, next]) => {
     ;(proxy(target) as Record<PropertyKey, unknown>)[key] = proxy(next)

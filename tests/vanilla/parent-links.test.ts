@@ -2,7 +2,7 @@ import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { proxy, snapshot, subscribe } from 'valtio'
-import { proxyStateMap } from 'valtio/vanilla/internals'
+import { globalState } from 'valtio/vanilla/internals'
 
 setFlagsFromString('--expose-gc')
 const gc = runInNewContext('gc') as () => void
@@ -197,7 +197,7 @@ describe('garbage collection', () => {
 
   it('drops dead parent links from a child that is never written', async () => {
     const child = proxy({ count: 0 })
-    const parentLinks = proxyStateMap.get(child)![3]
+    const parentLinks = globalState.proxyStates.get(child)!.parentLinks
     for (let round = 0; round < 5; round++) {
       for (let i = 0; i < 1000; i++) {
         snapshot(proxy({ child }))

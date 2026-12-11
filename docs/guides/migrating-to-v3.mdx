@@ -95,19 +95,41 @@ const changed = snapshot(state) !== lastSnapshot
 | the listeners added through `proxyStateMap`                       | [`subscribe`](../api/advanced/subscribe)                               |
 | the object behind a proxy, from `proxyStateMap`, or `proxyCache`  | none                                                                   |
 
-## `deepClone` takes an `isRef` function
+## Removed `unstable_replaceInternalFunction`
 
-The second argument of `deepClone` and `unstable_deepProxy` was a function returning a `WeakSet` of objects to keep by reference. It is now a function that takes an object and returns whether to keep it by reference. By default, the objects marked with [`ref`](../api/advanced/ref) are kept.
+`unstable_replaceInternalFunction` is no longer exported. It replaced an internal function for every proxy. Enhancers take its place: they are given to the proxies that use them, with `proxy(obj, { unstable_enhancers: [enhancer] })`, and wrap Valtio's [building blocks](../api/hacks/internals).
+
+| v2                                                      | v3                                                                                                                          |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `unstable_replaceInternalFunction('objectIs', …)`       | the `objectIs` block                                                                                                        |
+| `unstable_replaceInternalFunction('newProxy', …)`       | the `newProxy` block; to record each proxy once it is registered and initialized, `createProxy`, or `initializeProxy`       |
+| `unstable_replaceInternalFunction('canProxy', …)`       | the `canProxy` block                                                                                                        |
+| `unstable_replaceInternalFunction('createSnapshot', …)` | the `createSnapshot` block, which now also runs for nested proxies; to count `snapshot()` calls, wrap or mock `snapshot`    |
+| `unstable_replaceInternalFunction('createHandler', …)`  | the `handler` block. The blocks that its traps call, such as `notifyUpdate` and `addChild`, take each proxy's state as data |
+
+An enhancer reaches only the proxies made with it. A library that acted on every proxy exports its own `proxy`, `proxyMap` and `proxySet` that pass its enhancer.
+
+## A write that fails returns `false`
+
+A write that fails, such as to a read-only key, now returns `false` from the proxy's `set` trap, as on a plain object, so an assignment throws a `TypeError` in strict mode. In v2, it returned `true`. A write of the value already stored still returns `true`, also to a read-only key, unless the key can't change and holds another value, such as the proxy of the object written.
+
+`applyChanges` skips a key that the proxy refuses, and applies the rest.
+
+## `deepClone` and `unstable_deepProxy` take an options object
+
+The second argument of `deepClone` and `unstable_deepProxy` was a function returning a `WeakSet` of objects to keep by reference. It is now an options object, `{ isRef }`, whose `isRef` takes an object and returns whether to keep it by reference. By default, the objects marked with [`ref`](../api/advanced/ref) are kept. `unstable_deepProxy` also takes `unstable_enhancers` there, and passes it to each proxy it makes.
 
 ```js
 // v2
 deepClone(value, () => keptObjects)
+unstable_deepProxy(value, () => keptObjects)
 
 // v3
-deepClone(value, (obj) => keptObjects.has(obj))
+deepClone(value, { isRef: (obj) => keptObjects.has(obj) })
+unstable_deepProxy(value, { isRef: (obj) => keptObjects.has(obj) })
 ```
 
-A v2 function passed unchanged returns a `WeakSet`, which is truthy, so every object would be kept by reference.
+A function given as the second argument throws, naming the options object.
 
 `deepClone` also copies an object that it reaches more than once only once, also through a cycle, so the copy keeps the shape of the original, as with `structuredClone`. In v2, a cycle overflows the stack, and an object reached twice is copied twice, so the two copies can be changed apart.
 

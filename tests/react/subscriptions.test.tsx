@@ -16,15 +16,24 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { describe, expect, it, vi } from 'vitest'
-import {
-  batch,
-  proxy,
-  ref,
-  subscribe,
-  unstable_replaceInternalFunction,
-  useSnapshot,
-} from 'valtio'
-import { proxyStateMap } from 'valtio/vanilla/internals'
+import { batch, proxy, ref, subscribe, useSnapshot } from 'valtio'
+import { globalState } from 'valtio/vanilla/internals'
+
+// Counts snapshot() calls, also those that valtio/react makes, which import
+// the same module.
+const onSnapshot = vi.hoisted(() => ({
+  current: undefined as ((proxyObject: object) => void) | undefined,
+}))
+vi.mock(import('valtio/vanilla'), async (importOriginal) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    snapshot: ((proxyObject: object) => {
+      onSnapshot.current?.(proxyObject)
+      return actual.snapshot(proxyObject)
+    }) as typeof actual.snapshot,
+  }
+})
 
 type Item = { count: number }
 
@@ -67,29 +76,15 @@ const renderBeforePaint = (element: ReactNode): string => {
   }
 }
 
-// Counts the listeners on a proxy that are still there.
-const countListeners = (p: object) => {
-  const [target, ensureVersion, addListener, parentLinks] =
-    proxyStateMap.get(p)!
-  let count = 0
-  proxyStateMap.set(p, [
-    target,
-    ensureVersion,
-    (...args) => {
-      ++count
-      const removeListener = addListener(...args)
-      let removed = false
-      return () => {
-        if (!removed) {
-          removed = true
-          --count
-        }
-        removeListener()
-      }
-    },
-    parentLinks,
-  ])
-  return () => count
+// Counts the listeners on a proxy that are still there: one for each
+// subscription, whether it hears the subtree or keys.
+const countListeners = (p: object) => () => {
+  const { listeners, keyListeners } = globalState.proxyStates.get(p)!
+  const all = new Set(listeners)
+  keyListeners.forEach((keyListenerSet) =>
+    keyListenerSet.forEach((listener) => all.add(listener)),
+  )
+  return all.size
 }
 
 describe('subscriptions', () => {
@@ -184,14 +179,9 @@ describe('subscriptions', () => {
 
   it('should take snapshots of the item only for item writes and replacements', () => {
     const snapshotted: PropertyKey[][] = []
-    let original!: <T extends object>(target: T, version: number) => T
-    unstable_replaceInternalFunction('createSnapshot', (prev) => {
-      original = prev
-      return (...args) => {
-        snapshotted.push(Reflect.ownKeys(args[0]))
-        return prev(...args)
-      }
-    })
+    onSnapshot.current = (proxyObject) => {
+      snapshotted.push(Reflect.ownKeys(proxyObject))
+    }
     try {
       const state = proxy({
         items: { a: { count: 0 }, b: { count: 0 } } as Record<string, Item>,
@@ -225,7 +215,7 @@ describe('subscriptions', () => {
       expect(snapshotted.length).toBeGreaterThan(0)
       expect(snapshotted.every((keys) => keys.join() === 'count')).toBe(true)
     } finally {
-      unstable_replaceInternalFunction('createSnapshot', () => original)
+      onSnapshot.current = undefined
     }
   })
 
@@ -561,14 +551,9 @@ describe('subscriptions', () => {
 
   it('should take one snapshot for a burst of writes', () => {
     let snapshots = 0
-    let original!: <T extends object>(target: T, version: number) => T
-    unstable_replaceInternalFunction('createSnapshot', (prev) => {
-      original = prev
-      return (...args) => {
-        ++snapshots
-        return prev(...args)
-      }
-    })
+    onSnapshot.current = () => {
+      ++snapshots
+    }
     try {
       const state = proxy({ items: Array.from({ length: 100 }, () => 0) })
       const Component = () => {
@@ -588,20 +573,15 @@ describe('subscriptions', () => {
       // that it reads are the current snapshot of their proxy, which is cached
       expect(snapshots).toBe(2)
     } finally {
-      unstable_replaceInternalFunction('createSnapshot', () => original)
+      onSnapshot.current = undefined
     }
   })
 
   it('should take no snapshot of a proxy marked with ref that it reads', () => {
     let snapshots = 0
-    let original!: <T extends object>(target: T, version: number) => T
-    unstable_replaceInternalFunction('createSnapshot', (prev) => {
-      original = prev
-      return (...args) => {
-        ++snapshots
-        return prev(...args)
-      }
-    })
+    onSnapshot.current = () => {
+      ++snapshots
+    }
     try {
       const child = proxy({ items: [{ count: 0 }] })
       const state = proxy({ child: ref(child) })
@@ -614,7 +594,7 @@ describe('subscriptions', () => {
       // the snapshot of state only
       expect(snapshots).toBe(1)
     } finally {
-      unstable_replaceInternalFunction('createSnapshot', () => original)
+      onSnapshot.current = undefined
     }
   })
 

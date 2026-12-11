@@ -1,12 +1,9 @@
 import { isProxyObject, unstable_isRef } from '../../vanilla.js'
 import type { Snapshot } from '../../vanilla.js'
-import {
-  batchAsWrite,
-  getObjectId,
-  proxyStateMap,
-  snapCache,
-  snapshotBrand,
-} from '../internals.js'
+import { batchAsWrite, getObjectId, globalState } from '../internals.js'
+import type { Unstable_ProxyState as ProxyState } from '../internals.js'
+
+const { proxyStates, snapshotBrand } = globalState
 
 type AnyObject = Record<string | symbol, unknown>
 
@@ -64,16 +61,20 @@ const hasAccessor = (obj: object | null, key: string | symbol): boolean => {
 
 // Whether a snapshot was taken from the object of a proxy.
 const isSnapshotOf = (snap: AnyObject, proxyObject: object): boolean =>
-  snap[snapshotBrand] === getObjectId(proxyStateMap.get(proxyObject)![0])
+  snap[snapshotBrand] === getObjectId(proxyStates.get(proxyObject)!.target)
 
 // Whether a snapshot is the one that a proxy has now, which means that
 // nothing changed under the proxy since. It makes no new snapshot. A value
 // read from useSnapshot wraps the snapshot, so it is compared by its own
 // properties.
 const isCurrentSnapshot = (snap: object, proxyObject: object): boolean => {
-  const [target, ensureVersion] = proxyStateMap.get(proxyObject)!
-  const cache = snapCache.get(target)
-  if (!cache || cache[0] !== ensureVersion()) {
+  const proxyState = proxyStates.get(proxyObject) as ProxyState
+  const { buildingBlocks } = proxyState
+  const cache = proxyState.snapshot
+  if (
+    !cache ||
+    cache[0] !== buildingBlocks.ensureVersion(buildingBlocks, proxyState)
+  ) {
     return false
   }
   const current = cache[1] as object
@@ -113,8 +114,9 @@ const apply = (proxyObject: AnyObject, data: AnyObject): void => {
   const merged = new Map<object, Set<object>>()
   // The objects of `data` that are copied, with their copy.
   const copies = new Map<object, object>()
-  // The writes are collected first, so that an error leaves the state as it
-  // was.
+  // The writes are collected first, so that an error found before them
+  // leaves the state as it was. A write or a delete that the proxy refuses,
+  // such as to a read-only key, is skipped, and the others apply.
   const writes: (() => void)[] = []
 
   // Copies data, so that an object of the caller never becomes state.
@@ -176,14 +178,14 @@ const apply = (proxyObject: AnyObject, data: AnyObject): void => {
       target.length !== next.length
     ) {
       writes.push(() => {
-        target.length = next.length
+        Reflect.set(target, 'length', next.length)
       })
     }
     // A key that next has but doesn't enumerate is missing, as for the writes.
     for (const [key, isValue] of keysOf(target)) {
       if (isValue && !Reflect.getOwnPropertyDescriptor(next, key)?.enumerable) {
         writes.push(() => {
-          delete target[key]
+          Reflect.deleteProperty(target, key)
         })
       }
     }
@@ -218,7 +220,7 @@ const apply = (proxyObject: AnyObject, data: AnyObject): void => {
       } else {
         const copied = copy(value)
         writes.push(() => {
-          target[key] = copied
+          Reflect.set(target, key, copied)
         })
       }
     }
@@ -233,6 +235,12 @@ const apply = (proxyObject: AnyObject, data: AnyObject): void => {
  *
  * Use it instead of an assignment to replace data without notifying the
  * subscribers of values that didn't change. It notifies once.
+ *
+ * A key that the proxy refuses to write or delete, such as a read-only one,
+ * keeps its value, and the rest applies. An error found before the writes,
+ * such as for a snapshot of a collection, leaves the state as it was. A trap
+ * that throws during the writes, such as an enhancer's, stops them, and what
+ * was written is notified.
  *
  * `next` can be plain data, a snapshot, or a value read from `useSnapshot`.
  * Its plain objects, arrays and snapshots are merged into the proxies that

@@ -29,7 +29,8 @@ type Node = {
   t: object // tracked object, which a component reads
   values: Map<Key, unknown>
   ins: Map<Key, boolean>
-  owns: Map<Key, boolean>
+  // whether each own key read is enumerable, undefined if it isn't there
+  owns: Map<Key, boolean | undefined>
   keys?: Key[]
   whole?: boolean
   kids: Map<Key, Node> // the nodes that its keys gave
@@ -107,7 +108,12 @@ const isStale = (node: Node, [kind, key]: Entry): boolean => {
     case IN:
       return node.ins.get(key!) !== Reflect.has(p, key!)
     case OWN:
-      return node.owns.get(key!) !== hasOwn(p, key!)
+      // Object.keys, a spread and JSON.stringify read each key's descriptor,
+      // so a change of enumerability alone counts too.
+      return (
+        node.owns.get(key!) !==
+        Reflect.getOwnPropertyDescriptor(p, key!)?.enumerable
+      )
     case KEYS: {
       const prev = node.keys!
       const next = Reflect.ownKeys(p)
@@ -166,7 +172,7 @@ const getNode = (hook: Hook, s: object, p: object): Node => {
   }
   const values = new Map<Key, unknown>()
   const ins = new Map<Key, boolean>()
-  const owns = new Map<Key, boolean>()
+  const owns = new Map<Key, boolean | undefined>()
   const t = new Proxy(s, {
     get(s, key, receiver) {
       if (key === brand) {
@@ -214,7 +220,7 @@ const getNode = (hook: Hook, s: object, p: object): Node => {
     getOwnPropertyDescriptor(s, key) {
       const desc = Reflect.getOwnPropertyDescriptor(s, key)
       if (!owns.has(key) && key !== brand) {
-        owns.set(key, !!desc)
+        owns.set(key, desc?.enumerable)
         record(hook, node!, [OWN, key])
       }
       return desc

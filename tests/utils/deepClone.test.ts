@@ -67,12 +67,19 @@ describe('deepClone', () => {
   it('should keep the objects a custom isRef selects, without marking them', () => {
     const inner = { count: 0 }
     const original = { inner, other: { count: 1 } }
-    const cloned = deepClone(original, (x) => x === inner)
+    const cloned = deepClone(original, { isRef: (x) => x === inner })
 
     expect(cloned.inner).toBe(inner)
     expect(cloned.other).not.toBe(original.other)
     expect(cloned.other).toEqual(original.other)
     expect(unstable_isRef(inner)).toBe(false)
+  })
+
+  it('should throw for a function as its second argument', () => {
+    const getRefSet = () => new WeakSet()
+    expect(() => deepClone({}, getRefSet as any)).toThrow(
+      'deepClone() takes an options object',
+    )
   })
 
   it('should copy a cycle once, pointing into the copy', () => {
