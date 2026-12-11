@@ -486,6 +486,26 @@ describe('unstable_enhancers', () => {
     expect(snapshot(state)).toEqual({ n: 1 })
   })
 
+  it('delivers the subscriptions of a write whose notifyUpdate wrapper throws after the block', () => {
+    const throwAfter: Enhancer = (blocks) => ({
+      ...blocks,
+      notifyUpdate: (buildingBlocks, proxyState, keys) => {
+        blocks.notifyUpdate(buildingBlocks, proxyState, keys)
+        if (!proxyState.initializing) {
+          throw new Error('after the block')
+        }
+      },
+    })
+    const state = proxy({ count: 0 }, { unstable_enhancers: [throwAfter] })
+    const callback = vi.fn()
+    subscribe(state, callback)
+    expect(() => {
+      state.count++
+    }).toThrow('after the block')
+    expect(state.count).toBe(1)
+    expect(callback).toHaveBeenCalledTimes(1)
+  })
+
   it('gives a snapshot in a createProxy wrapper of a proxySet and a proxyMap their final keys', () => {
     const keys: string[][] = []
     const record: Enhancer = (blocks) => ({

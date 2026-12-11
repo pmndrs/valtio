@@ -1285,3 +1285,45 @@ describe('the result of a write', () => {
     expect(snapshot(state)).toEqual({ n: 1 })
   })
 })
+
+describe('an object that is itself a Proxy and misreports a change', () => {
+  it('unlinks and notifies a key that it deletes while returning false', () => {
+    const child = proxy({ count: 0 })
+    const target = new Proxy({ child } as { child?: { count: number } }, {
+      deleteProperty(t, key) {
+        Reflect.deleteProperty(t, key)
+        return false
+      },
+    })
+    const state = proxy(target)
+    const callback = vi.fn()
+    subscribe(state, callback)
+    void snapshot(state)
+    expect(Reflect.deleteProperty(state, 'child')).toBe(false)
+    expect('child' in state).toBe(false)
+    expect('child' in snapshot(state)).toBe(false)
+    expect(callback).toHaveBeenCalledTimes(1)
+    child.count++
+    expect(callback).toHaveBeenCalledTimes(1)
+  })
+
+  it('notifies the own keys for a write that changes enumerability and returns false', () => {
+    const target = new Proxy({ a: 1 } as { a: number }, {
+      set(t, key, value, receiver) {
+        if (value === 2) {
+          Object.defineProperty(t, key, { enumerable: false })
+          return false
+        }
+        return Reflect.set(t, key, value, receiver)
+      },
+    })
+    const state = proxy(target)
+    const onOwnKeys = vi.fn()
+    subscribe(state, onOwnKeys, { ownKeys: true })
+    void snapshot(state)
+    expect(Reflect.set(state, 'a', 2)).toBe(false)
+    expect(Object.keys(state)).toEqual([])
+    expect(Object.keys(snapshot(state))).toEqual([])
+    expect(onOwnKeys).toHaveBeenCalledTimes(1)
+  })
+})

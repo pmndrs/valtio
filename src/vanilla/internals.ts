@@ -367,8 +367,10 @@ const withDelivery = (buildingBlocks: BuildingBlocks): BuildingBlocks => {
         notifyUpdate(blocks, proxyState, keys)
       } finally {
         --batchState.depth
+        // Also when a block throws, so that the subscriptions that the write
+        // queued aren't left for an unrelated write to deliver.
+        reportErrors(deliverIfOutermost())
       }
-      reportErrors(deliverIfOutermost())
     },
   } satisfies BuildingBlocks)
 }
@@ -779,6 +781,9 @@ const ownChanged = (
   if (!prev || !next) {
     return prev !== next
   }
+  if (prev.enumerable !== next.enumerable) {
+    return true
+  }
   if ('value' in prev && 'value' in next) {
     return !Object.is(prev.value, next.value)
   }
@@ -852,7 +857,12 @@ const setTrap = (
   if (result || ownChanged(prevDesc, nextDesc)) {
     keys.push(key)
   }
-  if (!prevDesc && nextDesc) {
+  // A key added or removed, or one whose enumerability changed, such as by an
+  // object that is itself a Proxy, changes what Object.keys lists.
+  if (
+    !prevDesc !== !nextDesc ||
+    (prevDesc && prevDesc.enumerable !== nextDesc!.enumerable)
+  ) {
     keys.push(OWN_KEYS)
   }
   // An index added past the end lengthens an array without this trap, too.
@@ -889,9 +899,11 @@ const deletePropertyTrap = (target: object, key: string | symbol): boolean => {
   const { buildingBlocks } = proxyState
   const hadKey = hasOwn(target, key)
   const deleted = Reflect.deleteProperty(target, key)
-  // The child is unlinked only after the key is deleted, so a key that can't
-  // be deleted keeps it linked.
-  if (deleted && hadKey) {
+  // The child is unlinked only after the key is gone, so a key that can't be
+  // deleted keeps it linked. Whether it is gone is read, not taken from the
+  // result, since an object that is itself a Proxy can delete the key and
+  // return false.
+  if (hadKey && !hasOwn(target, key)) {
     buildingBlocks.removeChild(buildingBlocks, proxyState, key)
     buildingBlocks.notifyUpdate(buildingBlocks, proxyState, [key, OWN_KEYS])
   }
