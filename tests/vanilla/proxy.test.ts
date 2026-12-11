@@ -1326,4 +1326,95 @@ describe('an object that is itself a Proxy and misreports a change', () => {
     expect(Object.keys(snapshot(state))).toEqual([])
     expect(onOwnKeys).toHaveBeenCalledTimes(1)
   })
+
+  it('notifies a write that turns a value into an accessor and returns false', () => {
+    const target = new Proxy({ a: 1 } as { a?: number }, {
+      set(t, key, value, receiver) {
+        if (value === 2) {
+          Object.defineProperty(t, key, {
+            get: undefined,
+            set: undefined,
+          } as unknown as PropertyDescriptor)
+          return false
+        }
+        return Reflect.set(t, key, value, receiver)
+      },
+    })
+    const state = proxy(target)
+    const callback = vi.fn()
+    subscribe(state, callback)
+    void snapshot(state)
+    expect(Reflect.set(state, 'a', 2)).toBe(false)
+    expect(state.a).toBeUndefined()
+    expect(snapshot(state).a).toBeUndefined()
+    expect(callback).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a write refused by a key with a getter only', () => {
+  it('links neither the value written nor notifies', () => {
+    const child = proxy({ n: 0 })
+    const state = proxy({
+      get value() {
+        return 123
+      },
+    })
+    const callback = vi.fn()
+    subscribe(state, callback)
+    expect(Reflect.set(state, 'value', child)).toBe(false)
+    child.n++
+    expect(callback).not.toHaveBeenCalled()
+  })
+
+  it('keeps the link of the value a setter stored when a write is refused', () => {
+    let stored: { n: number } | undefined
+    let refuse = false
+    const target = new Proxy(
+      {
+        get value() {
+          return stored
+        },
+        set value(v) {
+          stored = v
+        },
+      },
+      {
+        set(t, key, value, receiver) {
+          return !refuse && Reflect.set(t, key, value, receiver)
+        },
+      },
+    )
+    const state = proxy(target)
+    const child = proxy({ n: 0 })
+    state.value = child
+    const callback = vi.fn()
+    subscribe(state, callback)
+    refuse = true
+    expect(Reflect.set(state, 'value', proxy({ n: 0 }))).toBe(false)
+    expect(callback).not.toHaveBeenCalled()
+    child.n++
+    expect(callback).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('an object written back where its proxy is stored', () => {
+  it('stores the object itself once it is marked with ref()', () => {
+    const raw = { n: 0 }
+    const state = proxy({ child: proxy(raw) as { n: number } })
+    ref(raw)
+    state.child = raw
+    expect(state.child).toBe(raw)
+    expect(isProxyObject(state.child)).toBe(false)
+  })
+
+  it('keeps the proxy otherwise', () => {
+    const raw = { n: 0 }
+    const child = proxy(raw)
+    const state = proxy({ child: child as { n: number } })
+    const callback = vi.fn()
+    subscribe(state, callback)
+    state.child = raw
+    expect(state.child).toBe(child)
+    expect(callback).not.toHaveBeenCalled()
+  })
 })

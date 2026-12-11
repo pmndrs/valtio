@@ -781,10 +781,13 @@ const ownChanged = (
   if (!prev || !next) {
     return prev !== next
   }
-  if (prev.enumerable !== next.enumerable) {
+  if (
+    prev.enumerable !== next.enumerable ||
+    'value' in prev !== 'value' in next
+  ) {
     return true
   }
-  if ('value' in prev && 'value' in next) {
+  if ('value' in prev) {
     return !Object.is(prev.value, next.value)
   }
   return prev.get !== next.get || prev.set !== next.set
@@ -798,14 +801,16 @@ const setTrap = (
 ): boolean => {
   const proxyState = targetStates.get(target) as ProxyState
   const { buildingBlocks } = proxyState
-  // Writing the value that is there, or the object whose proxy is there,
-  // changes nothing.
+  // Writing the value that is there, or the object whose proxy is there and
+  // that this proxy would give that proxy, changes nothing.
   if (!proxyState.initializing && Reflect.has(target, key)) {
     const prevValue = Reflect.get(target, key, receiver)
     const found = isObject(value) && targetStates.get(value)
     if (
       buildingBlocks.objectIs(buildingBlocks, prevValue, value) ||
-      (found && buildingBlocks.objectIs(buildingBlocks, prevValue, found.proxy))
+      (found &&
+        buildingBlocks.objectIs(buildingBlocks, prevValue, found.proxy) &&
+        buildingBlocks.canProxy(buildingBlocks, value))
     ) {
       // true, as Valtio always returned, unless the Proxy would throw for it
       return !refusesSet(target, key, value)
@@ -836,25 +841,27 @@ const setTrap = (
     : buildingBlocks.proxyChild(buildingBlocks, proxyState, value)
   const result = Reflect.set(target, key, nextValue, receiver)
   const nextDesc = Reflect.getOwnPropertyDescriptor(target, key)
-  // Links what the object holds under the key after the write, or, for a key
-  // with a setter, the value written.
-  buildingBlocks.removeChild(buildingBlocks, proxyState, key)
-  buildingBlocks.addChild(
-    buildingBlocks,
-    proxyState,
-    key,
-    nextDesc
-      ? 'value' in nextDesc
-        ? nextDesc.value
-        : nextValue
-      : result
-        ? nextValue
-        : undefined,
-  )
-  const keys: (string | symbol)[] = []
   // A write can fail after changing the key, such as a shorter length that
   // stops at an index that can't be deleted.
-  if (result || ownChanged(prevDesc, nextDesc)) {
+  const changed = result || ownChanged(prevDesc, nextDesc)
+  // Links what the object holds under the key after the write, or, for a key
+  // with a setter, the value written. A failed write that changed nothing
+  // keeps the link there is.
+  if (changed) {
+    buildingBlocks.removeChild(buildingBlocks, proxyState, key)
+    buildingBlocks.addChild(
+      buildingBlocks,
+      proxyState,
+      key,
+      nextDesc && 'value' in nextDesc
+        ? nextDesc.value
+        : result
+          ? nextValue
+          : undefined,
+    )
+  }
+  const keys: (string | symbol)[] = []
+  if (changed) {
     keys.push(key)
   }
   // A key added or removed, or one whose enumerability changed, such as by an

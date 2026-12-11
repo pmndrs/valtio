@@ -207,6 +207,28 @@ describe('unstable_enhancers', () => {
     expect(state.plain).toBe(marked)
   })
 
+  it('stores as it is an object whose proxy is there when canProxy vetoes it', () => {
+    const raw = { n: 1 }
+    const existing = proxy(raw)
+    const veto: Enhancer = (blocks) => ({
+      ...blocks,
+      canProxy: (buildingBlocks, value) =>
+        value !== raw && blocks.canProxy(buildingBlocks, value),
+    })
+    const state = proxy(
+      { child: existing as { n: number } },
+      { unstable_enhancers: [veto] },
+    )
+    const callback = vi.fn()
+    subscribe(state, callback)
+    state.child = raw
+    expect(state.child).toBe(raw)
+    expect(snapshot(state).child).not.toBe(snapshot(existing))
+    expect(callback).toHaveBeenCalledTimes(1)
+    existing.n++
+    expect(callback).toHaveBeenCalledTimes(1)
+  })
+
   it('keeps as it is an object that already has a proxy when canProxy vetoes it', () => {
     const raw = { n: 1 }
     const existing = proxy(raw)
