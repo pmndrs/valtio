@@ -988,6 +988,9 @@ const deletePropertyTrap = (target: object, key: string | symbol): boolean => {
   const prevDesc = Reflect.getOwnPropertyDescriptor(target, key)
   const isArray = Array.isArray(target)
   const prevLength = isArray ? (target as unknown[]).length : 0
+  const prevLengthDesc = isArray
+    ? Reflect.getOwnPropertyDescriptor(target, 'length')
+    : undefined
   let deleted = false
   // The child is unlinked only after the key is gone, so a key that can't be
   // deleted keeps it linked. What changed is read, not taken from the result,
@@ -1031,7 +1034,7 @@ const deletePropertyTrap = (target: object, key: string | symbol): boolean => {
       keys.push('length')
       changes.push({
         key: 'length',
-        prev: prevDesc,
+        prev: prevLengthDesc,
         next: Reflect.getOwnPropertyDescriptor(target, 'length'),
       })
     }

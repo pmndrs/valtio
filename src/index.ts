@@ -13,6 +13,7 @@ export type {
   Unstable_Enhancer,
   Unstable_GlobalState,
   Unstable_ParentLink,
+  Unstable_PropertyChange,
   Unstable_ProxyOption,
   Unstable_ProxyState,
 } from './vanilla.js'

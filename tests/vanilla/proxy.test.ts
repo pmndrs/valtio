@@ -1461,9 +1461,9 @@ describe('an object that is itself a Proxy and misreports a change', () => {
       unstable_enhancers: [
         (blocks) => ({
           ...blocks,
-          notifyUpdate: (buildingBlocks, proxyState, keys) => {
+          notifyUpdate: (buildingBlocks, proxyState, keys, changes) => {
             notified.push([...keys])
-            blocks.notifyUpdate(buildingBlocks, proxyState, keys)
+            blocks.notifyUpdate(buildingBlocks, proxyState, keys, changes)
           },
         }),
       ],

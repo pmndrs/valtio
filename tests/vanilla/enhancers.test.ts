@@ -3,6 +3,7 @@ import { batch, proxy, ref, snapshot, subscribe } from 'valtio'
 import type {
   Unstable_Enhancer as Enhancer,
   Unstable_GlobalState as GlobalState,
+  Unstable_PropertyChange as PropertyChange,
 } from 'valtio'
 import { proxyMap, proxySet, unstable_deepProxy } from 'valtio/utils'
 
@@ -511,8 +512,8 @@ describe('unstable_enhancers', () => {
   it('delivers the subscriptions of a write whose notifyUpdate wrapper throws after the block', () => {
     const throwAfter: Enhancer = (blocks) => ({
       ...blocks,
-      notifyUpdate: (buildingBlocks, proxyState, keys) => {
-        blocks.notifyUpdate(buildingBlocks, proxyState, keys)
+      notifyUpdate: (buildingBlocks, proxyState, keys, changes) => {
+        blocks.notifyUpdate(buildingBlocks, proxyState, keys, changes)
         if (!proxyState.initializing) {
           throw new Error('after the block')
         }
@@ -685,9 +686,9 @@ describe('unstable_enhancers', () => {
       let count = 0
       const counter: Enhancer = (blocks) => ({
         ...blocks,
-        notifyUpdate: (buildingBlocks, proxyState, keys) => {
+        notifyUpdate: (buildingBlocks, proxyState, keys, changes) => {
           ++count
-          blocks.notifyUpdate(buildingBlocks, proxyState, keys)
+          blocks.notifyUpdate(buildingBlocks, proxyState, keys, changes)
         },
       })
       const set = proxySet([1], { unstable_enhancers: [counter] })
@@ -812,8 +813,8 @@ describe('unstable_enhancers', () => {
   it('throws the error of a write, not one of a notifyUpdate wrapper after it', () => {
     const thrower: Enhancer = (blocks) => ({
       ...blocks,
-      notifyUpdate: (buildingBlocks, proxyState, keys) => {
-        blocks.notifyUpdate(buildingBlocks, proxyState, keys)
+      notifyUpdate: (buildingBlocks, proxyState, keys, changes) => {
+        blocks.notifyUpdate(buildingBlocks, proxyState, keys, changes)
         if (!proxyState.initializing) {
           throw new Error('from notifyUpdate')
         }
@@ -933,9 +934,9 @@ describe('unstable_enhancers', () => {
       let mark: readonly [object, string | symbol] | undefined
       return {
         ...blocks,
-        notifyUpdate: (buildingBlocks, proxyState, keys) => {
+        notifyUpdate: (buildingBlocks, proxyState, keys, changes) => {
           mark = undefined
-          blocks.notifyUpdate(buildingBlocks, proxyState, keys)
+          blocks.notifyUpdate(buildingBlocks, proxyState, keys, changes)
         },
         handler: {
           ...blocks.handler,
@@ -965,6 +966,9 @@ describe('unstable_enhancers', () => {
               (desc.writable ?? (prev ? prev.writable : false)) === false
             const isArray = Array.isArray(target)
             const prevLength = isArray ? (target as unknown[]).length : 0
+            const prevLengthDesc = isArray
+              ? Reflect.getOwnPropertyDescriptor(target, 'length')
+              : undefined
             const removedIndices =
               isArray && key === 'length' && 'value' in desc
                 ? buildingBlocks.findRemovedIndices(
@@ -984,8 +988,12 @@ describe('unstable_enhancers', () => {
                     ),
                   }
                 : desc
+            const removedDescs = removedIndices.map((index) =>
+              Reflect.getOwnPropertyDescriptor(target, index),
+            )
             const result = Reflect.defineProperty(target, key, next)
             const keys: (string | symbol)[] = []
+            const changes: PropertyChange[] = []
             if (result) {
               if ('value' in next || 'get' in next || 'set' in next) {
                 buildingBlocks.removeChild(buildingBlocks, proxyState, key)
@@ -998,6 +1006,7 @@ describe('unstable_enhancers', () => {
               }
               keys.push(key)
               const now = Reflect.getOwnPropertyDescriptor(target, key)
+              changes.push({ key, prev, next: now })
               if (!prev || prev.enumerable !== now?.enumerable) {
                 keys.push(globalState.ownKeysKey)
               }
@@ -1005,12 +1014,22 @@ describe('unstable_enhancers', () => {
             if (isArray && (target as unknown[]).length !== prevLength) {
               if (!keys.includes('length')) {
                 keys.push('length')
+                changes.push({
+                  key: 'length',
+                  prev: prevLengthDesc,
+                  next: Reflect.getOwnPropertyDescriptor(target, 'length'),
+                })
               }
               let removed = false
-              removedIndices.forEach((index) => {
+              removedIndices.forEach((index, i) => {
                 if (!Object.prototype.hasOwnProperty.call(target, index)) {
                   buildingBlocks.removeChild(buildingBlocks, proxyState, index)
                   keys.push(index)
+                  changes.push({
+                    key: index,
+                    prev: removedDescs[i],
+                    next: undefined,
+                  })
                   removed = true
                 }
               })
@@ -1019,7 +1038,12 @@ describe('unstable_enhancers', () => {
               }
             }
             if (keys.length) {
-              buildingBlocks.notifyUpdate(buildingBlocks, proxyState, keys)
+              buildingBlocks.notifyUpdate(
+                buildingBlocks,
+                proxyState,
+                keys,
+                changes,
+              )
             }
             return result
           },
@@ -1151,5 +1175,122 @@ describe('unstable_enhancers', () => {
       expect(callback).toHaveBeenCalledTimes(1)
       expect(snapshot(state)).toEqual({ child: { n: 1 } })
     })
+  })
+})
+
+describe('the changes that notifyUpdate gets', () => {
+  // Records the keys and changes of each write made after initialization.
+  const recorder = () => {
+    const calls: {
+      keys: (string | symbol)[]
+      changes: PropertyChange[]
+    }[] = []
+    const enhancer: Enhancer = (blocks) => ({
+      ...blocks,
+      notifyUpdate: (buildingBlocks, proxyState, keys, changes) => {
+        if (!proxyState.initializing) {
+          calls.push({ keys: [...keys], changes: [...changes] })
+        }
+        blocks.notifyUpdate(buildingBlocks, proxyState, keys, changes)
+      },
+    })
+    return { calls, options: { unstable_enhancers: [enhancer] } }
+  }
+  const valueDesc = (value: unknown) => ({
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  })
+  const lengthDesc = (value: number) => ({
+    value,
+    writable: true,
+    enumerable: false,
+    configurable: false,
+  })
+
+  it('gives the descriptors of a key before and after a write', () => {
+    const { calls, options } = recorder()
+    const state = proxy({ a: 1 }, options)
+    state.a = 2
+    expect(calls).toEqual([
+      {
+        keys: ['a'],
+        changes: [{ key: 'a', prev: valueDesc(1), next: valueDesc(2) }],
+      },
+    ])
+  })
+
+  it('gives no previous descriptor for an added key, and no change for the own keys', () => {
+    const { calls, options } = recorder()
+    const state = proxy({} as { b?: number }, options)
+    state.b = 1
+    expect(calls).toEqual([
+      {
+        keys: ['b', globalStateOf(state).ownKeysKey],
+        changes: [{ key: 'b', prev: undefined, next: valueDesc(1) }],
+      },
+    ])
+  })
+
+  it('gives no next descriptor for a deleted key', () => {
+    const { calls, options } = recorder()
+    const state = proxy({ a: 1 } as { a?: number }, options)
+    delete state.a
+    expect(calls).toEqual([
+      {
+        keys: ['a', globalStateOf(state).ownKeysKey],
+        changes: [{ key: 'a', prev: valueDesc(1), next: undefined }],
+      },
+    ])
+  })
+
+  it('gives the proxy that is stored, not the object that is written', () => {
+    const { calls, options } = recorder()
+    const state = proxy({} as { child?: { n: number } }, options)
+    const child = { n: 1 }
+    state.child = child
+    const next = calls[0]!.changes[0]!.next
+    expect(next?.value).not.toBe(child)
+    expect(next?.value).toBe(state.child)
+  })
+
+  it('gives the length of an array that a write past the end lengthens', () => {
+    const { calls, options } = recorder()
+    const state = proxy([1], options)
+    state.push(2)
+    expect(calls).toEqual([
+      {
+        keys: ['1', globalStateOf(state).ownKeysKey, 'length'],
+        changes: [
+          { key: '1', prev: undefined, next: valueDesc(2) },
+          { key: 'length', prev: lengthDesc(1), next: lengthDesc(2) },
+        ],
+      },
+    ])
+  })
+
+  it('gives each index that a shorter length removes, when the proxy has a key listener', () => {
+    const { calls, options } = recorder()
+    const state = proxy([1, 2, 3], options)
+    subscribe(state, () => {}, { keys: ['2'] })
+    state.length = 1
+    expect(calls).toEqual([
+      {
+        keys: ['length', '1', '2', globalStateOf(state).ownKeysKey],
+        changes: [
+          { key: 'length', prev: lengthDesc(3), next: lengthDesc(1) },
+          { key: '1', prev: valueDesc(2), next: undefined },
+          { key: '2', prev: valueDesc(3), next: undefined },
+        ],
+      },
+    ])
+  })
+
+  it('calls notifyUpdate for no write that changes nothing', () => {
+    const { calls, options } = recorder()
+    const state = proxy({ a: 1 }, options)
+    state.a = 1
+    expect(calls).toEqual([])
   })
 })
