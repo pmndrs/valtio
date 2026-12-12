@@ -25,10 +25,10 @@ type SnapshotIgnore =
 export type Snapshot<T> = T extends { $$valtioSnapshot: infer S }
   ? S
   : T extends SnapshotIgnore
-  ? T
-  : T extends object
-  ? { readonly [K in keyof T]: Snapshot<T[K]> }
-  : T
+    ? T
+    : T extends object
+      ? { readonly [K in keyof T]: Snapshot<T[K]> }
+      : T
 
 // ------------------------------------------------
 // types of the plugin system
@@ -744,10 +744,10 @@ const createSnapshotDefault: BuildingBlocks['createSnapshot'] = (
       Object.defineProperty(snap, key, {
         value: childState
           ? childBlocks!.createSnapshot(
-            childBlocks!,
-            childState,
-            childBlocks!.ensureVersion(childBlocks!, childState),
-          )
+              childBlocks!,
+              childState,
+              childBlocks!.ensureVersion(childBlocks!, childState),
+            )
           : own.value,
         enumerable,
         configurable: true,
@@ -828,22 +828,26 @@ const setTrap = (
   const prevDesc = Reflect.getOwnPropertyDescriptor(target, key)
   const isArray = Array.isArray(target)
   const prevLength = isArray ? (target as unknown[]).length : 0
-  const prevLengthDesc = isArray ? Reflect.getOwnPropertyDescriptor(target, 'length') : undefined
+  const prevLengthDesc = isArray
+    ? Reflect.getOwnPropertyDescriptor(target, 'length')
+    : undefined
 
   // A shorter length removes indices without this trap, so they are listed
   // before the write. An invalid length throws in the write.
   const removedIndices =
     isArray &&
-      key === 'length' &&
-      (value as number) >= 0 &&
-      (value as number) < prevLength
+    key === 'length' &&
+    (value as number) >= 0 &&
+    (value as number) < prevLength
       ? buildingBlocks.findRemovedIndices(
-        buildingBlocks,
-        proxyState,
-        Number(value),
-      )
+          buildingBlocks,
+          proxyState,
+          Number(value),
+        )
       : []
-  const removedDescs = removedIndices.map((i) => Reflect.getOwnPropertyDescriptor(target, i))
+  const removedDescs = removedIndices.map((i) =>
+    Reflect.getOwnPropertyDescriptor(target, i),
+  )
 
   // A proxy whose object is itself a proxy forwards the value as it is: the
   // innermost proxy, which stores it, decides what to store and whether that
@@ -913,7 +917,7 @@ const setTrap = (
               ? written
               : undefined
           : // a setter that the object inherits, not a key that the write removed
-          result && Reflect.has(target, key)
+            result && Reflect.has(target, key)
             ? written
             : undefined,
       )
@@ -946,7 +950,11 @@ const setTrap = (
       (target as unknown[]).length !== prevLength
     ) {
       keys.push('length')
-      changes.push({ key: 'length', prev: prevLengthDesc, next: Reflect.getOwnPropertyDescriptor(target, 'length') })
+      changes.push({
+        key: 'length',
+        prev: prevLengthDesc,
+        next: Reflect.getOwnPropertyDescriptor(target, 'length'),
+      })
     }
     let removed = false
     removedIndices.forEach((index, i) => {
@@ -1007,7 +1015,8 @@ const deletePropertyTrap = (target: object, key: string | symbol): boolean => {
       }
     }
     const keys: (string | symbol)[] = held || ownKeysChanged ? [key] : []
-    const changes: PropertyChange[] = held || ownKeysChanged ? [{ key, prev: prevDesc, next: nextDesc }] : []
+    const changes: PropertyChange[] =
+      held || ownKeysChanged ? [{ key, prev: prevDesc, next: nextDesc }] : []
 
     if (ownKeysChanged) {
       keys.push(OWN_KEYS)
@@ -1020,8 +1029,11 @@ const deletePropertyTrap = (target: object, key: string | symbol): boolean => {
       (target as unknown[]).length !== prevLength
     ) {
       keys.push('length')
-      changes.push({ key: 'length', prev: prevDesc, next: Reflect.getOwnPropertyDescriptor(target, 'length') })
-
+      changes.push({
+        key: 'length',
+        prev: prevDesc,
+        next: Reflect.getOwnPropertyDescriptor(target, 'length'),
+      })
     }
     if (keys.length) {
       buildingBlocks.notifyUpdate(buildingBlocks, proxyState, keys, changes)
