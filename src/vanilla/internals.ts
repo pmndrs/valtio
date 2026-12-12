@@ -105,6 +105,23 @@ type GlobalState = Readonly<{
 }>
 
 /**
+ * One key that a write changed, read from the object before and after the
+ * write. It holds descriptors, not values, so that a change of an accessor
+ * or of enumerability alone shows too. `notifyUpdate` gets one for each key
+ * that it notifies, except `ownKeysKey`. Both descriptors are undefined for
+ * a key that the object doesn't hold as its own, such as one written
+ * through an inherited setter.
+ */
+type PropertyChange = Readonly<{
+  /** the key, on the proxy that `notifyUpdate` gets */
+  key: string | symbol
+  /** its own descriptor before the write, or undefined if it had none */
+  prev: PropertyDescriptor | undefined
+  /** its own descriptor after the write, or undefined if it has none */
+  next: PropertyDescriptor | undefined
+}>
+
+/**
  * The building blocks of a proxy. Each function gets them as its first
  * argument, and calls the others through it.
  */
@@ -147,6 +164,7 @@ type BuildingBlocks = Readonly<{
     buildingBlocks: BuildingBlocks,
     proxyState: ProxyState,
     keys: readonly (string | symbol)[],
+    changes: readonly PropertyChange[],
   ) => void
   pushVersion: (
     buildingBlocks: BuildingBlocks,
@@ -193,6 +211,7 @@ export type {
   ParentLink as Unstable_ParentLink,
   ProxyOption as Unstable_ProxyOption,
   ProxyState as Unstable_ProxyState,
+  PropertyChange as Unstable_PropertyChange,
 }
 
 // ------------------------------------------------
@@ -361,10 +380,10 @@ const withDelivery = (buildingBlocks: BuildingBlocks): BuildingBlocks => {
   const { notifyUpdate } = buildingBlocks
   return Object.freeze({
     ...buildingBlocks,
-    notifyUpdate: (blocks, proxyState, keys) => {
+    notifyUpdate: (blocks, proxyState, keys, changes) => {
       ++batchState.depth
       try {
-        notifyUpdate(blocks, proxyState, keys)
+        notifyUpdate(blocks, proxyState, keys, changes)
       } finally {
         --batchState.depth
         // Also when a block throws, so that the subscriptions that the write
@@ -809,6 +828,10 @@ const setTrap = (
   const prevDesc = Reflect.getOwnPropertyDescriptor(target, key)
   const isArray = Array.isArray(target)
   const prevLength = isArray ? (target as unknown[]).length : 0
+  const prevLengthDesc = isArray
+    ? Reflect.getOwnPropertyDescriptor(target, 'length')
+    : undefined
+
   // A shorter length removes indices without this trap, so they are listed
   // before the write. An invalid length throws in the write.
   const removedIndices =
@@ -822,6 +845,10 @@ const setTrap = (
           Number(value),
         )
       : []
+  const removedDescs = removedIndices.map((i) =>
+    Reflect.getOwnPropertyDescriptor(target, i),
+  )
+
   // A proxy whose object is itself a proxy forwards the value as it is: the
   // innermost proxy, which stores it, decides what to store and whether that
   // changes anything, and this one links what it stored. proxyChild can
@@ -896,11 +923,13 @@ const setTrap = (
       )
     }
     const keys: (string | symbol)[] = []
+    const changes: PropertyChange[] = []
     if (
       held ||
       (prevDesc && nextDesc && prevDesc.enumerable !== nextDesc.enumerable)
     ) {
       keys.push(key)
+      changes.push({ key, prev: prevDesc, next: nextDesc })
     }
     // A key added or removed, or one whose enumerability changed, such as by an
     // object that is itself a Proxy, changes what Object.keys lists.
@@ -921,12 +950,18 @@ const setTrap = (
       (target as unknown[]).length !== prevLength
     ) {
       keys.push('length')
+      changes.push({
+        key: 'length',
+        prev: prevLengthDesc,
+        next: Reflect.getOwnPropertyDescriptor(target, 'length'),
+      })
     }
     let removed = false
-    removedIndices.forEach((index) => {
+    removedIndices.forEach((index, i) => {
       if (!hasOwn(target, index)) {
         buildingBlocks.removeChild(buildingBlocks, proxyState, index)
         keys.push(index)
+        changes.push({ key: index, prev: removedDescs[i], next: undefined })
         removed = true
       }
     })
@@ -934,7 +969,7 @@ const setTrap = (
       keys.push(OWN_KEYS)
     }
     if (keys.length) {
-      buildingBlocks.notifyUpdate(buildingBlocks, proxyState, keys)
+      buildingBlocks.notifyUpdate(buildingBlocks, proxyState, keys, changes)
     }
   } catch (e) {
     if (!failure) {
@@ -953,6 +988,9 @@ const deletePropertyTrap = (target: object, key: string | symbol): boolean => {
   const prevDesc = Reflect.getOwnPropertyDescriptor(target, key)
   const isArray = Array.isArray(target)
   const prevLength = isArray ? (target as unknown[]).length : 0
+  const prevLengthDesc = isArray
+    ? Reflect.getOwnPropertyDescriptor(target, 'length')
+    : undefined
   let deleted = false
   // The child is unlinked only after the key is gone, so a key that can't be
   // deleted keeps it linked. What changed is read, not taken from the result,
@@ -980,6 +1018,9 @@ const deletePropertyTrap = (target: object, key: string | symbol): boolean => {
       }
     }
     const keys: (string | symbol)[] = held || ownKeysChanged ? [key] : []
+    const changes: PropertyChange[] =
+      held || ownKeysChanged ? [{ key, prev: prevDesc, next: nextDesc }] : []
+
     if (ownKeysChanged) {
       keys.push(OWN_KEYS)
     }
@@ -991,9 +1032,14 @@ const deletePropertyTrap = (target: object, key: string | symbol): boolean => {
       (target as unknown[]).length !== prevLength
     ) {
       keys.push('length')
+      changes.push({
+        key: 'length',
+        prev: prevLengthDesc,
+        next: Reflect.getOwnPropertyDescriptor(target, 'length'),
+      })
     }
     if (keys.length) {
-      buildingBlocks.notifyUpdate(buildingBlocks, proxyState, keys)
+      buildingBlocks.notifyUpdate(buildingBlocks, proxyState, keys, changes)
     }
   } catch (e) {
     if (!failure) {

@@ -10,14 +10,17 @@ const definer: Enhancer = (blocks, globalState) => ({
   handler: {
     ...blocks.handler,
     defineProperty(target, key, desc) {
+      const prev = Reflect.getOwnPropertyDescriptor(target, key)
       const result = Reflect.defineProperty(target, key, desc)
       if (result) {
         const proxyState = globalState.targetStates.get(target)!
         const { buildingBlocks } = proxyState
-        buildingBlocks.notifyUpdate(buildingBlocks, proxyState, [
-          key,
-          globalState.ownKeysKey,
-        ])
+        buildingBlocks.notifyUpdate(
+          buildingBlocks,
+          proxyState,
+          [key, globalState.ownKeysKey],
+          [{ key, prev, next: Reflect.getOwnPropertyDescriptor(target, key) }],
+        )
       }
       return result
     },
