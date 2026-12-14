@@ -747,6 +747,48 @@ describe('deepProxy – additional edge cases', () => {
     expect(unstable_isRef(date)).toBe(false)
   })
 
+  it('gives an object that a custom isRef selects a proxy of the object itself, where a copy holds it', () => {
+    const kept = { n: 1 }
+    const list = [1]
+    const marked = ref({ m: 1 })
+    const isRef = (x: object) => x === kept || x === list || unstable_isRef(x)
+
+    const state = deepProxy({ kept, list, marked }, { isRef })
+
+    expect(state.kept).toBe(proxy(kept))
+    expect(state.list).toBe(proxy(list))
+    state.kept.n = 2
+    state.list.push(2)
+    expect(kept.n).toBe(2)
+    expect(list).toEqual([1, 2])
+    expect(state.marked).toBe(marked)
+
+    const snap = snapshot(state)
+    expect(snap.kept).not.toBe(kept)
+    expect(snap.kept).toEqual({ n: 2 })
+    expect(snap.marked).toBe(marked)
+  })
+
+  it('returns the input as it is when a custom isRef selects it', () => {
+    const nested = { b: 1 }
+    const top = { nested }
+
+    expect(deepProxy(top, { isRef: (x) => x === top })).toBe(top)
+    expect(top.nested).toBe(nested)
+  })
+
+  it("doesn't visit the contents of an object that a custom isRef selects", () => {
+    const inner = { map: new Map([['a', 1]]) }
+    const kept = { inner }
+
+    const state = deepProxy({ kept }, { isRef: (x) => x === kept })
+
+    expect(kept.inner).not.toBe(inner)
+    expect(kept.inner).toBe(proxy(inner))
+    expect(isProxyMap(state.kept.inner.map)).toBe(false)
+    expect(state.kept.inner.map).toBe(inner.map)
+  })
+
   it('throws for a function as its second argument', () => {
     expect(() => deepProxy({}, unstable_isRef as any)).toThrow(
       'unstable_deepProxy() takes an options object',

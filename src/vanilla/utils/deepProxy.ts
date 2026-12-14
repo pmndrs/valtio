@@ -8,8 +8,17 @@ const isObject = (x: unknown): x is object =>
 
 /**
  * Deeply proxies an input while normalizing Maps/Sets into proxyMap/proxySet.
- * - Primitives, and objects for which isRef returns true, are returned as-is.
- *   By default, those are the objects marked with ref().
+ * - Primitives are returned as-is.
+ * - Objects for which isRef returns true aren't copied. By default, isRef
+ *   returns true for the objects marked with ref(), which stay as they are.
+ *   An object that a custom isRef selects but that isn't marked with ref()
+ *   is returned as-is when it is the input. Where a copy holds it, the
+ *   copy's proxy stores it as proxy() stores any value: an object that
+ *   proxy() can proxy gets its proxy, made of the object itself, so writes
+ *   through the state change it, and snapshots copy it. Its contents aren't
+ *   visited, so proxy() makes proxies of the objects in it, in place, and
+ *   leaves the Maps and Sets in it as they are. Mark it with ref() to keep
+ *   it as it is.
  * - Map/proxyMap and Set/proxySet are rebuilt as proxyMap/proxySet, with their entries visited.
  * - An object, Map or Set that is reached more than once, also through a cycle, becomes one proxy.
  * - Arrays/objects are rebuilt recursively and wrapped with proxy().

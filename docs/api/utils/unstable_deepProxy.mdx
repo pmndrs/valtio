@@ -36,7 +36,7 @@ console.log(isProxySet(clonedProxy.mySet)) // true
 
 The second argument is an options object:
 
-- `isRef`: a function that takes an object and returns whether to keep it as it is, without copying it. By default, the objects marked with `ref()` are kept. A custom `isRef` replaces the default, so one that should keep marked objects too returns `true` for them, with `unstable_isRef`.
+- `isRef`: a function that takes an object and returns whether to leave it uncopied. By default, it returns `true` for the objects marked with `ref()`, which stay as they are. An object that a custom `isRef` selects but that isn't marked with `ref()` is returned as it is when it is the input. Where a copy holds it, the copy's proxy stores it as `proxy()` stores any value: an object that `proxy()` can proxy gets its proxy, made of the object itself, so writes through the state change it, and snapshots copy it. Its contents aren't visited, so `proxy()` makes proxies of the objects in it, in place, and leaves the Maps and Sets in it as they are. To keep it as it is, mark it with `ref()`. A custom `isRef` replaces the default, so one that should leave marked objects too returns `true` for them, with `unstable_isRef`.
 - `unstable_enhancers`: [enhancers](../hacks/internals), passed to each proxy, `proxyMap` and `proxySet` that it makes.
 
 ```js
