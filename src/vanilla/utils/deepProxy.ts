@@ -13,17 +13,20 @@ const isObject = (x: unknown): x is object =>
  *   returns true for the objects marked with ref(), which stay as they are. An
  *   object that a custom isRef selects but that isn't marked with ref() is
  *   returned as-is when it is the input. Where a copy holds it under a writable
- *   key, an object that proxy() can proxy gets its proxy, made of the object
- *   itself, so writes through the state change it, and snapshots copy it. Its
- *   contents aren't visited: the proxy() call that makes its proxy handles them
- *   as it handles the contents of any object, in place, and a Map or a Set in
- *   it isn't rebuilt as a proxyMap or a proxySet. Under a read-only key, an
- *   object that isn't a proxy stays as it is, with its contents, in snapshots
+ *   key, it is stored as proxy() stores any value: a proxy is stored as it is;
+ *   a snapshot throws, except one of a proxyMap or a proxySet, which isn't
+ *   proxied and is stored as it is; and another object that proxy() can proxy
+ *   gets its proxy, made of the object itself, so writes through the state
+ *   change it, and snapshots copy it. That object's contents aren't visited:
+ *   the proxy() call that makes its proxy handles them as it handles the
+ *   contents of any object, in place, and a Map or a Set in it isn't rebuilt
+ *   as a proxyMap or a proxySet. Under a read-only key, a proxy is stored as it
+ *   is too, and another object stays as it is, with its contents, in snapshots
  *   too. As a Map key, it stays as it is, since proxyMap doesn't proxy its
- *   keys, but as a Map value or a Set member, it gets its proxy if proxy() can
- *   proxy it. Mark it with ref() to keep it as it is. A custom isRef replaces
- *   the default, so marked objects stay as they are only if it returns true for
- *   them too, for example by calling unstable_isRef.
+ *   keys, but as a Map value or a Set member, it is handled as under a
+ *   writable key. Mark it with ref() to keep it as it is. A custom isRef
+ *   replaces the default, so marked objects stay as they are only if it returns
+ *   true for them too, for example by calling unstable_isRef.
  * - Map/proxyMap and Set/proxySet are rebuilt as proxyMap/proxySet, with their entries visited.
  * - An object, Map or Set that is reached more than once, also through a cycle, becomes one proxy.
  * - Arrays/objects are rebuilt recursively and wrapped with proxy().
