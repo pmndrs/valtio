@@ -757,6 +757,7 @@ describe('deepProxy – additional edge cases', () => {
 
     expect(state.kept).toBe(proxy(kept))
     expect(state.list).toBe(proxy(list))
+    const before = snapshot(state)
     state.kept.n = 2
     state.list.push(2)
     expect(kept.n).toBe(2)
@@ -764,8 +765,13 @@ describe('deepProxy – additional edge cases', () => {
     expect(state.marked).toBe(marked)
 
     const snap = snapshot(state)
-    expect(snap.kept).not.toBe(kept)
+    expect(before.kept).toEqual({ n: 1 })
+    expect(before.list).toEqual([1])
+    expect(snap).not.toBe(before)
+    expect(snap.kept).toBe(snapshot(proxy(kept)))
     expect(snap.kept).toEqual({ n: 2 })
+    expect(snap.list).toBe(snapshot(proxy(list)))
+    expect(snap.list).toEqual([1, 2])
     expect(snap.marked).toBe(marked)
   })
 
@@ -799,10 +805,74 @@ describe('deepProxy – additional edge cases', () => {
     expect(state.map.get(obj)).toBe(proxy(obj))
     expect([...state.set][0]).toBe(proxy(obj))
 
+    const before = snapshot(state)
+    proxy(obj).n = 2
     const snap = snapshot(state)
+    expect(before.map.get(obj)).toEqual({ n: 1 })
+    expect(snap).not.toBe(before)
     expect([...snap.map.keys()][0]).toBe(obj)
-    expect(snap.map.get(obj)).not.toBe(obj)
-    expect([...snap.set][0]).not.toBe(obj)
+    expect(snap.map.get(obj)).toBe(snapshot(proxy(obj)))
+    expect([...snap.set][0]).toBe(snapshot(proxy(obj)))
+  })
+
+  it('stores a proxy that a custom isRef selects as it is', () => {
+    const child = proxy({ n: 1 })
+
+    const state = deepProxy(
+      { child, map: new Map([['a', child]]), set: new Set([child]) },
+      { isRef: (x) => x === child },
+    )
+
+    expect(state.child).toBe(child)
+    expect(state.map.get('a')).toBe(child)
+    expect([...state.set][0]).toBe(child)
+
+    const before = snapshot(state)
+    child.n = 2
+    const snap = snapshot(state)
+    expect(before.child).toEqual({ n: 1 })
+    expect(snap).not.toBe(before)
+    expect(snap.child).toBe(snapshot(child))
+    expect(snap.map.get('a')).toBe(snapshot(child))
+    expect([...snap.set][0]).toBe(snapshot(child))
+  })
+
+  it('throws for a snapshot that a custom isRef selects, as proxy() does', () => {
+    const snap = snapshot(proxy({ n: 1 }))
+    const isRef = (x: object) => x === snap
+
+    expect(() => proxy({ snap })).toThrow('Cannot assign a Valtio snapshot')
+    expect(() => deepProxy({ snap }, { isRef })).toThrow(
+      'Cannot assign a Valtio snapshot',
+    )
+    expect(() => deepProxy({ map: new Map([['a', snap]]) }, { isRef })).toThrow(
+      'Cannot assign a Valtio snapshot',
+    )
+    expect(() => deepProxy({ set: new Set([snap]) }, { isRef })).toThrow(
+      'Cannot assign a Valtio snapshot',
+    )
+  })
+
+  it('keeps a snapshot that a custom isRef selects under a read-only key, or of a proxyMap', () => {
+    const snap = snapshot(proxy({ n: 1 }))
+    const mapSnap = snapshot(proxyMap([['a', 1]]))
+    const source = { mapSnap } as { mapSnap: typeof mapSnap; snap: typeof snap }
+    Object.defineProperty(source, 'snap', {
+      value: snap,
+      writable: false,
+      enumerable: true,
+      configurable: true,
+    })
+
+    expect(() => deepProxy(source)).toThrow('Cannot assign a Valtio snapshot')
+    const state = deepProxy(source, {
+      isRef: (x) => x === snap || x === mapSnap,
+    })
+
+    expect(state.snap).toBe(snap)
+    expect(state.mapSnap).toBe(mapSnap)
+    expect(snapshot(state).snap).toBe(snap)
+    expect(snapshot(state).mapSnap).toBe(mapSnap)
   })
 
   it('returns the input as it is when a custom isRef selects it', () => {
