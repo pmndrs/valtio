@@ -318,11 +318,39 @@ describe('deepProxy – additional edge cases', () => {
     const state = deepProxy(obj)
     const before = snapshot(state)
     const callback = vi.fn()
-    subscribe(state, callback)
+    const unsubscribe = subscribe(state, callback)
     state.child.count++
     expect(snapshot(state)).not.toBe(before)
     expect(snapshot(state).child.count).toBe(1)
     expect(callback).toHaveBeenCalledTimes(1)
+    unsubscribe()
+  })
+
+  it('propagates a write through a read-only key back to an ancestor', () => {
+    const root: any = { n: 0, child: {} }
+    Object.defineProperty(root.child, 'parent', {
+      value: root,
+      enumerable: true,
+      configurable: false,
+      writable: false,
+    })
+
+    const state = deepProxy(root)
+    const before = snapshot(state.child)
+    const listener = vi.fn()
+    const unsubscribe = subscribe(state.child, listener)
+    state.n++
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(snapshot(state.child)).not.toBe(before)
+    expect(snapshot(state.child).parent.n).toBe(1)
+    expect(state.child.parent).toBe(state)
+    expect(Object.getOwnPropertyDescriptor(state.child, 'parent')).toEqual({
+      value: state,
+      enumerable: true,
+      configurable: false,
+      writable: false,
+    })
+    unsubscribe()
   })
 
   it('links a collection under a read-only key to its parent', () => {
