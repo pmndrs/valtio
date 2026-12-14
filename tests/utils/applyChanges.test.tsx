@@ -235,6 +235,18 @@ describe('applyChanges', () => {
     expect(child.count).toBe(0)
   })
 
+  it('should replace a proxy that is marked with ref with the snapshot of another proxy', () => {
+    const child = proxy({ count: 0 })
+    const other = proxy({ count: 1 })
+    const state = proxy<{ child: { count: number } }>({ child: ref(child) })
+
+    applyChanges(state, { child: snapshot(other) })
+    expect(state.child).not.toBe(child)
+    expect(state.child).not.toBe(other)
+    expect(state.child.count).toBe(1)
+    expect(child.count).toBe(0)
+  })
+
   it('should keep a proxy that is marked with ref after it was stored', () => {
     const state = proxy({ child: { count: 0 }, other: 0 })
     const child = ref(state.child)

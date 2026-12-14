@@ -113,7 +113,7 @@ state.map = proxyMap(
 state.saved = ref({ current: snapshot(state).item })
 ```
 
-The snapshot of the whole state in `state.history.push(ref(snapshot(state)))` can be marked, since the `push` changes `state`, so `snapshot(state)` returns a new object afterwards.
+When `state` is the root proxy, `state.history.push(ref(snapshot(state)))` marks no object of the later snapshots: the `push` changes `state`, so `snapshot(state)` returns a new object afterwards.
 
 ## Checking for a `ref`
 
