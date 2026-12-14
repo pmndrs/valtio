@@ -12,7 +12,7 @@ This isn't for app developers. Use it at your own risk.
 
 An enhancer customizes how Valtio's proxies work, like Zustand's middleware or Jotai's building blocks. It is given to `proxy`, `proxyMap`, `proxySet` and `unstable_deepProxy`, and stays with the proxies that they create. `snapshot`, `subscribe`, `useSnapshot` and the utils find it from the proxy, so they take none.
 
-The plugin system is always unstable: the option keeps the `unstable_` prefix, and the types the `Unstable_` prefix. Names reached only through the option, such as the blocks' keys and the fields of a proxy's state, don't. The blocks may change between versions, and more may be added. The [source code](https://github.com/pmndrs/valtio/blob/v3/src/vanilla/internals.ts) is the reference.
+The plugin system is always unstable: the option keeps the `unstable_` prefix, and the types the `Unstable_` prefix. Names reached only through the option, such as the blocks' keys and the fields of a proxy's state, don't. The blocks may change between versions, and more may be added. The [source code](https://github.com/pmndrs/valtio/blob/v3/src/vanilla.ts) is the reference.
 
 ```js
 import { proxy } from 'valtio'
