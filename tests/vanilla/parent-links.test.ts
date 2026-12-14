@@ -2,6 +2,8 @@ import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { proxy, snapshot, subscribe } from 'valtio'
+import type { Unstable_Enhancer as Enhancer } from 'valtio'
+import { proxySet } from 'valtio/utils'
 import { globalState } from 'valtio/vanilla/internals'
 
 setFlagsFromString('--expose-gc')
@@ -245,6 +247,27 @@ describe('garbage collection', () => {
     await expectCollected(parentRef!)
     state.a.count = 2
     expect(callback).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a proxySet made with enhancers', () => {
+  it('is collected while a set derived from it and a former member live', async () => {
+    const enhancer: Enhancer = (blocks) => ({ ...blocks })
+    let setRef: WeakRef<object> | undefined
+    let derived: Set<object> | undefined
+    let member: object | undefined
+    ;(() => {
+      const set = proxySet<object>([{ n: 1 }, { n: 2 }], {
+        unstable_enhancers: [enhancer],
+      })
+      member = [...set][1]
+      set.delete(member!)
+      derived = set.difference(new Set())
+      setRef = new WeakRef(set)
+    })()
+    await expectCollected(setRef!)
+    expect(derived!.size).toBe(1)
+    expect(member).toEqual({ n: 2 })
   })
 })
 

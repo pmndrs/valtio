@@ -1267,7 +1267,8 @@ export function unstable_batchAsWrite<T>(fn: () => T): T {
  *
  * A proxy, also one marked with `ref`, gives the id of its object, and a
  * snapshot not marked with `ref` the id of the object that it was taken
- * from. Any other object gives its own id, the same each time.
+ * from. An object made by hand that holds a symbol under the brand is taken
+ * as a snapshot. Any other object gives its own id, the same each time.
  */
 export function unstable_getObjectId(x: object): symbol {
   const proxyState = proxyStates.get(x)
@@ -1275,10 +1276,15 @@ export function unstable_getObjectId(x: object): symbol {
     return getObjectId(proxyState.target)
   }
   // An object that has a proxy isn't a snapshot, also when it holds a key
-  // under the brand, copied from a snapshot.
-  return !refSet.has(x) && !targetStates.has(x) && hasOwn(x, snapshotBrand)
-    ? (x as { [snapshotBrand]: symbol })[snapshotBrand]
-    : getObjectId(x)
+  // under the brand, copied from a snapshot. Nor is an object that holds
+  // something other than a symbol there.
+  if (!refSet.has(x) && !targetStates.has(x) && hasOwn(x, snapshotBrand)) {
+    const id = (x as { [snapshotBrand]: unknown })[snapshotBrand]
+    if (typeof id === 'symbol') {
+      return id
+    }
+  }
+  return getObjectId(x)
 }
 
 /**

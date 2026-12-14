@@ -94,24 +94,39 @@ const otherSetFor = (
   return { has: (value) => byId.has(keyId(value)), values: () => byId.values() }
 }
 
-// The building blocks of a proxySet made with enhancers, as the enhancers
-// composed them, kept by an enhancer of its own, first in the array, which
-// gets them from the others.
-const composedBlocks = new WeakMap<object, BuildingBlocks>()
+// The building blocks that the proxy of a proxySet made with enhancers was
+// created with.
+const blocksOf = new WeakMap<object, BuildingBlocks>()
 
-// The new set of a set operation. On a proxy, it is a proxySet with the
-// building blocks of the set that the method is called on, already composed,
-// so the enhancers aren't called again and their state is shared. Only a
-// proxySet's own blocks carry over: called on another proxy, such as one made
-// of a proxySet, the new set gets the default blocks. On a snapshot, it is a
-// plain set.
-const newSetFor = <V>(self: InternalProxySet<any>): Set<V> => {
-  if (!isProxyObject(self)) {
-    return new Set<V>()
-  }
-  const buildingBlocks = composedBlocks.get(self)
-  return createProxySet<V>(undefined, buildingBlocks && [() => buildingBlocks])
-}
+// The objects of proxySets being created, and the blocks recorded for them.
+const pendingTargets = new WeakSet<object>()
+const recordedBlocks = new WeakMap<object, BuildingBlocks>()
+
+// First in the array, its createProxy is the outermost one, which proxy()
+// calls with the blocks that it made, Valtio's own step included. They are
+// recorded as they are, so that the new set of a set operation gets them. It
+// holds no set, since every proxy made with the blocks holds them, and a
+// derived set or a former member doesn't keep the set alive.
+const keep: Enhancer = (composed) => ({
+  ...composed,
+  createProxy: (buildingBlocks, object) => {
+    if (pendingTargets.delete(object)) {
+      recordedBlocks.set(object, buildingBlocks)
+    }
+    return composed.createProxy(buildingBlocks, object)
+  },
+})
+
+// The new set of a set operation. On a proxy, it is a proxySet created with
+// the building blocks of the set that the method is called on, the same
+// object, so the enhancers aren't called again and their state is shared.
+// Only a proxySet's own blocks carry over: called through another proxy, such
+// as one made of a proxySet, the new set gets the default blocks. On a
+// snapshot, it is a plain set.
+const newSetFor = <V>(self: InternalProxySet<any>): Set<V> =>
+  isProxyObject(self)
+    ? createProxySet<V>(undefined, undefined, blocksOf.get(self))
+    : new Set<V>()
 
 type ProxySet<T> = InternalProxySet<T> & {
   $$valtioSnapshot: Omit<InternalProxySet<T>, 'set' | 'delete' | 'clear'>
@@ -148,6 +163,8 @@ export function proxySet<T>(
 function createProxySet<T>(
   initialValues: Iterable<T> | null | undefined,
   enhancers: readonly Enhancer[] | undefined,
+  // the blocks of the set of a set operation, which create the new set
+  buildingBlocks?: BuildingBlocks,
 ): ProxySet<T> {
   const initialData: T[] = []
   const initialLookup: Lookup = { size: 0, first: 0 }
@@ -274,17 +291,28 @@ function createProxySet<T>(
     },
   }
 
-  let buildingBlocks: BuildingBlocks | undefined
-  const keep: Enhancer = (composed) => (buildingBlocks = composed)
-  const proxySetObject = proxy(
-    hideInternals(vObject),
-    // concat, not a spread, keeps the holes that proxy() skips
-    enhancers?.length
-      ? { unstable_enhancers: [keep].concat(enhancers) }
-      : undefined,
-  )
-  if (buildingBlocks) {
-    composedBlocks.set(proxySetObject, buildingBlocks)
+  const target = hideInternals(vObject)
+  let blocks = buildingBlocks
+  let proxySetObject: typeof target
+  if (blocks) {
+    // as proxy() does for an object that has no proxy yet
+    proxySetObject = blocks.createProxy(blocks, target) as typeof target
+  } else if (enhancers?.length) {
+    pendingTargets.add(target)
+    try {
+      // concat, not a spread, keeps the holes that proxy() skips
+      proxySetObject = proxy(target, {
+        unstable_enhancers: [keep].concat(enhancers),
+      })
+    } finally {
+      pendingTargets.delete(target)
+    }
+    blocks = recordedBlocks.get(target)
+  } else {
+    proxySetObject = proxy(target)
+  }
+  if (blocks) {
+    blocksOf.set(proxySetObject, blocks)
   }
   return Object.seal(proxySetObject) as ProxySet<T>
 }

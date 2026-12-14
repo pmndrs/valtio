@@ -24,8 +24,8 @@ const brandId = Symbol()
  * string that keeps their types apart and treats NaN and -0 as a Map does.
  */
 export const keyId = (key: unknown): string | symbol => {
-  // An object made by hand can hold anything under the brand, which is then
-  // its id, so the id is escaped as any other key is.
+  // An object made by hand can hold any symbol under the brand, such as the
+  // brand itself, which is then its id, so the id is escaped as a key is.
   const id: unknown =
     (typeof key === 'object' && key !== null) || typeof key === 'function'
       ? getObjectId(key)

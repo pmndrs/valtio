@@ -648,6 +648,10 @@ describe('snapshot brand', () => {
     expect(unstable_getObjectId(plain)).toBe(id)
     expect(unstable_getObjectId({})).not.toBe(id)
     expect(unstable_getObjectId(marked)).toBe(unstable_getObjectId(marked))
+    // only a symbol under the brand is an id
+    const named = { [unstable_snapshotBrand]: 'size' }
+    expect(typeof unstable_getObjectId(named)).toBe('symbol')
+    expect(unstable_getObjectId(named)).toBe(unstable_getObjectId(named))
     expect(unstable_getObjectId(marked)).not.toBe(
       Reflect.get(marked, unstable_snapshotBrand),
     )
@@ -700,9 +704,12 @@ describe('snapshot brand', () => {
     expect(map.size).toBe(2)
     expect(snapshot(map).get(forged)).toBe(1)
     expect(snapshot(map).get(named)).toBe(2)
+    map.set('size' as never, 3)
+    expect(map.size).toBe(3)
+    expect(map.get(named)).toBe(2)
     map.delete(forged)
     expect(snapshot(map).has(forged)).toBe(false)
-    expect(snapshot(map).size).toBe(1)
+    expect(snapshot(map).size).toBe(2)
   })
 
   it("gives a proxy whose object holds another snapshot's brand the id of its object", () => {
