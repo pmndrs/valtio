@@ -149,17 +149,7 @@ subscribe(user, () => {
 })
 ```
 
-Or with `watch`.
-
-```js
-const user = proxy({
-  name: 'John',
-})
-const greetings = proxy({})
-watch((get) => {
-  greetings.greetingEn = 'Hello ' + get(user).name
-})
-```
+To synchronize with several proxies, or with dependencies that change, see [valtio-reactive](https://github.com/valtiojs/valtio-reactive).
 
 ## Object getter and setter
 
