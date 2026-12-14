@@ -721,7 +721,7 @@ const createSnapshotDefault: BuildingBlocks['createSnapshot'] = (
     if ('value' in own) {
       // The child that the write linked, so that the snapshot follows what
       // is tracked: a proxy marked with ref() after it was stored here is
-      // still a child here, until it is stored again.
+      // still a child here, until the key gets another value.
       const entry = proxyState.children.get(key)
       const childState =
         entry && entry[0].proxy === own.value

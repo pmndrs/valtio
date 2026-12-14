@@ -224,6 +224,30 @@ describe('applyChanges', () => {
     expect(callback).toHaveBeenCalledTimes(1)
   })
 
+  it('should merge its own snapshot into a proxy that is marked with ref', () => {
+    const child = proxy({ count: 0 })
+    const state = proxy<{ child: { count: number } }>({ child: ref(child) })
+    const snap = snapshot(child)
+    child.count = 1
+
+    applyChanges(state, { child: snap })
+    expect(state.child).toBe(child)
+    expect(child.count).toBe(0)
+  })
+
+  it('should keep a proxy that is marked with ref after it was stored', () => {
+    const state = proxy({ child: { count: 0 }, other: 0 })
+    const child = ref(state.child)
+    const snap = snapshot(state)
+    state.other = 1
+    child.count = 1
+
+    applyChanges(state, snap)
+    expect(state.child).toBe(child)
+    expect(child.count).toBe(0)
+    expect(state.other).toBe(0)
+  })
+
   it('should replace a collection that gets plain data', () => {
     const state = proxy<{ count: number; value: unknown }>({
       count: 0,

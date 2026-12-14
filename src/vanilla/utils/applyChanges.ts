@@ -198,8 +198,10 @@ const apply = (proxyObject: AnyObject, data: AnyObject): void => {
       }
       if (
         isProxyObject(current) &&
-        // A proxy marked with ref is a value of its own, as any ref is.
-        !unstable_isRef(current) &&
+        // A proxy marked with ref is a value of its own, as any ref is, but
+        // its own snapshot is merged into it, as a parent that took it before
+        // the mark holds one.
+        (!unstable_isRef(current) || (isObject(value) && isSnapshot(value))) &&
         // not a proxy that the target inherits
         hasOwn(target, key) &&
         isData(value) &&
