@@ -2,29 +2,42 @@ import {
   unstable_batchAsWrite as batchAsWrite,
   unstable_getObjectId as getObjectId,
   isProxyObject,
+  unstable_snapshotBrand as snapshotBrand,
 } from '../../vanilla.js'
 
 // An object that has Symbol.iterator isn't proxied, so a lookup stores that
 // key under this symbol.
 const iteratorId = Symbol()
+// proxy() refuses an object that has the key of a snapshot's brand, and a
+// snapshot of the lookup keeps its own brand there, so a lookup stores that
+// key under this symbol.
+const brandId = Symbol()
 
 /**
  * Gives a Map key or a Set member the property key that a collection's
  * lookup stores it under.
  *
  * An object, its proxy and its snapshots get the same id, so each of them
- * finds the entry. A snapshot marked with `ref` is only itself. Other values
- * get a string that keeps their types apart and treats NaN and -0 as a Map
- * does.
+ * finds the entry, and so does the id itself. A snapshot marked with `ref` is
+ * only itself. A symbol is its own key, apart from `Symbol.iterator` and the
+ * key of a snapshot's brand, which get private ones. Other values get a
+ * string that keeps their types apart and treats NaN and -0 as a Map does.
  */
 export const keyId = (key: unknown): string | symbol => {
-  if (typeof key === 'symbol') {
-    return key === Symbol.iterator ? iteratorId : key
+  // An object made by hand can hold anything under the brand, which is then
+  // its id, so the id is escaped as any other key is.
+  const id: unknown =
+    (typeof key === 'object' && key !== null) || typeof key === 'function'
+      ? getObjectId(key)
+      : key
+  if (typeof id === 'symbol') {
+    return id === Symbol.iterator
+      ? iteratorId
+      : id === snapshotBrand
+        ? brandId
+        : id
   }
-  if ((typeof key === 'object' && key !== null) || typeof key === 'function') {
-    return getObjectId(key)
-  }
-  return `${typeof key}:${key === 0 ? 0 : key}`
+  return `${typeof id}:${id === 0 ? 0 : id}`
 }
 
 type Collection = { data: unknown[]; lookup: { size: number; first: number } }

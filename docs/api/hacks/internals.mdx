@@ -96,7 +96,7 @@ These are documented, not handled:
 Valtio's utils use these, and a library outside Valtio may need them too. They keep the `unstable_` prefix and may change between versions.
 
 - `unstable_batchAsWrite(fn)` groups the writes of `fn` as `batch` does, and returns what `fn` returns. It reports the errors that subscribers' callbacks throw as a single write does, in a microtask, or from an outer `batch`, so it throws only the error of `fn`. The methods of `proxyMap` and `proxySet`, `applyChanges` and `devtools` use it, so that their writes act as one write.
-- `unstable_getObjectId(x)` gives the id, a symbol, that an object shares with its proxy and its snapshots. A proxy, also one marked with `ref()`, gives the id of its object, and a snapshot not marked with `ref()` the id of the object that it was taken from. Any other object gives its own id, the same each time. `proxyMap` and `proxySet` look up an object by it, so the object, its proxy and its snapshots find the same entry.
+- `unstable_getObjectId(x)` gives the id, a symbol, that an object shares with its proxy and its snapshots. A proxy, also one marked with `ref()`, gives the id of its object, and a snapshot not marked with `ref()` the id of the object that it was taken from. Any other object gives its own id, the same each time. `proxyMap` and `proxySet` look up an object by it, so the object, its proxy and its snapshots find the same entry, and so does the id itself, as a key.
 - `unstable_snapshotBrand` is the key under which a snapshot holds that id: an own key that isn't enumerable, the same as `globalState.snapshotBrand`. Copying a snapshot's own enumerable keys, such as with a spread, leaves it out. `Reflect.ownKeys` lists it, so `deepClone` and `devtools` skip it.
 
 ```js

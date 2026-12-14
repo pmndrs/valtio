@@ -653,6 +653,58 @@ describe('snapshot brand', () => {
     )
   })
 
+  it('finds the entry of an object in a collection by its id', () => {
+    const obj = {}
+    const id = unstable_getObjectId(obj)
+    const map = proxyMap<object | symbol, number>([[obj, 1]])
+    expect(map.get(id)).toBe(1)
+    map.set(id, 2)
+    expect(map.size).toBe(1)
+    expect(map.get(obj)).toBe(2)
+    expect(proxySet<object | symbol>([obj]).has(id)).toBe(true)
+  })
+
+  it('keeps the key of the brand as a key of a collection', () => {
+    expect(snapshot(proxySet()).has(unstable_snapshotBrand)).toBe(false)
+    expect(snapshot(proxyMap()).has(unstable_snapshotBrand)).toBe(false)
+    const empty = proxySet<symbol>()
+    empty.add(unstable_snapshotBrand)
+    expect(snapshot(empty).has(unstable_snapshotBrand)).toBe(true)
+    expect(snapshot(empty).size).toBe(1)
+
+    const set = proxySet([unstable_snapshotBrand])
+    expect(set.has(unstable_snapshotBrand)).toBe(true)
+    expect(snapshot(set).has(unstable_snapshotBrand)).toBe(true)
+    set.delete(unstable_snapshotBrand)
+    expect(snapshot(set).has(unstable_snapshotBrand)).toBe(false)
+
+    const map = proxyMap<symbol, string>([[unstable_snapshotBrand, 'brand']])
+    map.set(Symbol.iterator, 'iterator')
+    expect(map.get(unstable_snapshotBrand)).toBe('brand')
+    expect(snapshot(map).get(unstable_snapshotBrand)).toBe('brand')
+    expect(snapshot(map).get(Symbol.iterator)).toBe('iterator')
+    expect([...snapshot(map).keys()]).toEqual([
+      unstable_snapshotBrand,
+      Symbol.iterator,
+    ])
+  })
+
+  it('keeps a collection working for an object that holds a forged brand', () => {
+    const brand = unstable_snapshotBrand
+    const forged = { [brand]: brand }
+    const named = { [brand]: 'size' }
+    const map = proxyMap<object, number>([
+      [forged, 1],
+      [named, 2],
+    ])
+    expect(map.size).toBe(2)
+    expect(snapshot(map).get(forged)).toBe(1)
+    expect(snapshot(map).get(named)).toBe(2)
+    map.delete(forged)
+    expect(snapshot(map).has(forged)).toBe(false)
+    expect(snapshot(map).size).toBe(1)
+  })
+
   it("gives a proxy whose object holds another snapshot's brand the id of its object", () => {
     const otherState = proxy({ a: 2 })
     const other = snapshot(otherState)
