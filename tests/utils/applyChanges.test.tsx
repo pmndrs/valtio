@@ -248,6 +248,17 @@ describe('applyChanges', () => {
     expect(state.other).toBe(0)
   })
 
+  it('should keep a collection that is marked with ref after it was stored', () => {
+    const state = proxy({ map: proxyMap([['a', 1]]), count: 0 })
+    const map = ref(state.map)
+    const snap = snapshot(state)
+    state.count = 1
+
+    applyChanges(state, snap)
+    expect(state.map).toBe(map)
+    expect(state.count).toBe(0)
+  })
+
   it('should replace a collection that gets plain data', () => {
     const state = proxy<{ count: number; value: unknown }>({
       count: 0,
