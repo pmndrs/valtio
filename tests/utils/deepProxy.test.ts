@@ -769,6 +769,24 @@ describe('deepProxy – additional edge cases', () => {
     expect(snap.marked).toBe(marked)
   })
 
+  it('keeps an object that a custom isRef selects as it is under a read-only key', () => {
+    const inner = { n: 1 }
+    const kept = { inner }
+    const source = {} as { kept: { inner: { n: number } } }
+    Object.defineProperty(source, 'kept', {
+      value: kept,
+      writable: false,
+      enumerable: true,
+      configurable: true,
+    })
+
+    const state = deepProxy(source, { isRef: (x) => x === kept })
+
+    expect(state.kept).toBe(kept)
+    expect(kept.inner).toBe(inner)
+    expect(snapshot(state).kept).toBe(kept)
+  })
+
   it('returns the input as it is when a custom isRef selects it', () => {
     const nested = { b: 1 }
     const top = { nested }
@@ -787,6 +805,16 @@ describe('deepProxy – additional edge cases', () => {
     expect(kept.inner).toBe(proxy(inner))
     expect(isProxyMap(state.kept.inner.map)).toBe(false)
     expect(state.kept.inner.map).toBe(inner.map)
+  })
+
+  it('copies a value marked with ref() when a custom isRef leaves out unstable_isRef', () => {
+    const marked = ref({ m: 1 })
+
+    const state = deepProxy({ marked }, { isRef: () => false })
+
+    expect(state.marked).not.toBe(marked)
+    expect(isProxyObject(state.marked)).toBe(true)
+    expect(state.marked).toEqual({ m: 1 })
   })
 
   it('throws for a function as its second argument', () => {
