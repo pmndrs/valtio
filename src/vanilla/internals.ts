@@ -1188,10 +1188,6 @@ export function batch<T>(fn: () => T): T {
   return runBatch(fn, true)
 }
 
-// For utils such as proxyMap: groups writes like batch(), but reports
-// callback errors like a single write, so only the caller's batch() throws.
-const batchAsWrite = <T>(fn: () => T): T => runBatch(fn, false)
-
 const runBatch = <T>(fn: () => T, throwErrors: boolean): T => {
   ++batchState.depth
   let result: T | undefined
@@ -1256,17 +1252,55 @@ export function unstable_isRef(x: unknown): boolean {
   return refSet.has(x as object)
 }
 
+/**
+ * Groups writes as `batch` does, but reports the errors that subscribers'
+ * callbacks throw as a single write does: in a microtask, or from an outer
+ * `batch`. Code whose writes act as one write, such as a method of
+ * `proxyMap`, uses it, so that it throws only the error of `fn`.
+ */
+export function unstable_batchAsWrite<T>(fn: () => T): T {
+  return runBatch(fn, false)
+}
+
+/**
+ * Gives the id that an object shares with its proxy and its snapshots
+ *
+ * A proxy, also one marked with `ref`, gives the id of its object, and a
+ * snapshot not marked with `ref` the id of the object that it was taken
+ * from. An object made by hand that holds a symbol under the brand is taken
+ * as a snapshot. Any other object gives its own id, the same each time.
+ */
+export function unstable_getObjectId(x: object): symbol {
+  const proxyState = proxyStates.get(x)
+  if (proxyState) {
+    return getObjectId(proxyState.target)
+  }
+  // An object that has a proxy isn't a snapshot, also when it holds a key
+  // under the brand, copied from a snapshot. Nor is an object that holds
+  // something other than a symbol there.
+  if (!refSet.has(x) && !targetStates.has(x) && hasOwn(x, snapshotBrand)) {
+    const id = (x as { [snapshotBrand]: unknown })[snapshotBrand]
+    if (typeof id === 'symbol') {
+      return id
+    }
+  }
+  return getObjectId(x)
+}
+
+/**
+ * The key of a snapshot's brand
+ *
+ * Each snapshot has it as an own key that isn't enumerable, and its value is
+ * the id of the object that the snapshot was taken from, which
+ * `unstable_getObjectId` gives for a snapshot not marked with `ref`. Copying
+ * a snapshot's own enumerable keys, such as with a spread, leaves it out.
+ */
+export const unstable_snapshotBrand: typeof snapshotBrand = snapshotBrand
+
 // ------------------------------------------------
-// internals, for Valtio's own utils and tests only
+// internals, for Valtio's tests only
 // ------------------------------------------------
 
 // `valtio/vanilla/internals` isn't in the package's exports, so it can't be
 // imported from outside Valtio.
-export {
-  batchAsWrite,
-  buildingBlocksFor,
-  getObjectId,
-  globalState,
-  proxyWithBuildingBlocks,
-  snapshotBrand,
-}
+export { globalState }

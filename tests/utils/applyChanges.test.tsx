@@ -2,6 +2,7 @@ import { runInNewContext } from 'node:vm'
 import { act, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { batch, proxy, ref, snapshot, subscribe, useSnapshot } from 'valtio'
+import type { Unstable_Enhancer as Enhancer } from 'valtio'
 import { applyChanges, proxyMap, proxySet, subscribeKey } from 'valtio/utils'
 
 describe('applyChanges', () => {
@@ -717,6 +718,25 @@ describe('applyChanges with a snapshot', () => {
 
     applyChanges(state, saved)
     expect(Object.hasOwn(state, 'hidden')).toBe(false)
+  })
+})
+
+describe('applyChanges with a snapshot of another proxy', () => {
+  it('should make no snapshot of the proxy that it writes to', () => {
+    let created = 0
+    const counting: Enhancer = (blocks) => ({
+      ...blocks,
+      createSnapshot: (buildingBlocks, proxyState, version) => {
+        ++created
+        return blocks.createSnapshot(buildingBlocks, proxyState, version)
+      },
+    })
+    const state = proxy({ child: { n: 0 } }, { unstable_enhancers: [counting] })
+    const other = snapshot(proxy({ child: { n: 1 } }))
+
+    applyChanges(state, other)
+    expect(created).toBe(0)
+    expect(state.child.n).toBe(1)
   })
 })
 

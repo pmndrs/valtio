@@ -42,7 +42,7 @@ An enhancer is `(buildingBlocks, globalState) => buildingBlocks`, typed `Unstabl
 - **Once for each call.** The enhancers run once for each `proxy()` call. The proxies of that call, the root and the plain objects in it, share the building blocks that they return and one `handler`. A plain object assigned in later gets its proxy from its parent's blocks, so it has the same enhancers. A proxy assigned in keeps its own.
 - **The first creation.** An object keeps the proxy of its first creation. A plain object written to a proxy gets its proxy from the parent's blocks before the write, also when the write is then refused; to give it other enhancers, call `proxy(obj, options)` before writing it. `proxy(obj, options)` for an object that already has a proxy returns that proxy, and the option is ignored. `createProxy` runs only for an object that has no proxy yet: a proxy whose initialization failed, as for a nested snapshot, is initialized again by the next `proxy()` call of its object through `initializeProxy` alone. To see each proxy once it is ready, retries included, wrap `initializeProxy`.
 - **The array.** A change to the array after the call reaches neither the proxy nor its children.
-- **Collections.** `proxyMap(entries, options)` and `proxySet(values, options)` take the option. `union`, `intersection`, `difference` and `symmetricDifference` of a `proxySet` give the new set the building blocks of the set that they are called on, without calling the enhancers again. `unstable_deepProxy(obj, { isRef, unstable_enhancers })` passes it to each proxy, `proxyMap` and `proxySet` that it makes.
+- **Collections.** `proxyMap(entries, options)` and `proxySet(values, options)` take the option. `union`, `intersection`, `difference` and `symmetricDifference` of a `proxySet` give the new set the building blocks of the set that they are called on, the same object, without calling the enhancers again. Called through a proxy made of a `proxySet`, they give it the default blocks. `unstable_deepProxy(obj, { isRef, unstable_enhancers })` passes it to each proxy, `proxyMap` and `proxySet` that it makes.
 
 ## The building blocks
 
@@ -90,3 +90,25 @@ These are documented, not handled:
 - **A proxy of a proxy.** A proxy whose object is itself a proxy forwards a written value as it is: the inner proxy, which stores it, decides whether it gets a proxy, and delivers its subscriptions before the outer one has linked it. A write made to the inner proxy directly doesn't pass the outer trap, so the outer snapshot stays stale and its subscriptions don't run. A subscription that needs both subscribes to the outer proxy, and the writes go through the outer proxy.
 - **`unstable_deepProxy`.** Its `isRef` decides what it copies, each copy gets a proxy whatever `canProxy` says, and `canProxy` decides for the values that `isRef` keeps. A custom `isRef` replaces the default, which keeps the values marked with `ref()`, so one that should keep them too returns `true` for them, with `unstable_isRef`; otherwise a marked value is copied and gets a proxy.
 - **Per proxy.** A proxy created without the option, and then assigned into the state, keeps its own blocks, without a warning.
+
+# `unstable_batchAsWrite`, `unstable_getObjectId` and `unstable_snapshotBrand`
+
+Valtio's utils use these, and a library outside Valtio may need them too. They keep the `unstable_` prefix and may change between versions.
+
+- `unstable_batchAsWrite(fn)` groups the writes of `fn` as `batch` does, and returns what `fn` returns. It reports the errors that subscribers' callbacks throw as a single write does, in a microtask, or from an outer `batch`, so it throws only the error of `fn`. The methods of `proxyMap` and `proxySet`, `applyChanges` and `devtools` use it, so that their writes act as one write.
+- `unstable_getObjectId(x)` gives the id, a symbol, that an object shares with its proxy and its snapshots. A proxy, also one marked with `ref()`, gives the id of its object, and a snapshot not marked with `ref()` the id of the object that it was taken from. An object made by hand that holds a symbol under `unstable_snapshotBrand` is taken as a snapshot. Any other object gives its own id, the same each time. `proxyMap` and `proxySet` look up an object by it, so the object, its proxy and its snapshots find the same entry, and so does the id itself, as a key.
+- `unstable_snapshotBrand` is the key under which a snapshot holds that id: an own key that isn't enumerable, the same as `globalState.snapshotBrand`. Copying a snapshot's own enumerable keys, such as with a spread, leaves it out. `Reflect.ownKeys` lists it, so `deepClone` and `devtools` skip it.
+
+```js
+import {
+  proxy,
+  snapshot,
+  unstable_getObjectId,
+  unstable_snapshotBrand,
+} from 'valtio'
+
+const state = proxy({ count: 0 })
+const snap = snapshot(state)
+unstable_getObjectId(snap) === unstable_getObjectId(state) // true
+snap[unstable_snapshotBrand] === unstable_getObjectId(state) // true
+```

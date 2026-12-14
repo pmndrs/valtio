@@ -27,7 +27,10 @@ describe('entry points', () => {
       'ref',
       'snapshot',
       'subscribe',
+      'unstable_batchAsWrite',
+      'unstable_getObjectId',
       'unstable_isRef',
+      'unstable_snapshotBrand',
     ])
   })
 

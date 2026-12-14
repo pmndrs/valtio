@@ -99,6 +99,31 @@ export default defineConfig(
     },
   },
   {
+    // The utils are a separate library, so they import only what valtio
+    // exports.
+    files: [
+      'src/utils.ts',
+      'src/vanilla/utils.ts',
+      'src/vanilla/utils/**',
+      'src/react/utils.ts',
+      'src/react/utils/**',
+    ],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '(^|/)internals(\\.js)?$',
+              message:
+                'The utils import only what valtio/vanilla and valtio/react export.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ['src/vanilla/utils/proxyMap.ts', 'src/vanilla/utils/proxySet.ts'],
     rules: {
       '@typescript-eslint/no-unused-expressions': 'off',

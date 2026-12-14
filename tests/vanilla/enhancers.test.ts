@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { batch, proxy, ref, snapshot, subscribe } from 'valtio'
 import type {
+  Unstable_BuildingBlocks as BuildingBlocks,
   Unstable_Enhancer as Enhancer,
   Unstable_GlobalState as GlobalState,
 } from 'valtio'
@@ -695,6 +696,42 @@ describe('unstable_enhancers', () => {
       count = 0
       derived.add(3)
       expect(count).toBeGreaterThan(0)
+    })
+
+    it('creates a derived set with the same building blocks object', () => {
+      const seen = new WeakMap<object, BuildingBlocks>()
+      const record: Enhancer = (blocks) => ({
+        ...blocks,
+        createProxy: (buildingBlocks, object) => {
+          const proxyObject = blocks.createProxy(buildingBlocks, object)
+          seen.set(proxyObject, buildingBlocks)
+          return proxyObject
+        },
+      })
+      const set = proxySet([1], { unstable_enhancers: [record] })
+      const derived = set.union(new Set([2]))
+      const derivedAgain = derived.difference(new Set([1]))
+      expect(seen.get(set)).toBeDefined()
+      expect(seen.get(derived)).toBe(seen.get(set))
+      expect(seen.get(derivedAgain)).toBe(seen.get(set))
+      const { proxyStates } = globalStateOf(set)
+      expect(proxyStates.get(derived)!.buildingBlocks).toBe(seen.get(set))
+      expect(proxyStates.get(set)!.buildingBlocks).toBe(seen.get(set))
+    })
+
+    it('gives a set derived from a derived set the same blocks, which deliver once per write', () => {
+      const { calls, created, enhancer } = counting()
+      const set = proxySet<object>([], { unstable_enhancers: [enhancer] })
+      const derived = (set.union(new Set([{ n: 1 }])) as any).union(
+        new Set([{ n: 2 }]),
+      ) as Set<object>
+      const callback = vi.fn()
+      subscribe(derived, callback)
+      const obj = { n: 3 }
+      derived.add(obj)
+      expect(callback).toHaveBeenCalledTimes(1)
+      expect(created).toContain(obj)
+      expect(calls).toHaveBeenCalledTimes(1)
     })
   })
 

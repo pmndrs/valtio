@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
-import { batch, proxy, snapshot, subscribe } from 'valtio'
+import {
+  batch,
+  proxy,
+  snapshot,
+  subscribe,
+  unstable_batchAsWrite,
+} from 'valtio'
 import { subscribeKey } from 'valtio/utils'
 
 describe('batch', () => {
@@ -289,6 +295,90 @@ describe('errors', () => {
     expect(handler).toHaveBeenCalledTimes(1)
     expect(thrown).toBeInstanceOf(AggregateError)
     expect((thrown as AggregateError).errors).toEqual([fnError, callbackError])
+  })
+})
+
+describe('unstable_batchAsWrite', () => {
+  it('notifies once and returns the result of fn', () => {
+    const state = proxy({ a: 0, b: 0 })
+    const handler = vi.fn()
+    subscribe(state, handler)
+
+    const result = unstable_batchAsWrite(() => {
+      state.a = 1
+      state.b = 1
+      expect(handler).not.toHaveBeenCalled()
+      return 42
+    })
+
+    expect(result).toBe(42)
+    expect(handler).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports the errors of the callbacks in a microtask, as a write does', () => {
+    const state = proxy({ count: 0 })
+    const error = new Error('callback')
+    subscribe(state, () => {
+      throw error
+    })
+
+    const errors = reportedErrors(() => {
+      expect(
+        unstable_batchAsWrite(() => {
+          state.count = 1
+          return 'done'
+        }),
+      ).toBe('done')
+    })
+
+    expect(errors).toEqual([error])
+  })
+
+  it('throws only the error of fn, after delivering its writes', () => {
+    const state = proxy({ count: 0 })
+    const fnError = new Error('fn')
+    const callbackError = new Error('callback')
+    subscribe(state, () => {
+      throw callbackError
+    })
+
+    let thrown: unknown
+    const errors = reportedErrors(() => {
+      try {
+        unstable_batchAsWrite(() => {
+          state.count = 1
+          throw fnError
+        })
+      } catch (e) {
+        thrown = e
+      }
+    })
+
+    expect(state.count).toBe(1)
+    expect(thrown).toBe(fnError)
+    expect(errors).toEqual([callbackError])
+  })
+
+  it('leaves the errors of the callbacks to an outer batch, which throws them', () => {
+    const state = proxy({ count: 0 })
+    const error = new Error('callback')
+    subscribe(state, () => {
+      throw error
+    })
+
+    let thrown: unknown
+    try {
+      batch(() => {
+        unstable_batchAsWrite(() => {
+          state.count = 1
+        })
+      })
+    } catch (e) {
+      thrown = e
+    }
+
+    expect(thrown).toBeInstanceOf(AggregateError)
+    expect((thrown as AggregateError).errors).toEqual([error])
   })
 })
 
