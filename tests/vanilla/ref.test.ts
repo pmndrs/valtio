@@ -71,6 +71,73 @@ describe('ref', () => {
     expect(state.items).toBe(items)
     expect(isProxyObject(state.items[0])).toBe(false)
   })
+
+  it('should keep only the parent that a box holds a proxy in from tracking it', () => {
+    const child = proxy({ count: 0 })
+    const boxed = proxy({ child: ref({ current: child }) })
+    const other = proxy({ child })
+    const onBoxed = vi.fn()
+    const onOther = vi.fn()
+    subscribe(boxed, onBoxed)
+    subscribe(other, onOther)
+
+    child.count += 1
+    expect(onBoxed).toBeCalledTimes(0)
+    expect(onOther).toBeCalledTimes(1)
+    expect(snapshot(boxed).child.current).toBe(child)
+    expect(snapshot(other).child).toEqual({ count: 1 })
+    expect(unstable_isRef(child)).toBe(false)
+  })
+})
+
+describe('ref of a proxy that is already stored', () => {
+  it('should keep tracking it where it is stored, in the snapshot too', () => {
+    const state = proxy({ child: { count: 0 } })
+    const handler = vi.fn()
+    subscribe(state, handler)
+    const child = ref(state.child)
+
+    child.count += 1
+    expect(handler).toBeCalledTimes(1)
+    const snap = snapshot(state)
+    expect(snap.child).toEqual({ count: 1 })
+    expect(snap.child).not.toBe(child)
+    expect(snap.child).toBe(snapshot(child))
+  })
+
+  it('should keep the snapshot while the proxy is unchanged', () => {
+    const state = proxy({ child: { count: 0 } })
+    const snap1 = snapshot(state)
+    ref(state.child)
+    expect(snapshot(state)).toBe(snap1)
+    state.child.count += 1
+    expect(snapshot(state)).not.toBe(snap1)
+  })
+
+  it('should keep tracking it in a parent made before the mark', () => {
+    const child = proxy({ count: 0 })
+    const before = proxy({ child })
+    const handler = vi.fn()
+    subscribe(before, handler)
+    proxy({ child: ref(child) })
+
+    child.count += 1
+    expect(handler).toBeCalledTimes(1)
+    expect(snapshot(before).child).toBe(snapshot(child))
+  })
+
+  it('should keep it as a ref where it is stored after the mark', () => {
+    const state = proxy<{ child?: { count: number } }>({ child: { count: 0 } })
+    const child = ref(state.child!)
+    delete state.child
+    state.child = child
+    const handler = vi.fn()
+    subscribe(state, handler)
+
+    child.count += 1
+    expect(handler).toBeCalledTimes(0)
+    expect(snapshot(state).child).toBe(child)
+  })
 })
 
 describe('unstable_isRef', () => {

@@ -719,7 +719,14 @@ const createSnapshotDefault: BuildingBlocks['createSnapshot'] = (
     ) as PropertyDescriptor
     const enumerable = own.enumerable as boolean
     if ('value' in own) {
-      const childState = getChildState(own.value)
+      // The child that the write linked, so that the snapshot follows what
+      // is tracked: a proxy marked with ref() after it was stored here is
+      // still a child here, until it is stored again.
+      const entry = proxyState.children.get(key)
+      const childState =
+        entry && entry[0].proxy === own.value
+          ? entry[0]
+          : getChildState(own.value)
       // A nested proxy's snapshot comes from its own building blocks.
       const childBlocks = childState?.buildingBlocks
       Object.defineProperty(snap, key, {

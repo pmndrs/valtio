@@ -139,6 +139,33 @@ describe('ref', () => {
     expect(renderFn).toHaveBeenCalledTimes(2)
   })
 
+  it('should keep re-rendering for a proxy marked with ref after it was stored', async () => {
+    const state = proxy({ child: { count: 0 } })
+    const renderFn = vi.fn()
+    const Component = () => {
+      const tracked = useSnapshot(state)
+      renderFn()
+      return <div>count: {tracked.child.count}</div>
+    }
+
+    render(<Component />)
+    expect(screen.getByText('count: 0')).toBeInTheDocument()
+    ref(state.child)
+
+    await act(async () => {
+      state.child.count++
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(screen.getByText('count: 1')).toBeInTheDocument()
+
+    await act(async () => {
+      state.child.count++
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(screen.getByText('count: 2')).toBeInTheDocument()
+    expect(renderFn).toHaveBeenCalledTimes(3)
+  })
+
   it.each(['object', 'proxy'] as const)(
     'should subscribe after replacing a ref %s with its proxy',
     async (kind) => {
