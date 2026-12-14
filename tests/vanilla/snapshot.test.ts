@@ -1,5 +1,12 @@
 import { describe, expect, expectTypeOf, it, vi } from 'vitest'
-import { proxy, ref, snapshot, subscribe } from 'valtio'
+import {
+  proxy,
+  ref,
+  snapshot,
+  subscribe,
+  unstable_getObjectId,
+  unstable_snapshotBrand,
+} from 'valtio'
 import type { Snapshot } from 'valtio'
 import { applyChanges, deepClone, proxyMap, proxySet } from 'valtio/utils'
 
@@ -612,5 +619,60 @@ describe('snapshot brand', () => {
     // merged into the same proxy, which the brand tells
     expect(state.items).toBe(items)
     expect(state.items.a).toBe(2)
+  })
+
+  it('gives one id to an object, its proxy and its snapshots, under the brand', () => {
+    const obj = { count: 0 }
+    const state = proxy(obj)
+    const snap1 = snapshot(state)
+    state.count = 1
+    const snap2 = snapshot(state)
+    const id = unstable_getObjectId(state)
+
+    expect(typeof id).toBe('symbol')
+    expect(unstable_getObjectId(obj)).toBe(id)
+    expect(unstable_getObjectId(snap1)).toBe(id)
+    expect(unstable_getObjectId(snap2)).toBe(id)
+    expect(unstable_getObjectId(ref(state))).toBe(id)
+    const desc = Reflect.getOwnPropertyDescriptor(snap2, unstable_snapshotBrand)
+    expect(desc?.value).toBe(id)
+    expect(desc?.enumerable).toBe(false)
+    expect(unstable_snapshotBrand in state).toBe(false)
+  })
+
+  it('gives any other object its own id, also a snapshot marked with ref', () => {
+    const plain = {}
+    const marked = ref(snapshot(proxy({ count: 0 })))
+    const id = unstable_getObjectId(plain)
+
+    expect(unstable_getObjectId(plain)).toBe(id)
+    expect(unstable_getObjectId({})).not.toBe(id)
+    expect(unstable_getObjectId(marked)).toBe(unstable_getObjectId(marked))
+    expect(unstable_getObjectId(marked)).not.toBe(
+      Reflect.get(marked, unstable_snapshotBrand),
+    )
+  })
+
+  it("gives a proxy whose object holds another snapshot's brand the id of its object", () => {
+    const otherState = proxy({ a: 2 })
+    const other = snapshot(otherState)
+    const obj: Record<string | symbol, unknown> = {}
+    const state = proxy(obj)
+    for (const key of Reflect.ownKeys(other)) {
+      state[key] = Reflect.get(other, key)
+    }
+
+    expect(unstable_getObjectId(state)).not.toBe(unstable_getObjectId(other))
+    expect(unstable_getObjectId(obj)).toBe(unstable_getObjectId(state))
+    expect(unstable_getObjectId(snapshot(state))).toBe(
+      unstable_getObjectId(state),
+    )
+    // a collection looks up an object by its id
+    const map = proxyMap<object, string>([
+      [otherState, 'other'],
+      [state, 'state'],
+    ])
+    expect(map.get(obj)).toBe('state')
+    expect(map.get(other)).toBe('other')
   })
 })

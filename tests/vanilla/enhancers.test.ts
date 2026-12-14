@@ -696,6 +696,21 @@ describe('unstable_enhancers', () => {
       derived.add(3)
       expect(count).toBeGreaterThan(0)
     })
+
+    it('gives a set derived from a derived set the same blocks, which deliver once per write', () => {
+      const { calls, created, enhancer } = counting()
+      const set = proxySet<object>([], { unstable_enhancers: [enhancer] })
+      const derived = (set.union(new Set([{ n: 1 }])) as any).union(
+        new Set([{ n: 2 }]),
+      ) as Set<object>
+      const callback = vi.fn()
+      subscribe(derived, callback)
+      const obj = { n: 3 }
+      derived.add(obj)
+      expect(callback).toHaveBeenCalledTimes(1)
+      expect(created).toContain(obj)
+      expect(calls).toHaveBeenCalledTimes(1)
+    })
   })
 
   it('passes the option of unstable_deepProxy to each proxy, proxyMap and proxySet it makes, with cycles', () => {

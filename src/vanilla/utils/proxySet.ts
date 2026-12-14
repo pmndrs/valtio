@@ -1,12 +1,13 @@
-import { isProxyObject } from '../../vanilla.js'
-import type { Unstable_ProxyOption as ProxyOption } from '../../vanilla.js'
 import {
-  batchAsWrite,
-  buildingBlocksFor,
-  globalState,
-  proxyWithBuildingBlocks,
-} from '../internals.js'
-import type { Unstable_BuildingBlocks as BuildingBlocks } from '../internals.js'
+  unstable_batchAsWrite as batchAsWrite,
+  isProxyObject,
+  proxy,
+} from '../../vanilla.js'
+import type {
+  Unstable_BuildingBlocks as BuildingBlocks,
+  Unstable_Enhancer as Enhancer,
+  Unstable_ProxyOption as ProxyOption,
+} from '../../vanilla.js'
 import {
   advanceFirst,
   assertProxy,
@@ -93,14 +94,23 @@ const otherSetFor = (
   return { has: (value) => byId.has(keyId(value)), values: () => byId.values() }
 }
 
+// The building blocks of a proxySet made with enhancers, as the enhancers
+// composed them, kept by an enhancer of its own, first in the array, which
+// gets them from the others.
+const composedBlocks = new WeakMap<object, BuildingBlocks>()
+
 // The new set of a set operation. On a proxy, it is a proxySet with the
 // building blocks of the set that the method is called on, already composed,
-// so the enhancers aren't called again. On a snapshot, it is a plain set.
+// so the enhancers aren't called again and their state is shared. Only a
+// proxySet's own blocks carry over: called on another proxy, such as one made
+// of a proxySet, the new set gets the default blocks. On a snapshot, it is a
+// plain set.
 const newSetFor = <V>(self: InternalProxySet<any>): Set<V> => {
-  const proxyState = globalState.proxyStates.get(self)
-  return proxyState
-    ? createProxySet<V>(undefined, () => proxyState.buildingBlocks)
-    : new Set<V>()
+  if (!isProxyObject(self)) {
+    return new Set<V>()
+  }
+  const buildingBlocks = composedBlocks.get(self)
+  return createProxySet<V>(undefined, buildingBlocks && [() => buildingBlocks])
 }
 
 type ProxySet<T> = InternalProxySet<T> & {
@@ -132,12 +142,12 @@ export function proxySet<T>(
   initialValues?: Iterable<T> | null,
   options?: ProxyOption,
 ): ProxySet<T> {
-  return createProxySet(initialValues, buildingBlocksFor(options))
+  return createProxySet(initialValues, options?.unstable_enhancers)
 }
 
 function createProxySet<T>(
   initialValues: Iterable<T> | null | undefined,
-  getBuildingBlocks: () => BuildingBlocks,
+  enhancers: readonly Enhancer[] | undefined,
 ): ProxySet<T> {
   const initialData: T[] = []
   const initialLookup: Lookup = { size: 0, first: 0 }
@@ -264,7 +274,17 @@ function createProxySet<T>(
     },
   }
 
-  return Object.seal(
-    proxyWithBuildingBlocks(hideInternals(vObject), getBuildingBlocks),
-  ) as ProxySet<T>
+  let buildingBlocks: BuildingBlocks | undefined
+  const keep: Enhancer = (composed) => (buildingBlocks = composed)
+  const proxySetObject = proxy(
+    hideInternals(vObject),
+    // concat, not a spread, keeps the holes that proxy() skips
+    enhancers?.length
+      ? { unstable_enhancers: [keep].concat(enhancers) }
+      : undefined,
+  )
+  if (buildingBlocks) {
+    composedBlocks.set(proxySetObject, buildingBlocks)
+  }
+  return Object.seal(proxySetObject) as ProxySet<T>
 }

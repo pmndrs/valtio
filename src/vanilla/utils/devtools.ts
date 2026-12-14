@@ -1,8 +1,11 @@
-import { isProxyObject, snapshot, subscribe } from '../../vanilla.js'
-import { batchAsWrite, globalState } from '../internals.js'
+import {
+  unstable_batchAsWrite as batchAsWrite,
+  isProxyObject,
+  snapshot,
+  unstable_snapshotBrand as snapshotBrand,
+  subscribe,
+} from '../../vanilla.js'
 import type {} from '@redux-devtools/extension'
-
-const { snapshotBrand } = globalState
 
 // FIXME https://github.com/reduxjs/redux-devtools/issues/1097
 type Message = {

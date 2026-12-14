@@ -1,7 +1,7 @@
-import { unstable_isRef } from '../../vanilla.js'
-import { globalState } from '../internals.js'
-
-const { snapshotBrand } = globalState
+import {
+  unstable_snapshotBrand as snapshotBrand,
+  unstable_isRef,
+} from '../../vanilla.js'
 
 const isObject = (x: unknown): x is object =>
   typeof x === 'object' && x !== null

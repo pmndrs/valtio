@@ -1,9 +1,12 @@
-import { isProxyObject, unstable_isRef } from '../../vanilla.js'
+import {
+  unstable_batchAsWrite as batchAsWrite,
+  unstable_getObjectId as getObjectId,
+  isProxyObject,
+  snapshot,
+  unstable_snapshotBrand as snapshotBrand,
+  unstable_isRef,
+} from '../../vanilla.js'
 import type { Snapshot } from '../../vanilla.js'
-import { batchAsWrite, getObjectId, globalState } from '../internals.js'
-import type { Unstable_ProxyState as ProxyState } from '../internals.js'
-
-const { proxyStates, snapshotBrand } = globalState
 
 type AnyObject = Record<string | symbol, unknown>
 
@@ -61,23 +64,14 @@ const hasAccessor = (obj: object | null, key: string | symbol): boolean => {
 
 // Whether a snapshot was taken from the object of a proxy.
 const isSnapshotOf = (snap: AnyObject, proxyObject: object): boolean =>
-  snap[snapshotBrand] === getObjectId(proxyStates.get(proxyObject)!.target)
+  snap[snapshotBrand] === getObjectId(proxyObject)
 
-// Whether a snapshot is the one that a proxy has now, which means that
-// nothing changed under the proxy since. It makes no new snapshot. A value
-// read from useSnapshot wraps the snapshot, so it is compared by its own
-// properties.
+// Whether a snapshot holds what a proxy holds now, so that there is nothing
+// to apply. It compares with the proxy's snapshot, which is made anew if the
+// proxy changed since its last one. A value read from useSnapshot wraps the
+// snapshot, so it is compared by its own properties.
 const isCurrentSnapshot = (snap: object, proxyObject: object): boolean => {
-  const proxyState = proxyStates.get(proxyObject) as ProxyState
-  const { buildingBlocks } = proxyState
-  const cache = proxyState.snapshot
-  if (
-    !cache ||
-    cache[0] !== buildingBlocks.ensureVersion(buildingBlocks, proxyState)
-  ) {
-    return false
-  }
-  const current = cache[1] as object
+  const current = snapshot(proxyObject) as object
   if (current === snap) {
     return true
   }
@@ -165,7 +159,7 @@ const apply = (proxyObject: AnyObject, data: AnyObject): void => {
     }
     targets.add(target)
     if (isSnapshot(next)) {
-      if (isCurrentSnapshot(next, target)) {
+      if (isSnapshotOf(next, target) && isCurrentSnapshot(next, target)) {
         return
       }
       assertNoCollection(next)

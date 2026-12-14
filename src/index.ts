@@ -5,7 +5,10 @@ export {
   ref,
   snapshot,
   subscribe,
+  unstable_batchAsWrite,
+  unstable_getObjectId,
   unstable_isRef,
+  unstable_snapshotBrand,
 } from './vanilla.js'
 export type {
   Snapshot,

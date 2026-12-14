@@ -1,10 +1,10 @@
-import { isProxyObject, ref } from '../../vanilla.js'
-import type { Unstable_ProxyOption as ProxyOption } from '../../vanilla.js'
 import {
-  batchAsWrite,
-  buildingBlocksFor,
-  proxyWithBuildingBlocks,
-} from '../internals.js'
+  unstable_batchAsWrite as batchAsWrite,
+  isProxyObject,
+  proxy,
+  ref,
+} from '../../vanilla.js'
+import type { Unstable_ProxyOption as ProxyOption } from '../../vanilla.js'
 import {
   advanceFirst,
   assertProxy,
@@ -184,9 +184,8 @@ export function proxyMap<K, V>(
     },
   }
 
-  return Object.seal(
-    proxyWithBuildingBlocks(hideInternals(vObject), buildingBlocksFor(options)),
-  ) as unknown as Map<K, V> & {
+  const proxyMapObject = proxy(hideInternals(vObject), options)
+  return Object.seal(proxyMapObject) as unknown as Map<K, V> & {
     $$valtioSnapshot: Omit<Map<K, V>, 'set' | 'delete' | 'clear'>
   }
 }

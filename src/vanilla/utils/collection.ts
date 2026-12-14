@@ -1,7 +1,8 @@
-import { isProxyObject } from '../../vanilla.js'
-import { batchAsWrite, getObjectId, globalState } from '../internals.js'
-
-const { proxyStates, refSet, snapshotBrand } = globalState
+import {
+  unstable_batchAsWrite as batchAsWrite,
+  unstable_getObjectId as getObjectId,
+  isProxyObject,
+} from '../../vanilla.js'
 
 // An object that has Symbol.iterator isn't proxied, so a lookup stores that
 // key under this symbol.
@@ -12,7 +13,7 @@ const iteratorId = Symbol()
  * lookup stores it under.
  *
  * An object, its proxy and its snapshots get the same id, so each of them
- * finds the entry. An object marked with `ref` is only itself. Other values
+ * finds the entry. A snapshot marked with `ref` is only itself. Other values
  * get a string that keeps their types apart and treats NaN and -0 as a Map
  * does.
  */
@@ -21,11 +22,7 @@ export const keyId = (key: unknown): string | symbol => {
     return key === Symbol.iterator ? iteratorId : key
   }
   if ((typeof key === 'object' && key !== null) || typeof key === 'function') {
-    const obj = key as Record<symbol, symbol>
-    return !refSet.has(obj) &&
-      Object.prototype.hasOwnProperty.call(obj, snapshotBrand)
-      ? (obj[snapshotBrand] as symbol)
-      : getObjectId(proxyStates.get(obj)?.target || obj)
+    return getObjectId(key)
   }
   return `${typeof key}:${key === 0 ? 0 : key}`
 }
