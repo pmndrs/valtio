@@ -1,4 +1,4 @@
-import { proxy, unstable_isRef } from '../../vanilla.js'
+import { isProxyObject, proxy, unstable_isRef } from '../../vanilla.js'
 import type { Unstable_Enhancer as Enhancer } from '../../vanilla.js'
 import { isProxyMap, proxyMap } from './proxyMap.js'
 import { isProxySet, proxySet } from './proxySet.js'
@@ -37,12 +37,16 @@ export function unstable_deepProxy<T>(
   // of one in a cycle, and links its children:
   // 1. visit() builds the copies of the objects (`targets`, children first).
   //    A Map or Set becomes an empty proxyMap or proxySet. A key back to a
-  //    copy that is still being built gets a placeholder (`backRefs`).
+  //    copy that is still being built gets a placeholder (`backRefs`). A
+  //    read-only key that holds a copy or a proxy is writable until step 3,
+  //    since proxy() leaves read-only keys as they are, so that it is stored
+  //    and linked to its parent as any other key.
   // 2. The copies are proxied children first, each after its keys that hold a
   //    copy are set to its proxy, so proxy() doesn't go deep or check them
   //    again. Then the keys back are set through the proxies.
-  // 3. The collections are filled, and the read-only keys, which proxy()
-  //    leaves as they are, get their proxies (`afterProxying`).
+  // 3. The collections are filled, and those read-only keys are made
+  //    read-only again, on the object, which keeps their links
+  //    (`afterProxying`).
   const copies = new WeakMap<object, object>()
   const targets: object[] = []
   const isTarget = new WeakSet<object>()
@@ -94,23 +98,21 @@ export function unstable_deepProxy<T>(
       if (!desc) continue // type guard to make sure we can access metadata
       if ('value' in desc) {
         const next = visit((value as Record<PropertyKey, unknown>)[key])
-        if (desc.writable && isObject(next) && visiting.has(next)) {
-          Object.defineProperty(target, key, { ...desc, value: undefined })
-          backRefs.push([target, key, next])
-        } else if (desc.writable || !isObject(next)) {
-          Object.defineProperty(target, key, { ...desc, value: next })
-        } else {
-          Object.defineProperty(target, key, {
-            ...desc,
-            value: next,
-            configurable: true,
-          })
+        const writableUntilProxied =
+          !desc.writable &&
+          isObject(next) &&
+          (isTarget.has(next) || isProxyObject(next))
+        const own = writableUntilProxied ? { ...desc, writable: true } : desc
+        if (writableUntilProxied) {
           afterProxying.push(() =>
-            Object.defineProperty(target, key, {
-              ...desc,
-              value: toProxy(next),
-            }),
+            Object.defineProperty(target, key, { writable: false }),
           )
+        }
+        if (own.writable && isObject(next) && visiting.has(next)) {
+          Object.defineProperty(target, key, { ...own, value: undefined })
+          backRefs.push([target, key, next])
+        } else {
+          Object.defineProperty(target, key, { ...own, value: next })
         }
       } else {
         Object.defineProperty(target, key, desc)
