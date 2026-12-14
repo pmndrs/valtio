@@ -224,15 +224,19 @@ describe('applyChanges', () => {
     expect(callback).toHaveBeenCalledTimes(1)
   })
 
-  it('should merge its own snapshot into a proxy that is marked with ref', () => {
+  it('should replace a proxy that is marked with ref with its own snapshot', () => {
     const child = proxy({ count: 0 })
     const state = proxy<{ child: { count: number } }>({ child: ref(child) })
     const snap = snapshot(child)
     child.count = 1
+    const callback = vi.fn()
+    subscribe(state, callback)
 
     applyChanges(state, { child: snap })
-    expect(state.child).toBe(child)
-    expect(child.count).toBe(0)
+    expect(state.child).not.toBe(child)
+    expect(state.child.count).toBe(0)
+    expect(child.count).toBe(1)
+    expect(callback).toHaveBeenCalledTimes(1)
   })
 
   it('should replace a proxy that is marked with ref with the snapshot of another proxy', () => {
@@ -260,6 +264,27 @@ describe('applyChanges', () => {
     expect(state.other).toBe(0)
   })
 
+  it('should merge into a proxy marked with ref only where it was stored before the mark', () => {
+    const child = proxy({ count: 0 })
+    const before = proxy({ child })
+    ref(child)
+    const after = proxy({ child })
+    const snap = snapshot(before)
+    child.count = 1
+    const onAfter = vi.fn()
+    subscribe(after, onAfter)
+
+    applyChanges(after, snap)
+    expect(after.child).not.toBe(child)
+    expect(after.child.count).toBe(0)
+    expect(child.count).toBe(1)
+    expect(onAfter).toHaveBeenCalledTimes(1)
+
+    applyChanges(before, snap)
+    expect(before.child).toBe(child)
+    expect(child.count).toBe(0)
+  })
+
   it('should keep a collection that is marked with ref after it was stored', () => {
     const state = proxy({ map: proxyMap([['a', 1]]), count: 0 })
     const map = ref(state.map)
@@ -269,6 +294,20 @@ describe('applyChanges', () => {
     applyChanges(state, snap)
     expect(state.map).toBe(map)
     expect(state.count).toBe(0)
+  })
+
+  it('should throw for a changed collection that is marked with ref after it was stored', () => {
+    const state = proxy({ map: proxyMap([['a', 1]]), count: 0 })
+    const map = ref(state.map)
+    const snap = snapshot(state)
+    map.set('a', 2)
+    state.count = 1
+
+    expect(() => applyChanges(state, snap)).toThrow(
+      'applyChanges() cannot apply a snapshot of a proxyMap or proxySet',
+    )
+    expect(state.map).toBe(map)
+    expect(state.count).toBe(1)
   })
 
   it('should replace a collection that gets plain data', () => {

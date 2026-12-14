@@ -198,12 +198,16 @@ const apply = (proxyObject: AnyObject, data: AnyObject): void => {
       }
       if (
         isProxyObject(current) &&
-        // A proxy marked with ref is a value of its own, as any ref is, but
-        // its own snapshot is merged into it, as a parent that took it before
-        // the mark holds one.
-        (!unstable_isRef(current) || (isObject(value) && isSnapshot(value))) &&
         // not a proxy that the target inherits
         hasOwn(target, key) &&
+        // A proxy marked with ref is a value of its own, as any ref is, unless
+        // the target stored it before the mark, so that it is still a child
+        // there, which the target's snapshot shows by holding a snapshot of
+        // it. Then its own snapshot is merged into it, as into any child.
+        (!unstable_isRef(current) ||
+          (isObject(value) &&
+            isSnapshot(value) &&
+            (snapshot(target) as AnyObject)[key] !== current)) &&
         isData(value) &&
         Array.isArray(current) === Array.isArray(value) &&
         // A snapshot is merged only into the object that it was taken from,

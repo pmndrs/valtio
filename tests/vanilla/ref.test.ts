@@ -126,6 +126,23 @@ describe('ref of a proxy that is already stored', () => {
     expect(snapshot(before).child).toBe(snapshot(child))
   })
 
+  it('should track it per parent, also when linked after the mark', () => {
+    const child = proxy({ count: 0 })
+    const before = proxy({ child })
+    ref(child)
+    const after = proxy({ child })
+    const onBefore = vi.fn()
+    const onAfter = vi.fn()
+    subscribe(before, onBefore)
+    subscribe(after, onAfter)
+
+    child.count += 1
+    expect(onBefore).toBeCalledTimes(1)
+    expect(onAfter).toBeCalledTimes(0)
+    expect(snapshot(before).child).toBe(snapshot(child))
+    expect(snapshot(after).child).toBe(child)
+  })
+
   it('should keep it as a ref where it is stored after the mark', () => {
     const state = proxy<{ child?: { count: number } }>({ child: { count: 0 } })
     const child = ref(state.child!)

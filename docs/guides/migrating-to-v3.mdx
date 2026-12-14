@@ -293,6 +293,7 @@ applyChanges(state, state.history[0])
 
 In v2, `ref(child)` for a proxy that a parent already held made the parent's snapshots hold the live proxy, while the parent still tracked it, so a component reading it through `useSnapshot` could stop re-rendering for it.
 In v3, that parent keeps tracking it and keeps taking its snapshot, until that key is deleted or gets another value. A parent that stores it after the call treats it as a ref, as in v2. Mark a proxy before you store it.
+So [`applyChanges`](../api/utils/applyChanges) with a snapshot of that parent merges into the proxy, as into any child. For a `proxyMap` or a `proxySet` there that changed since the snapshot, it throws, as it does for any collection.
 
 ## Changes in `proxyMap` and `proxySet`
 
