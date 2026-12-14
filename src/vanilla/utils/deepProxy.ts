@@ -19,7 +19,11 @@ const isObject = (x: unknown): x is object =>
  *   as it handles the contents of any object, in place, and a Map or a Set in
  *   it isn't rebuilt as a proxyMap or a proxySet. Under a read-only key, an
  *   object that isn't a proxy stays as it is, with its contents, in snapshots
- *   too. Mark it with ref() to keep it as it is.
+ *   too. As a Map key, it stays as it is, since proxyMap doesn't proxy its
+ *   keys, but as a Map value or a Set member, it gets its proxy if proxy() can
+ *   proxy it. Mark it with ref() to keep it as it is. A custom isRef replaces
+ *   the default, so marked objects stay as they are only if it returns true for
+ *   them too, for example by calling unstable_isRef.
  * - Map/proxyMap and Set/proxySet are rebuilt as proxyMap/proxySet, with their entries visited.
  * - An object, Map or Set that is reached more than once, also through a cycle, becomes one proxy.
  * - Arrays/objects are rebuilt recursively and wrapped with proxy().

@@ -787,6 +787,24 @@ describe('deepProxy – additional edge cases', () => {
     expect(snapshot(state).kept).toBe(kept)
   })
 
+  it('keeps an object that a custom isRef selects as a Map key, and proxies it as a Map value or a Set member', () => {
+    const obj = { n: 1 }
+
+    const state = deepProxy(
+      { map: new Map([[obj, obj]]), set: new Set([obj]) },
+      { isRef: (x) => x === obj },
+    )
+
+    expect([...state.map.keys()][0]).toBe(obj)
+    expect(state.map.get(obj)).toBe(proxy(obj))
+    expect([...state.set][0]).toBe(proxy(obj))
+
+    const snap = snapshot(state)
+    expect([...snap.map.keys()][0]).toBe(obj)
+    expect(snap.map.get(obj)).not.toBe(obj)
+    expect([...snap.set][0]).not.toBe(obj)
+  })
+
   it('returns the input as it is when a custom isRef selects it', () => {
     const nested = { b: 1 }
     const top = { nested }
