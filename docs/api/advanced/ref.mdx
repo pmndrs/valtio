@@ -107,7 +107,7 @@ state.map = proxyMap(
 )
 ```
 
-`ref` marks the snapshot object itself, and a snapshot is shared: `snapshot()` returns the same object until its proxy changes, also inside the snapshots of its parents. So `ref(snapshot(state).item)` marks the `item` of the later snapshots of `state` too. `deepClone(snapshot(state))` then keeps that `item` uncopied, and `applyChanges` with a later snapshot assigns it as it is, so the state can get a read-only object back. A `proxyMap` keyed by `state.item` no longer finds the entry by it either. To keep a nested snapshot as it is, put it in a box:
+`ref` marks the snapshot object itself, and a snapshot is shared: `snapshot()` returns the same object until its proxy changes, also inside the snapshots of its parents. So `ref(snapshot(state).item)` marks the `item` of the later snapshots of `state` too. `deepClone(snapshot(state))` then keeps that `item` uncopied, and `applyChanges` with a later snapshot assigns it as it is, so the state can get a read-only object back. And a `proxyMap` keyed by `state.item` no longer matches it, so `map.get(snapshot(state).item)` misses the entry. To keep a nested snapshot as it is, put it in a box:
 
 ```js
 state.saved = ref({ current: snapshot(state).item })
