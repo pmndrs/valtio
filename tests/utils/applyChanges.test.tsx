@@ -305,6 +305,36 @@ describe('applyChanges', () => {
     expect(callback).toHaveBeenCalledTimes(1)
   })
 
+  it('should not merge into a proxy marked with ref before it was stored under a read-only key', () => {
+    const child = ref(proxy({ count: 0 }))
+    const base = { child }
+    Object.defineProperty(base, 'child', { writable: false })
+    const state = proxy(base)
+    snapshot(state)
+
+    applyChanges(state, { child: { count: 1 } })
+    expect(state.child).toBe(child)
+    expect(child.count).toBe(0)
+  })
+
+  it('should not merge into a proxy marked with ref before it was stored, also with a snapshot that is stale', () => {
+    const child = ref(proxy({ count: 0 }))
+    const state = proxy({} as { child: { count: number } })
+    snapshot(state)
+    // not tracked, so the snapshot stays as it was
+    Object.defineProperty(state, 'child', {
+      value: child,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    })
+
+    applyChanges(state, { child: { count: 1 } })
+    expect(state.child).not.toBe(child)
+    expect(state.child.count).toBe(1)
+    expect(child.count).toBe(0)
+  })
+
   it('should keep a collection that is marked with ref after it was stored', () => {
     const state = proxy({ map: proxyMap([['a', 1]]), count: 0 })
     const map = ref(state.map)

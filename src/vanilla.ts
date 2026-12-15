@@ -1241,7 +1241,10 @@ export function snapshot<T extends object>(proxyObject: T): Snapshot<T> {
  * Marks an object to be excluded from proxying
  *
  * Objects marked with ref will be kept as references in snapshots
- * instead of being deeply copied.
+ * instead of being deeply copied. The mark applies where a proxy is stored
+ * after the call: a parent that stored it before keeps it as a child, whose
+ * snapshot the parent's snapshots hold, until that key is deleted or gets
+ * another value.
  */
 export function ref<T extends object>(obj: T) {
   refSet.add(obj)

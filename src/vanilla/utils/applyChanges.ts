@@ -66,6 +66,19 @@ const hasAccessor = (obj: object | null, key: string | symbol): boolean => {
 const isSnapshotOf = (snap: AnyObject, proxyObject: object): boolean =>
   snap[snapshotBrand] === getObjectId(proxyObject)
 
+// Whether a snapshot holds a snapshot of a proxy under a key. Its value is
+// read from the descriptor, so that a getter doesn't run.
+const holdsSnapshotOf = (
+  snap: object,
+  key: string | symbol,
+  proxyObject: object,
+): boolean => {
+  const value = Reflect.getOwnPropertyDescriptor(snap, key)?.value
+  return (
+    isObject(value) && isSnapshot(value) && isSnapshotOf(value, proxyObject)
+  )
+}
+
 // Whether a snapshot holds what a proxy holds now, so that there is nothing
 // to apply. It compares with the proxy's snapshot, which is made anew if the
 // proxy changed since its last one. A value read from useSnapshot wraps the
@@ -212,7 +225,7 @@ const apply = (proxyObject: AnyObject, data: AnyObject): void => {
         // there, as any other, which the target's snapshot shows by holding a
         // snapshot of it. Checked last, so that only then a snapshot is made.
         (!unstable_isRef(current) ||
-          (snapshot(target) as AnyObject)[key] !== current)
+          holdsSnapshotOf(snapshot(target), key, current as object))
       ) {
         merge(current as AnyObject, value)
       } else {
