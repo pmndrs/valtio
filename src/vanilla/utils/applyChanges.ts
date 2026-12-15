@@ -18,8 +18,7 @@ const hasOwn = (obj: object, key: string | symbol): boolean =>
 
 const isSnapshot = (x: object): boolean => hasOwn(x, snapshotBrand)
 
-// Plain objects, arrays and snapshots are data, which is merged or copied.
-// The prototype checks hold across realms, and exclude subclasses of Array.
+// Plain objects, arrays and snapshots, also from another realm, are data.
 const isData = (x: unknown): x is AnyObject => {
   if (!isObject(x) || isProxyObject(x) || unstable_isRef(x)) {
     return false
@@ -31,8 +30,7 @@ const isData = (x: unknown): x is AnyObject => {
   return isSnapshot(x) || !proto || !Object.getPrototypeOf(proto)
 }
 
-// A proxyMap or a proxySet, or a snapshot of one, can't be merged key by key,
-// since its methods read its own data. The tag is read without a getter.
+// Its methods read its own data, so it can't be merged key by key.
 const isCollection = (x: object): boolean => {
   const tag = Reflect.getOwnPropertyDescriptor(x, Symbol.toStringTag)?.value
   return tag === 'Map' || tag === 'Set'
@@ -71,8 +69,7 @@ const holdsSnapshotOf = (
   )
 }
 
-// A value read from useSnapshot wraps the snapshot, so it is compared by its
-// own properties.
+// A value from useSnapshot wraps the snapshot, so its properties are compared.
 const isCurrentSnapshot = (snap: object, proxyObject: object): boolean => {
   const current = snapshot(proxyObject) as object
   if (current === snap) {
@@ -95,7 +92,6 @@ const isCurrentSnapshot = (snap: object, proxyObject: object): boolean => {
   )
 }
 
-// Enumerable keys leave out a snapshot's brand and an array's length.
 // `__proto__` is left out, since assigning it sets the prototype.
 const keysOf = (obj: object): [key: string | symbol, isValue: boolean][] =>
   Reflect.ownKeys(obj).flatMap((key) => {
@@ -109,8 +105,7 @@ const apply = (proxyObject: AnyObject, data: AnyObject): void => {
   // each object of `data` that is merged, with the proxies it went into
   const merged = new Map<object, Set<object>>()
   const copies = new Map<object, object>()
-  // Collected first, so that an error found before the writes leaves the
-  // state as it was. A refused write is skipped, and the others apply.
+  // Collected first, so that an error found before them changes nothing.
   const writes: (() => void)[] = []
 
   // Copies data, so that an object of the caller never becomes state.
@@ -129,8 +124,7 @@ const apply = (proxyObject: AnyObject, data: AnyObject): void => {
         : Object.create(Object.getPrototypeOf(value))
       copies.set(value, result!)
       for (const [key, isValue] of keysOf(value)) {
-        // A property is defined, because an assignment would run a setter
-        // of a class. An accessor comes with its object.
+        // Defined, not assigned, so that no setter of a class runs.
         Object.defineProperty(
           result,
           key,
@@ -164,8 +158,7 @@ const apply = (proxyObject: AnyObject, data: AnyObject): void => {
       }
       assertNoCollection(next)
     }
-    // An array takes the length first, which drops the indices beyond it in
-    // one write. Deleting them below then changes nothing.
+    // The length first, which drops the indices past it in one write.
     if (
       Array.isArray(target) &&
       Array.isArray(next) &&
@@ -202,8 +195,6 @@ const apply = (proxyObject: AnyObject, data: AnyObject): void => {
         hasOwn(target, key) &&
         isData(value) &&
         Array.isArray(current) === Array.isArray(value) &&
-        // A snapshot is merged only into the object that it was taken from,
-        // and other data isn't merged into a collection.
         (isSnapshot(value)
           ? isSnapshotOf(value, current as object)
           : !isCollection(current as AnyObject)) &&
@@ -227,8 +218,8 @@ const apply = (proxyObject: AnyObject, data: AnyObject): void => {
 }
 
 /**
- * Makes the data of a proxy equal to `next`, writing only what differs, with
- * one notification, so that subscribers of unchanged values aren't notified.
+ * Makes the data of a proxy equal to `next`, writing only what differs, so
+ * that subscribers of unchanged values aren't notified. It notifies once.
  *
  * `next` can be plain data, a snapshot, or a value read from `useSnapshot`.
  * Its plain objects, arrays and snapshots are merged into the proxies that
@@ -236,9 +227,7 @@ const apply = (proxyObject: AnyObject, data: AnyObject): void => {
  * assigned as it is.
  *
  * A key that the proxy refuses to write or delete, such as a read-only one,
- * is skipped, and the rest applies. An error found before the writes, such as
- * for a snapshot of a collection, leaves the state as it was. A trap that
- * throws during the writes stops them, and what was written is notified.
+ * is skipped, and the rest applies.
  *
  * @example
  * import { proxy } from 'valtio'
@@ -259,8 +248,7 @@ export function applyChanges<T extends object>(
     )
   }
   const data = next as AnyObject
-  // A nested value of the other kind is replaced, but the proxy itself can't
-  // be.
+  // A nested value of the other kind is replaced, but not the proxy itself.
   if (Array.isArray(proxyObject) !== Array.isArray(data)) {
     throw new Error(
       'applyChanges() cannot apply an array to an object, or an object to an array.',

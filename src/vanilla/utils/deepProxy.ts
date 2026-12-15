@@ -39,8 +39,7 @@ export function unstable_deepProxy<T>(
   const isRef = deepProxyOptions?.isRef || unstable_isRef
   const enhancers = deepProxyOptions?.unstable_enhancers
   const options = enhancers && { unstable_enhancers: enhancers }
-  // Copies are built first, and proxied after, so that proxy() sees every key
-  // of a copy, also in a cycle, and links its children.
+  // Built first and proxied after, so that proxy() sees every key of a cycle.
   const copies = new WeakMap<object, object>()
   const targets: object[] = []
   const isTarget = new WeakSet<object>()
@@ -92,8 +91,7 @@ export function unstable_deepProxy<T>(
       if (!desc) continue
       if ('value' in desc) {
         const next = visit((value as Record<PropertyKey, unknown>)[key])
-        // proxy() leaves a read-only key as it is, so one that holds a copy or
-        // a proxy is writable until proxied, to be linked as any other key.
+        // writable until proxied, since proxy() skips a read-only key
         const writableUntilProxied =
           !desc.writable &&
           isObject(next) &&
@@ -122,8 +120,7 @@ export function unstable_deepProxy<T>(
   }
 
   const root = visit(obj)
-  // Children first, each set into its parent before the parent is proxied,
-  // so that proxy() doesn't go deep or check them again.
+  // Children first, so that proxy() doesn't go deep or check them again.
   targets.forEach((target) => {
     for (const key of Reflect.ownKeys(target)) {
       const desc = Reflect.getOwnPropertyDescriptor(target, key)

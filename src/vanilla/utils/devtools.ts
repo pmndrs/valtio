@@ -60,12 +60,10 @@ type Change = [type: 'set' | 'delete', path: (string | symbol)[]]
 const hasOwn = (obj: object, key: string | symbol): boolean =>
   Object.prototype.hasOwnProperty.call(obj, key)
 
-// Reads the proxy alongside the newer snapshot. An unchanged subtree is the
-// same object in both, so it is skipped without being visited.
+// An unchanged subtree is the same object in both, so it isn't visited.
 const diffSnapshots = (prev: unknown, next: unknown, live: object) => {
   const changes: Change[] = []
-  // A shared object can differ from what was there before on each path to
-  // it, so only a pair already compared, as in a cycle, is skipped.
+  // Skips only a pair already compared, since a shared object differs per path.
   const compared = new WeakMap<object, WeakSet<object>>()
   const visit = (
     prev: any,
@@ -157,8 +155,7 @@ export function devtools<T extends object>(
       .map(([op, path]) => `${op}:${path.map(String).join('.')}`)
       .join(', ')
 
-    // Time travel can leave nothing to name, such as when it replaces an
-    // object with an equal one, so it is consumed before that check.
+    // Consumed before the check, since time travel can leave nothing to name.
     if (isTimeTraveling) {
       isTimeTraveling = false
       return

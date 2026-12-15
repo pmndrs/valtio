@@ -100,12 +100,12 @@ If you use a coding agent, tell it to read this file, for example in `AGENTS.md`
 - Fix behavior in the layer that owns it. Don't add a public option, a generic abstraction or a compatibility layer for one exceptional case.
 - Prefer fewer concepts. Each new name, file or type represents a distinction that the code needs.
 - Validate input at the public API. Don't add guards for states that internal types or invariants exclude.
-- The utils import only what `valtio/vanilla` and `valtio/react` export, as a separate library would.
+- `valtio/react` imports only what `valtio/vanilla` exports, and the utils only what `valtio/vanilla` and `valtio/react` export, as a separate library would.
 
 ### Duplication
 
 - Don't duplicate an operation. When two places run the same steps, one helper owns them.
-- A small definition, such as `isObject`, may repeat across modules, since the utils can't import Valtio's internals. Keep its copies identical.
+- A small definition, such as `isObject`, may repeat across modules, since a module can't import another's internals. Keep its copies identical.
 - Don't add an abstraction only to remove repetition, and split a module only at a real boundary.
 
 ### Implementation
@@ -115,10 +115,12 @@ If you use a coding agent, tell it to read this file, for example in `AGENTS.md`
 - Extract a helper when it owns an operation or an invariant, not merely to shorten its caller. Don't create a wrapper that only supplies fixed arguments to another function.
 - Prefer plain functions and objects to classes.
 - Use recursion when the problem is naturally recursive and the call depth is safe.
-- Prefer `function` declarations for exported APIs, and `const` arrow functions for the rest.
+- Prefer `function` declarations for what an entry point exports, and `const` arrow functions for the rest.
 - Positional parameters and tuples can be deliberate, since they minify better than object properties. Don't convert them to objects for style alone.
 
 ### Naming
+
+These are defaults. A clear distinction, a native API convention, a name collision or client bundle size can justify an exception.
 
 - Give one concept one name, and use it for variables, properties, types and files.
 - Name functions with verbs: `get` for lightweight access, `find` for a search, and `create` for a new value, object or closure.
@@ -142,10 +144,12 @@ Before adding a comment, look for a better home, in this order: a name, a test, 
 - A comment explains code that exists: why a branch exists, which invariant the code next to it relies on, or which external behavior forces a workaround.
 - Keep a comment to one line, rarely two. One that needs a paragraph belongs in one of the homes above.
 - Write for the code as it stands. Words such as "still", "no longer" or "instead" describe a change, which belongs in the commit message.
+- Don't explain code that isn't there. Why something was removed belongs in the commit message, and a test guards it.
 - Don't restate a name or a type, and don't repeat a fact in several places.
 - `TODO`, `FIXME` and `HACK` are fine for an unresolved issue.
 - Public APIs, unstable ones included, have JSDoc for editor documentation: the behavior, the parameters, the return value, the caveats and an example, in as few lines as that takes. It explains what a caller must know, not how the implementation works. The docs hold guides and edge cases.
 - A symbol that no entry point exports gets comments, not JSDoc.
+- These rules apply to tests too.
 
 ### Tests
 

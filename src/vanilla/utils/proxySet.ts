@@ -17,8 +17,7 @@ import {
   slotsOf,
 } from './collection.js'
 
-// In the state, so that a snapshot has its own. A member's id gives its slot
-// in `data`. A slot isn't reused, so `data.length` is next.
+// In the state, so that a snapshot has its own. A slot isn't reused.
 type Lookup = {
   size: number
   first: number
@@ -64,8 +63,7 @@ const asIterable = <U>(other: RSetLike<U> | Set<U>): Iterable<U> => {
 
 type OtherSet = { has(value: unknown): boolean; values(): Iterable<unknown> }
 
-// Puts the matching member in place of each value. On a proxy, it matches by
-// id without making proxies, so that a value gets one only from the new set.
+// Matches by id without making proxies, so values get theirs from the new set.
 const otherSetFor = (
   self: InternalProxySet<any>,
   other: RSetLike<unknown>,
@@ -94,8 +92,7 @@ const blocksOf = new WeakMap<object, BuildingBlocks>()
 const pendingTargets = new WeakSet<object>()
 const recordedBlocks = new WeakMap<object, BuildingBlocks>()
 
-// First in the array, so that its createProxy gets the final blocks, which a
-// set operation reuses. It keeps no set, so a derived set doesn't hold one.
+// First, so that its createProxy gets the final blocks for set operations.
 const keep: Enhancer = (composed) => ({
   ...composed,
   createProxy: (buildingBlocks, object) => {
@@ -106,8 +103,7 @@ const keep: Enhancer = (composed) => ({
   },
 })
 
-// On a proxy, the new set reuses the set's blocks, so that the enhancers
-// don't run again and share their state. On a snapshot, it is a plain Set.
+// The new set reuses the blocks, so that the enhancers don't run again.
 const newSetFor = <V>(self: InternalProxySet<any>): Set<V> =>
   isProxyObject(self)
     ? createProxySet<V>(undefined, undefined, blocksOf.get(self))
@@ -124,7 +120,7 @@ type ProxySet<T> = InternalProxySet<T> & {
  * A member is stored as `proxy` stores a value, and an object member is found
  * by the object, by its proxy and by its snapshots. It has the set methods,
  * such as `union` and `isSubsetOf`, and those that return a set return a new
- * `proxySet`. A snapshot reads as a `Set`, and its `add`, `delete` and `clear`
+ * `proxySet`, or a plain `Set` on a snapshot. A snapshot reads as a `Set`, and its `add`, `delete` and `clear`
  * throw.
  *
  * `options.unstable_enhancers` is an unstable API, as for `proxy`: the

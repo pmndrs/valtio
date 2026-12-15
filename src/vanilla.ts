@@ -69,7 +69,6 @@ type Subscription = { callback: () => void; active: boolean }
  * The entries of its maps and sets, and the fields of `batch`, change.
  */
 type GlobalState = Readonly<{
-  /** keyed by proxy */
   proxyStates: WeakMap<object, ProxyState>
   /** keyed by the object that the proxy wraps */
   targetStates: WeakMap<object, ProxyState>
@@ -88,7 +87,6 @@ type GlobalState = Readonly<{
   subscribedProxies: Set<object>
   /** the id that a snapshot of the object is branded with */
   objectIds: WeakMap<object, symbol>
-  /** the key of a snapshot's brand */
   snapshotBrand: symbol
   /** the key that stands for the own keys, in `keyListeners` and the keys of
    * `notifyUpdate` */
@@ -206,8 +204,7 @@ const { proxyStates, targetStates, refSet, versionHolder, objectIds } =
   globalState
 const batchState = globalState.batch
 
-// A snapshot carries its object's id, not the object, so that it doesn't
-// keep the object alive.
+// Snapshots carry the id, not the object, so they don't keep it alive.
 const getObjectId = (obj: object): symbol => {
   let id = objectIds.get(obj)
   if (!id) {
@@ -222,19 +219,16 @@ const getChildState = (value: unknown): ProxyState | undefined =>
 const hasOwn = (obj: object, key: string | symbol): boolean =>
   Object.prototype.hasOwnProperty.call(obj, key)
 
-// In development, a getter of a snapshot that reads a proxy, which it can
-// reach only through a closure, warns once, since the read isn't tracked.
+// In development, a getter of a snapshot that reads a proxy warns once.
 let runningGetter: readonly [get: AnyFunction, key: string | symbol] | undefined
 const warnedGetters = new WeakSet<AnyFunction>()
-// One wrapper per getter and key, so that each snapshot gets the same
-// function, which names the key in its warning.
+// Per getter and key, so that the wrapper is the same in every snapshot.
 const watchedGetters = new WeakMap<
   AnyFunction,
   Map<string | symbol, AnyFunction>
 >()
 
-// Leads a wrapper back to its getter, so that a wrapper that a copy of a
-// snapshot put into state isn't wrapped again.
+// A wrapper's getter, so that a wrapper copied into state isn't wrapped again.
 const unwatchedGetters = new WeakMap<AnyFunction, AnyFunction>()
 
 const watchGetter = (
@@ -315,8 +309,7 @@ const deliverIfOutermost = (): readonly unknown[] =>
     ? noErrors
     : deliver()
 
-// A write outside batch() never throws because of a subscriber,
-// so that multi-step writes such as array methods always complete.
+// A write outside batch() doesn't throw for a subscriber, so methods complete.
 const reportErrors = (errors: readonly unknown[]) => {
   errors.forEach((error) =>
     queueMicrotask(() => {
@@ -337,8 +330,7 @@ const withDelivery = (buildingBlocks: BuildingBlocks): BuildingBlocks => {
         notifyUpdate(blocks, proxyState, keys)
       } finally {
         --batchState.depth
-        // also when a block throws, so that an unrelated write doesn't
-        // deliver what this one queued
+        // also when a block throws, so that a later write doesn't deliver these
         reportErrors(deliverIfOutermost())
       }
     },
@@ -391,16 +383,14 @@ const initializeProxyDefault: BuildingBlocks['initializeProxy'] = (
   _,
   proxyState,
 ) => {
-  // Cleared first, so that a retry that meets a cycle of failed proxies
-  // doesn't retry them again without end.
+  // Cleared first, so that a cycle of failed proxies doesn't retry forever.
   proxyState.initializeFailed = false
   const { target, proxy: proxyObject } = proxyState
   try {
     Reflect.ownKeys(target).forEach((key) => {
       const desc = Reflect.getOwnPropertyDescriptor(target, key)
       if (desc && 'value' in desc && desc.writable) {
-        // The result is ignored, so that an object that is itself a Proxy
-        // and refuses a write doesn't make proxy() throw.
+        // Ignored, so that a Proxy object that refuses a write doesn't throw.
         Reflect.set(proxyObject, key, Reflect.get(target, key))
       }
     })
@@ -454,8 +444,7 @@ const proxyChildDefault: BuildingBlocks['proxyChild'] = (
   return buildingBlocks.createProxy(buildingBlocks, value)
 }
 
-// The child's subtree is linked too, so that every write in it reaches the
-// parent.
+// The child's subtree is linked too, so that its writes reach the parent.
 const linkChild = (
   proxyState: ProxyState,
   key: string | symbol,
@@ -530,8 +519,7 @@ const notifyUpdateDefault: BuildingBlocks['notifyUpdate'] = (
   buildingBlocks.pushVersion(buildingBlocks, proxyState, ++versionHolder[0])
 }
 
-// Nearest ancestor first, through a queue, so that a deep tree doesn't grow
-// the call stack.
+// Nearest first, through a queue, so that a deep tree doesn't grow the stack.
 const pushVersionDefault: BuildingBlocks['pushVersion'] = (
   _,
   proxyState,
@@ -553,8 +541,7 @@ const pushVersionDefault: BuildingBlocks['pushVersion'] = (
   }
 }
 
-// Moves a proxy's version only forward, so that a walk that resumes after a
-// write made during it doesn't give an older version back.
+// Only forward, so that a walk resumed after a write doesn't go back.
 const visitDefault: BuildingBlocks['visit'] = (_, proxyState, version) => {
   if (version <= proxyState.version) {
     return undefined
@@ -564,8 +551,7 @@ const visitDefault: BuildingBlocks['visit'] = (_, proxyState, version) => {
   return proxyState.parentLinks
 }
 
-// Links the subtree the first time, so that its writes push their versions
-// here.
+// Links the subtree once, so that its writes push their versions here.
 const ensureVersionDefault: BuildingBlocks['ensureVersion'] = (
   _,
   proxyState,
@@ -579,8 +565,7 @@ const ensureVersionDefault: BuildingBlocks['ensureVersion'] = (
       ])
     })
   }
-  // A parent calls this when it links to the proxy, so dead links are dropped
-  // here each time they double, which bounds them without writes.
+  // Parents call this on linking, so dead links are swept here as they double.
   const { parentLinks } = proxyState
   if (parentLinks.size >= proxyState.sweepAt) {
     parentLinks.forEach((link) => {
@@ -593,8 +578,7 @@ const ensureVersionDefault: BuildingBlocks['ensureVersion'] = (
   return proxyState.version
 }
 
-// Without keys, the listener hears every write in the subtree; with keys,
-// only direct writes to them.
+// Without keys, it hears the whole subtree; with keys, only direct writes.
 const addListenerDefault: BuildingBlocks['addListener'] = (
   buildingBlocks,
   proxyState,
@@ -655,8 +639,7 @@ const createSnapshotDefault: BuildingBlocks['createSnapshot'] = (
     value: getObjectId(target),
     configurable: true,
   })
-  // Stored before the children are read, so that cycles and shared
-  // references resolve to it.
+  // Stored before the children, so that cycles and shared objects reuse it.
   proxyState.snapshot = [version, snap]
   for (const key of Reflect.ownKeys(target)) {
     // The state can hold another snapshot's brand, copied with its keys.
@@ -689,8 +672,7 @@ const createSnapshotDefault: BuildingBlocks['createSnapshot'] = (
         configurable: true,
       })
     } else {
-      // A getter is copied, so that it runs with the snapshot as `this`. A
-      // setter is left out, so a key with only a setter has neither.
+      // A getter runs with the snapshot as `this`; a setter is left out.
       Object.defineProperty(snap, key, {
         get:
           own.get &&
@@ -705,8 +687,7 @@ const createSnapshotDefault: BuildingBlocks['createSnapshot'] = (
   return snap
 }
 
-// Whether a set trap that returns true breaks a Proxy invariant of a
-// non-configurable key.
+// Whether returning true breaks a Proxy invariant of a non-configurable key.
 const refusesSet = (
   target: object,
   key: string | symbol,
@@ -746,8 +727,7 @@ const setTrap = (
 ): boolean => {
   const proxyState = targetStates.get(target) as ProxyState
   const { buildingBlocks } = proxyState
-  // Writing the value that is there is skipped, and returns what the Proxy
-  // invariants allow.
+  // Writing the current value is skipped, returning what the invariants allow.
   const hasPrev = !proxyState.initializing && Reflect.has(target, key)
   const prevValue = hasPrev ? Reflect.get(target, key, receiver) : undefined
   if (hasPrev && buildingBlocks.objectIs(buildingBlocks, prevValue, value)) {
@@ -757,7 +737,7 @@ const setTrap = (
   const isArray = Array.isArray(target)
   const prevLength = isArray ? (target as unknown[]).length : 0
   // A shorter length removes indices without this trap, so they are listed
-  // before the write.
+  // before the write, which throws for an invalid length.
   const removedIndices =
     isArray &&
     key === 'length' &&
@@ -784,8 +764,7 @@ const setTrap = (
     return !refusesSet(target, key, value)
   }
   let result = false
-  // A write can throw after changing an object that is itself a Proxy, so
-  // the bookkeeping runs then too, before the write's error is rethrown.
+  // A Proxy object can throw after changing, so the bookkeeping runs anyway.
   let failure: [unknown] | undefined
   try {
     result = Reflect.set(target, key, nextValue, receiver)
@@ -809,13 +788,11 @@ const setTrap = (
             nextDesc.value,
           ))) ||
       heldChanged(prevDesc, nextDesc)
-    // for a setter: the value written, or over another proxy, what that proxy
-    // linked
+    // for a setter: the value written, or what the inner proxy linked
     const written = stacked
       ? proxyStates.get(target)!.children.get(key)?.[0].proxy
       : nextValue
-    // A failed write that changed nothing the key holds, such as only its
-    // enumerability, keeps the link, except while initializing.
+    // A failed write that changed nothing held keeps its link.
     if (held || proxyState.initializing) {
       buildingBlocks.removeChild(buildingBlocks, proxyState, key)
       buildingBlocks.addChild(
@@ -841,16 +818,14 @@ const setTrap = (
     ) {
       keys.push(key)
     }
-    // Adding or removing a key, or changing its enumerability, changes what
-    // Object.keys lists.
+    // A key added or removed, or its enumerability, changes Object.keys.
     if (
       !prevDesc !== !nextDesc ||
       (prevDesc && prevDesc.enumerable !== nextDesc!.enumerable)
     ) {
       keys.push(OWN_KEYS)
     }
-    // An index added past the end lengthens an array without a write to
-    // `length`.
+    // An index past the end lengthens an array without a `length` write.
     if (
       isArray &&
       key !== 'length' &&
@@ -892,8 +867,7 @@ const deletePropertyTrap = (target: object, key: string | symbol): boolean => {
   const isArray = Array.isArray(target)
   const prevLength = isArray ? (target as unknown[]).length : 0
   let deleted = false
-  // What changed is read after the delete, since an object that is itself a
-  // Proxy can delete and return false, throw after deleting, or change the key.
+  // Read after the delete, since a Proxy object can misreport what it did.
   let failure: [unknown] | undefined
   try {
     deleted = Reflect.deleteProperty(target, key)
@@ -918,8 +892,7 @@ const deletePropertyTrap = (target: object, key: string | symbol): boolean => {
     if (ownKeysChanged) {
       keys.push(OWN_KEYS)
     }
-    // An object that is itself a Proxy can change the length, as by adding
-    // an index past the end.
+    // A Proxy object can change the length, as by adding an index.
     if (
       isArray &&
       key !== 'length' &&
@@ -1015,8 +988,7 @@ const proxyWithBuildingBlocks = <T extends object>(
 
 const getDefaultBuildingBlocks = () => defaultFinalBuildingBlocks
 
-// Called only for an object that has no proxy, so that otherwise the
-// enhancers don't run.
+// proxy() calls the returned function only for an object that has no proxy.
 const buildingBlocksFor = (options?: ProxyOption): (() => BuildingBlocks) => {
   const enhancers = options?.unstable_enhancers
   return enhancers?.length
@@ -1028,16 +1000,16 @@ const buildingBlocksFor = (options?: ProxyOption): (() => BuildingBlocks) => {
  * Creates a proxy of `baseObject` that tracks its writes, for `snapshot`,
  * `subscribe` and `useSnapshot`.
  *
- * The plain objects and arrays in it, and those written into it later, get
- * proxies too. An object marked with `ref`, and a built-in object such as a
- * `Map`, a `Date` or a `Promise`, is stored as it is. Storing a snapshot of
- * an object or an array throws. An object keeps the proxy of its first
- * creation.
+ * The objects and arrays in it, class instances included, and those written
+ * into it later, get proxies too. An object marked with `ref`, and a built-in
+ * object such as a `Map`, a `Date` or a `Promise`, is stored as it is.
+ * Storing a snapshot of an object or an array throws. An object keeps the
+ * proxy of its first creation.
  *
  * `options.unstable_enhancers` is an unstable API: enhancers that customize
- * the proxies that this call creates, and those of the plain objects written
- * into them later. The first entry runs first. It is ignored for an object
- * that has a proxy.
+ * the proxies that this call creates, and those of the objects written into
+ * them later. The first entry runs first. It is ignored for an object that
+ * has a proxy.
  *
  * @example
  * const state = proxy({ count: 0, user: { name: 'Ann' } })
@@ -1115,7 +1087,7 @@ export function subscribe<T extends object>(
 }
 
 /**
- * Runs `fn`, and calls each subscription that its writes notify once, when
+ * Runs `fn`, and calls once each subscription that its writes notify, when
  * the outermost `batch` returns. Returns what `fn` returns.
  *
  * The writes are visible to reads and `snapshot` at once. Errors thrown by

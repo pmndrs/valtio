@@ -12,7 +12,7 @@ import type { Snapshot } from './vanilla.js'
 type Key = string | symbol
 
 // What a read saw, as an entry in the log of the node it was made on.
-const VALUE = 0 // the own property of a key: its value, the proxy that its object stands for, a getter, or none
+const VALUE = 0 // a key's own value, the proxy it stands for, GETTER or NONE
 const IN = 1 // whether a key is in the node
 const OWN = 2 // whether a key is an own key of the node
 const KEYS = 3 // the list of own keys
@@ -20,8 +20,7 @@ const WHOLE = 4 // the whole node, whose snapshot must stay the same
 
 type Entry = readonly [kind: number, key?: Key]
 
-// A snapshot object and its proxy. Its reads are kept while the snapshot
-// object is used, which is while nothing under it changes.
+// A snapshot object and its proxy. Its reads last as long as the snapshot.
 type Node = {
   s: object // snapshot object
   p: object // live proxy
@@ -70,14 +69,12 @@ const isObject = (x: unknown): x is object =>
 const hasOwn = (obj: object, key: Key): boolean =>
   Object.prototype.hasOwnProperty.call(obj, key)
 
-// A snapshot's brand is read without a record. A snapshot just taken has no
-// other own symbol that its proxy lacks, so the first render finds it.
+// Found on the first snapshot, the only own symbol that its proxy lacks.
 let brand: Key | undefined
 
 // What an own getter is recorded as. It is never run to be compared.
 const GETTER = Symbol()
-// What a key that isn't an own key is recorded as, apart from one whose
-// value is undefined.
+// What a key that isn't an own key is recorded as.
 const NONE = Symbol()
 
 // Live state is read through descriptors, so that no getter of a proxy runs.
@@ -94,8 +91,7 @@ const isStale = (node: Node, [kind, key]: Entry): boolean => {
   switch (kind) {
     case VALUE: {
       const value = ownValue(p, key!)
-      // A getter defined anew is a different function, which the current
-      // snapshot shows, also through the development wrapper.
+      // A redefined getter is a new function, as the current snapshot shows.
       return (
         !Object.is(node.values.get(key!), value) ||
         (value === GETTER &&
@@ -105,8 +101,7 @@ const isStale = (node: Node, [kind, key]: Entry): boolean => {
     case IN:
       return node.ins.get(key!) !== Reflect.has(p, key!)
     case OWN:
-      // Object.keys, a spread and JSON.stringify read each key's descriptor,
-      // so a change of enumerability alone counts too.
+      // Object.keys and a spread read descriptors, so enumerability counts.
       return (
         node.owns.get(key!) !==
         Reflect.getOwnPropertyDescriptor(p, key!)?.enumerable
@@ -126,8 +121,7 @@ const bump = (hook: Hook) => {
   ;(hook.notify || hook.rerender)()
 }
 
-// After the first commit, a read that no commit installs, such as one in an
-// event handler, is subscribed and checked in a microtask.
+// After a commit, a late read is subscribed and checked in a microtask.
 const markDirty = (hook: Hook, node: Node) => {
   if (hook.installed !== -1) {
     hook.dirty.add(node)
@@ -174,13 +168,11 @@ const getNode = (hook: Hook, s: object, p: object): Node => {
       if (key === brand) {
         return Reflect.get(s, key, receiver)
       }
-      // A getter is recorded as GETTER, and an inherited key, such as a
-      // method, as NONE, so that replacing or shadowing them is seen.
+      // Recorded also for a getter or a method, so that replacing them is seen.
       const own = ownValue(s, key)
       if (!values.has(key)) {
         const live = isObject(own) && ownValue(p, key)
-        // Only the current snapshot of the proxy under the key stands for
-        // it. Anything else, such as a Date or a ref, is returned as it is.
+        // Only the proxy's current snapshot is tracked, and others are returned.
         const kid =
           own !== live &&
           isProxyObject(live) &&
@@ -195,8 +187,7 @@ const getNode = (hook: Hook, s: object, p: object): Node => {
         record(hook, node!, [VALUE, key])
       }
       if (own === GETTER || own === NONE) {
-        // A getter runs with the tracked object as `this`, so its reads are
-        // recorded too.
+        // A getter runs on the tracked object, so its reads are recorded too.
         return Reflect.get(s, key, receiver)
       }
       const kid = node!.kids.get(key)
@@ -251,8 +242,7 @@ const unsubscribeAll = (sub: Sub) => {
   sub.offWhole?.()
 }
 
-// Subscribes to the entries of the nodes that `from` reaches, and returns
-// whether a new one is stale. Without `prune`, it only adds late reads.
+// Subscribes to the reads under `from`, and returns whether a new one is stale.
 const install = (hook: Hook, from: Node[], prune: boolean): boolean => {
   const prev = hook.installed
   const id = prune ? ++hook.installs : prev
@@ -317,8 +307,7 @@ const install = (hook: Hook, from: Node[], prune: boolean): boolean => {
         : sub.presence
       w.whole ||= sub.whole
     }
-    // A subscription per key, kept while the key is read, so that a
-    // notification that a batch holds for it isn't dropped.
+    // A subscription per key, so that a notification held by a batch isn't lost.
     w.keys.forEach((key) => {
       if (!sub.keys.has(key)) {
         sub.keys.set(key, subscribe(p, hook.listener, { keys: [key] }))
@@ -332,8 +321,7 @@ const install = (hook: Hook, from: Node[], prune: boolean): boolean => {
         }
       })
     }
-    // Whether a key is there changes only with the own keys, so reading it,
-    // or Object.keys(), doesn't subscribe to each key's value.
+    // Presence changes only with the own keys, so it subscribes to those alone.
     sub.presence = w.presence
     if (!sub.presence.length !== !sub.offPresence) {
       sub.offPresence?.()
@@ -368,8 +356,7 @@ const uninstall = (hook: Hook) => {
   hook.committed = undefined
 }
 
-// Moves the counter if a read that isn't installed is stale, of a render
-// that hasn't committed, or a late read.
+// Moves the counter if a read that no commit installed is stale.
 const checkPending = (hook: Hook) => {
   if (hook.stale || (hook.root === hook.committed && !hook.dirty.size)) {
     return
@@ -433,8 +420,7 @@ const startRender = (hook: Hook, p: object): Node => {
   const root = getNode(hook, s, p)
   hook.root = root
   hook.stale = false
-  // A reused node whose reads no commit installs now, such as that of
-  // another proxy, has its reads subscribed like new ones.
+  // A reused node that no commit installs now has its reads subscribed anew.
   if (root.at !== hook.installed) {
     markDirty(hook, root)
   }
@@ -517,8 +503,7 @@ export function useSnapshot<T extends object>(proxyObject: T): Snapshot<T> {
   inRender = false
   const root = startRender(hook, proxyObject)
   useLayoutEffect(() => commit(hook, root))
-  // The subscriptions stay while Suspense hides the component, which cleans
-  // up layout effects only, so that a write can make it render again.
+  // Kept while Suspense hides it, so that a write can render it again.
   useEffect(() => () => uninstall(hook), [hook])
   if (process.env.NODE_ENV !== 'production') {
     // eslint-disable-next-line react-hooks/rules-of-hooks

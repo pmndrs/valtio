@@ -5,7 +5,7 @@ import { useSnapshot } from '../../react.js'
  * Returns an object that reads from `useSnapshot` during render, and from the
  * proxy elsewhere, such as in callbacks, which can write to it. The object is
  * new on each render, and the objects under it stay the same until they
- * change.
+ * change. It might not work with React Compiler.
  *
  * @example
  * export const store = proxy(initialState)
@@ -29,7 +29,7 @@ export function useProxy<T extends object>(proxy: T): T {
   let isRendering = true
   // eslint-disable-next-line react-hooks/immutability
   useLayoutEffect(() => {
-    // An intentional hack, which might not work with React Compiler
+    // An intentional hack
     // eslint-disable-next-line react-hooks/immutability, react-hooks/exhaustive-deps
     isRendering = false
   })

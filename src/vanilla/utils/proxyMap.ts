@@ -14,8 +14,7 @@ import {
   slotsOf,
 } from './collection.js'
 
-// In the state, so that a snapshot has its own. A key's id gives its slot in
-// `data`, and a slot its key. A slot isn't reused, so `data.length` is next.
+// In the state, so that a snapshot has its own. A slot isn't reused.
 type Lookup<K> = {
   size: number
   first: number

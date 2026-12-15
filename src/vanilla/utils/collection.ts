@@ -5,18 +5,15 @@ import {
   unstable_snapshotBrand as snapshotBrand,
 } from '../../vanilla.js'
 
-// An object that has Symbol.iterator isn't proxied, so a lookup stores that
-// key under this symbol.
+// For Symbol.iterator, since proxy() skips an object that has that key.
 const iteratorId = Symbol()
-// proxy() refuses an object that has the key of a snapshot's brand, and a
-// snapshot of the lookup has its own there, so the lookup uses this symbol.
+// For the brand's key, which proxy() refuses, and a lookup's snapshot holds.
 const brandId = Symbol()
 
-// An object, its proxy and its snapshots share an id. A primitive gets a
-// string that keeps the types apart, with NaN and -0 as a Map has them.
+// An object, its proxy and its snapshots share an id. Other values but
+// symbols get a string that keeps types apart, with NaN and -0 as in a Map.
 export const keyId = (key: unknown): string | symbol => {
-  // An object made by hand can hold any symbol under the brand, the brand
-  // itself included, so the id is escaped as a key is.
+  // A hand-made object can hold any symbol under the brand, so it is escaped.
   const id: unknown =
     (typeof key === 'object' && key !== null) || typeof key === 'function'
       ? getObjectId(key)
@@ -50,8 +47,7 @@ export const clearCollection = (collection: Collection): void => {
   }
 }
 
-// Before proxy(), so that the proxy has its final keys from the start, also
-// for a createProxy wrapper.
+// Before proxy(), so that the proxy has its final keys from the start.
 export const hideInternals = <T extends Collection>(collection: T): T =>
   Object.defineProperties(collection, {
     size: { enumerable: false },
@@ -62,8 +58,7 @@ export const hideInternals = <T extends Collection>(collection: T): T =>
     [Symbol.toStringTag]: { writable: false },
   })
 
-// Moves `lookup.first` past a deleted slot, only forward, so that each slot
-// is passed once.
+// Only forward, so that each slot is passed once.
 export const advanceFirst = ({ data, lookup }: Collection): void => {
   let first = lookup.first + 1
   while (first < data.length && !(first in data)) {
@@ -72,8 +67,8 @@ export const advanceFirst = ({ data, lookup }: Collection): void => {
   lookup.first = first
 }
 
-// As in a Map, an entry added during the iteration is visited, and one
-// deleted before its turn isn't. Unlike a Map, clearing ends the iteration.
+// As in a Map, an entry added during the iteration is visited, and one deleted
+// before its turn isn't. Unlike a Map, one added after a clear isn't.
 export function* slotsOf(collection: Collection): Generator<number> {
   const data = collection.data
   // so that reading only the first entry doesn't list the others
