@@ -3,7 +3,13 @@ import { act, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { batch, proxy, ref, snapshot, subscribe, useSnapshot } from 'valtio'
 import type { Unstable_Enhancer as Enhancer } from 'valtio'
-import { applyChanges, proxyMap, proxySet, subscribeKey } from 'valtio/utils'
+import {
+  applyChanges,
+  deepClone,
+  proxyMap,
+  proxySet,
+  subscribeKey,
+} from 'valtio/utils'
 
 describe('applyChanges', () => {
   it('should write only what differs', () => {
@@ -283,6 +289,20 @@ describe('applyChanges', () => {
     applyChanges(before, snap)
     expect(before.child).toBe(child)
     expect(child.count).toBe(0)
+  })
+
+  it('should merge data into a proxy marked with ref after it was stored', () => {
+    const state = proxy({ child: { count: 0, name: 'a' } })
+    const child = ref(state.child)
+    const data = deepClone(snapshot(state))
+    child.count = 1
+    const callback = vi.fn()
+    subscribe(state, callback)
+
+    applyChanges(state, data)
+    expect(state.child).toBe(child)
+    expect(child.count).toBe(0)
+    expect(callback).toHaveBeenCalledTimes(1)
   })
 
   it('should keep a collection that is marked with ref after it was stored', () => {
