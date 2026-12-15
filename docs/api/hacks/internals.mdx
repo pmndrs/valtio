@@ -46,7 +46,7 @@ An enhancer is `(buildingBlocks, globalState) => buildingBlocks`, typed `Unstabl
 
 ## The building blocks
 
-Each block that is a function gets the building blocks as its first argument, and calls the others through it. A wrapper calls the block it wraps with them, as in `blocks.createProxy(buildingBlocks, object)`. The blocks that a call passes include Valtio's own step around `notifyUpdate`, below.
+Each block that is a function gets the building blocks as its first argument, and calls the others through it. A wrapper calls the block it wraps with them, as in `blocks.createProxy(buildingBlocks, target)`. The blocks that a call passes include Valtio's own step around `notifyUpdate`, below.
 
 Each block has a contract: what a replacement keeps so that the rest of Valtio works. A wrapper that calls the block it wraps keeps it, unless it throws on its own. Valtio doesn't check a contract.
 

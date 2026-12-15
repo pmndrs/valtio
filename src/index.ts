@@ -16,7 +16,7 @@ export type {
   Unstable_Enhancer,
   Unstable_GlobalState,
   Unstable_ParentLink,
-  Unstable_ProxyOption,
+  Unstable_ProxyOptions,
   Unstable_ProxyState,
 } from './vanilla.js'
 export { trackKey, useSnapshot } from './react.js'

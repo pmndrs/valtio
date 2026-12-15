@@ -6,7 +6,7 @@ import {
 import type {
   Unstable_BuildingBlocks as BuildingBlocks,
   Unstable_Enhancer as Enhancer,
-  Unstable_ProxyOption as ProxyOption,
+  Unstable_ProxyOptions as ProxyOptions,
 } from '../../vanilla.js'
 import {
   advanceFirst,
@@ -135,7 +135,7 @@ type ProxySet<T> = InternalProxySet<T> & {
  */
 export function proxySet<T>(
   initialValues?: Iterable<T> | null,
-  options?: ProxyOption,
+  options?: ProxyOptions,
 ): ProxySet<T> {
   return createProxySet(initialValues, options?.unstable_enhancers)
 }

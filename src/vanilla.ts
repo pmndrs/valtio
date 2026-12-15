@@ -98,7 +98,7 @@ type GlobalState = Readonly<{
  * the others through it.
  */
 type BuildingBlocks = Readonly<{
-  createProxy: (buildingBlocks: BuildingBlocks, object: object) => object
+  createProxy: (buildingBlocks: BuildingBlocks, target: object) => object
   newProxy: (
     buildingBlocks: BuildingBlocks,
     target: object,
@@ -173,20 +173,20 @@ type Enhancer = (
   globalState: GlobalState,
 ) => BuildingBlocks
 
-type ProxyOption = { unstable_enhancers?: readonly Enhancer[] }
+type ProxyOptions = { unstable_enhancers?: readonly Enhancer[] }
 
 export type {
   BuildingBlocks as Unstable_BuildingBlocks,
   Enhancer as Unstable_Enhancer,
   GlobalState as Unstable_GlobalState,
   ParentLink as Unstable_ParentLink,
-  ProxyOption as Unstable_ProxyOption,
+  ProxyOptions as Unstable_ProxyOptions,
   ProxyState as Unstable_ProxyState,
 }
 
 const snapshotBrand: unique symbol = Symbol()
 
-const OWN_KEYS: unique symbol = Symbol()
+const ownKeysKey: unique symbol = Symbol()
 
 const globalState: GlobalState = Object.freeze({
   proxyStates: new WeakMap<object, ProxyState>(),
@@ -197,7 +197,7 @@ const globalState: GlobalState = Object.freeze({
   subscribedProxies: new Set<object>(),
   objectIds: new WeakMap<object, symbol>(),
   snapshotBrand,
-  ownKeysKey: OWN_KEYS,
+  ownKeysKey,
 })
 
 const { proxyStates, targetStates, refSet, versionHolder, objectIds } =
@@ -344,15 +344,15 @@ const snapshotError = () =>
 
 const createProxyDefault: BuildingBlocks['createProxy'] = (
   buildingBlocks,
-  object,
+  target,
 ) => {
-  if (hasOwn(object, snapshotBrand)) {
+  if (hasOwn(target, snapshotBrand)) {
     throw snapshotError()
   }
   const proxyState: ProxyState = {
-    target: object,
+    target,
     buildingBlocks,
-    proxy: object, // set below, once the Proxy is made
+    proxy: target, // set below, once the Proxy is made
     version: versionHolder[0],
     linked: false,
     initializing: true,
@@ -365,12 +365,12 @@ const createProxyDefault: BuildingBlocks['createProxy'] = (
   }
   const proxyObject = buildingBlocks.newProxy(
     buildingBlocks,
-    object,
+    target,
     buildingBlocks.handler,
   )
   proxyState.proxy = proxyObject
   // before initializing, since the traps find the state from the object
-  targetStates.set(object, proxyState)
+  targetStates.set(target, proxyState)
   proxyStates.set(proxyObject, proxyState)
   buildingBlocks.initializeProxy(buildingBlocks, proxyState)
   return proxyObject
@@ -417,11 +417,14 @@ const canProxyDefault: BuildingBlocks['canProxy'] = (_, x) =>
 
 const objectIsDefault: BuildingBlocks['objectIs'] = (_, a, b) => Object.is(a, b)
 
-const initializeIfFailed = (proxyState: ProxyState) => {
-  if (proxyState.initializeFailed) {
+// A proxy whose initialization failed is initialized again first.
+const getProxy = (target: object): object | undefined => {
+  const proxyState = targetStates.get(target)
+  if (proxyState?.initializeFailed) {
     const { buildingBlocks } = proxyState
     buildingBlocks.initializeProxy(buildingBlocks, proxyState)
   }
+  return proxyState?.proxy
 }
 
 const proxyChildDefault: BuildingBlocks['proxyChild'] = (
@@ -436,12 +439,7 @@ const proxyChildDefault: BuildingBlocks['proxyChild'] = (
   ) {
     return value
   }
-  const found = targetStates.get(value)
-  if (found) {
-    initializeIfFailed(found)
-    return found.proxy
-  }
-  return buildingBlocks.createProxy(buildingBlocks, value)
+  return getProxy(value) || buildingBlocks.createProxy(buildingBlocks, value)
 }
 
 // The child's subtree is linked too, so that its writes reach the parent.
@@ -617,6 +615,15 @@ const addListenerDefault: BuildingBlocks['addListener'] = (
   }
 }
 
+const createCurrentSnapshot = (proxyState: ProxyState): object => {
+  const { buildingBlocks } = proxyState
+  return buildingBlocks.createSnapshot(
+    buildingBlocks,
+    proxyState,
+    buildingBlocks.ensureVersion(buildingBlocks, proxyState),
+  )
+}
+
 const createSnapshotDefault: BuildingBlocks['createSnapshot'] = (
   _,
   proxyState,
@@ -659,15 +666,8 @@ const createSnapshotDefault: BuildingBlocks['createSnapshot'] = (
         entry && entry[0].proxy === own.value
           ? entry[0]
           : getChildState(own.value)
-      const childBlocks = childState?.buildingBlocks
       Object.defineProperty(snap, key, {
-        value: childState
-          ? childBlocks!.createSnapshot(
-              childBlocks!,
-              childState,
-              childBlocks!.ensureVersion(childBlocks!, childState),
-            )
-          : own.value,
+        value: childState ? createCurrentSnapshot(childState) : own.value,
         enumerable,
         configurable: true,
       })
@@ -823,7 +823,7 @@ const setTrap = (
       !prevDesc !== !nextDesc ||
       (prevDesc && prevDesc.enumerable !== nextDesc!.enumerable)
     ) {
-      keys.push(OWN_KEYS)
+      keys.push(ownKeysKey)
     }
     // An index past the end lengthens an array without a `length` write.
     if (
@@ -843,8 +843,8 @@ const setTrap = (
         removed = true
       }
     })
-    if (removed && !keys.includes(OWN_KEYS)) {
-      keys.push(OWN_KEYS)
+    if (removed && !keys.includes(ownKeysKey)) {
+      keys.push(ownKeysKey)
     }
     if (keys.length) {
       buildingBlocks.notifyUpdate(buildingBlocks, proxyState, keys)
@@ -890,7 +890,7 @@ const deletePropertyTrap = (target: object, key: string | symbol): boolean => {
     }
     const keys: (string | symbol)[] = held || ownKeysChanged ? [key] : []
     if (ownKeysChanged) {
-      keys.push(OWN_KEYS)
+      keys.push(ownKeysKey)
     }
     // A Proxy object can change the length, as by adding an index.
     if (
@@ -954,50 +954,16 @@ const defaultBuildingBlocks: BuildingBlocks = Object.freeze({
 
 const defaultFinalBuildingBlocks = withDelivery(defaultBuildingBlocks)
 
-// [a, b] is a(b(blocks)), as in Redux's compose.
-const composeBuildingBlocks = (
-  enhancers: readonly Enhancer[],
-): BuildingBlocks =>
-  withDelivery(
-    enhancers.reduceRight(
-      (buildingBlocks, enhancer) => enhancer(buildingBlocks, globalState),
-      defaultBuildingBlocks,
-    ),
-  )
-
-const proxyWithBuildingBlocks = <T extends object>(
-  baseObject: T,
-  getBuildingBlocks: () => BuildingBlocks,
-): T => {
-  if (!isObject(baseObject)) {
-    throw new Error('object required')
+const getProxyState = (proxyObject: object): ProxyState => {
+  const proxyState = proxyStates.get(proxyObject)
+  if (process.env.NODE_ENV !== 'production' && !proxyState) {
+    console.warn('Please use proxy object')
   }
-  if (typeof WeakRef === 'undefined') {
-    throw new Error(
-      'Valtio requires WeakRef. On React Native, use the New Architecture.',
-    )
-  }
-  const found = targetStates.get(baseObject)
-  if (found) {
-    initializeIfFailed(found)
-    return found.proxy as T
-  }
-  const buildingBlocks = getBuildingBlocks()
-  return buildingBlocks.createProxy(buildingBlocks, baseObject) as T
-}
-
-const getDefaultBuildingBlocks = () => defaultFinalBuildingBlocks
-
-// proxy() calls the returned function only for an object that has no proxy.
-const buildingBlocksFor = (options?: ProxyOption): (() => BuildingBlocks) => {
-  const enhancers = options?.unstable_enhancers
-  return enhancers?.length
-    ? () => composeBuildingBlocks(enhancers)
-    : getDefaultBuildingBlocks
+  return proxyState as ProxyState
 }
 
 /**
- * Creates a proxy of `baseObject` that tracks its writes, for `snapshot`,
+ * Creates a proxy of `target` that tracks its writes, for `snapshot`,
  * `subscribe` and `useSnapshot`.
  *
  * The objects and arrays that it holds as writable values, class instances
@@ -1020,10 +986,32 @@ const buildingBlocksFor = (options?: ProxyOption): (() => BuildingBlocks) => {
  * state.user.name = 'Bob'
  */
 export function proxy<T extends object>(
-  baseObject: T = {} as T,
-  options?: ProxyOption,
+  target: T = {} as T,
+  options?: ProxyOptions,
 ): T {
-  return proxyWithBuildingBlocks(baseObject, buildingBlocksFor(options))
+  if (!isObject(target)) {
+    throw new Error('object required')
+  }
+  if (typeof WeakRef === 'undefined') {
+    throw new Error(
+      'Valtio requires WeakRef. On React Native, use the New Architecture.',
+    )
+  }
+  const found = getProxy(target)
+  if (found) {
+    return found as T
+  }
+  const enhancers = options?.unstable_enhancers
+  const buildingBlocks = enhancers?.length
+    ? withDelivery(
+        // [a, b] is a(b(blocks)), as in Redux's compose.
+        enhancers.reduceRight(
+          (enhanced, enhancer) => enhancer(enhanced, globalState),
+          defaultBuildingBlocks,
+        ),
+      )
+    : defaultFinalBuildingBlocks
+  return buildingBlocks.createProxy(buildingBlocks, target) as T
 }
 
 /**
@@ -1071,17 +1059,14 @@ export function subscribe<T extends object>(
   if (keys !== undefined && !Array.isArray(keys)) {
     throw new Error('keys must be an array')
   }
-  const proxyState = proxyStates.get(proxyObject as object)
-  if (process.env.NODE_ENV !== 'production' && !proxyState) {
-    console.warn('Please use proxy object')
-  }
-  const { buildingBlocks } = proxyState as ProxyState
+  const proxyState = getProxyState(proxyObject)
+  const { buildingBlocks } = proxyState
   const subscription: Subscription = { callback, active: true }
   const removeListener = buildingBlocks.addListener(
     buildingBlocks,
-    proxyState as ProxyState,
+    proxyState,
     () => batchState.pending.add(subscription),
-    options && [...(keys || []), ...(options.ownKeys ? [OWN_KEYS] : [])],
+    options && [...(keys || []), ...(options.ownKeys ? [ownKeysKey] : [])],
   )
   return () => {
     subscription.active = false
@@ -1146,16 +1131,7 @@ const runBatch = <T>(fn: () => T, throwErrors: boolean): T => {
  * snapshot(state) === snap // true until state changes
  */
 export function snapshot<T extends object>(proxyObject: T): Snapshot<T> {
-  const proxyState = proxyStates.get(proxyObject as object)
-  if (process.env.NODE_ENV !== 'production' && !proxyState) {
-    console.warn('Please use proxy object')
-  }
-  const { buildingBlocks } = proxyState as ProxyState
-  return buildingBlocks.createSnapshot(
-    buildingBlocks,
-    proxyState as ProxyState,
-    buildingBlocks.ensureVersion(buildingBlocks, proxyState as ProxyState),
-  ) as Snapshot<T>
+  return createCurrentSnapshot(getProxyState(proxyObject)) as Snapshot<T>
 }
 
 /**
