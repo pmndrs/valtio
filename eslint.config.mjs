@@ -70,6 +70,7 @@ export default defineConfig(
         },
       ],
       '@typescript-eslint/no-explicit-any': 'off',
+      '@typescript-eslint/no-shadow': ['error', { allow: ['_'] }],
       '@typescript-eslint/no-unused-vars': [
         'error',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
@@ -96,12 +97,6 @@ export default defineConfig(
         'error',
         { fn: 'it', withinDescribe: 'it' },
       ],
-    },
-  },
-  {
-    files: ['src/vanilla/utils/proxyMap.ts', 'src/vanilla/utils/proxySet.ts'],
-    rules: {
-      '@typescript-eslint/no-unused-expressions': 'off',
     },
   },
   {

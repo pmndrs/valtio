@@ -10,7 +10,7 @@ import type { Snapshot } from '../../vanilla.js'
 
 type AnyObject = Record<string | symbol, unknown>
 
-const isObject = (x: unknown): x is AnyObject =>
+const isObject = (x: unknown): x is object =>
   typeof x === 'object' && x !== null
 
 const hasOwn = (obj: object, key: string | symbol): boolean =>
@@ -55,8 +55,8 @@ const hasAccessor = (obj: object | null, key: string | symbol): boolean => {
   return false
 }
 
-const isSnapshotOf = (snap: AnyObject, proxyObject: object): boolean =>
-  snap[snapshotBrand] === getObjectId(proxyObject)
+const isSnapshotOf = (snap: object, proxyObject: object): boolean =>
+  (snap as AnyObject)[snapshotBrand] === getObjectId(proxyObject)
 
 // The value is read from the descriptor, so that a getter doesn't run.
 const holdsSnapshotOf = (

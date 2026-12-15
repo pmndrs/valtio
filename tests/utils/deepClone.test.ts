@@ -78,7 +78,7 @@ describe('deepClone', () => {
   it('should throw for a function as its second argument', () => {
     const getRefSet = () => new WeakSet()
     expect(() => deepClone({}, getRefSet as any)).toThrow(
-      'deepClone() takes an options object',
+      'deepClone() no longer accepts a function',
     )
   })
 

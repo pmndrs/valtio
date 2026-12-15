@@ -478,7 +478,7 @@ describe('coalescing recipe from the subscribe docs', () => {
 
 describe('removed arguments', () => {
   const message =
-    'notifyInSync has been removed. subscribe() is synchronous. Use batch() to group notifications.'
+    'subscribe() no longer accepts notifyInSync. It is synchronous. Use batch() to group notifications.'
 
   it.each([true, false])('should throw for subscribe(p, cb, %s)', (value) => {
     const state = proxy({ count: 0 })
@@ -505,7 +505,7 @@ describe('removed arguments', () => {
   it('should throw for a boolean fourth argument of subscribeKey', () => {
     const state = proxy({ count: 0 })
     expect(() => (subscribeKey as any)(state, 'count', () => {}, true)).toThrow(
-      'notifyInSync has been removed. subscribeKey() is synchronous. Use batch() to group notifications.',
+      'subscribeKey() no longer accepts notifyInSync. It is synchronous. Use batch() to group notifications.',
     )
   })
 })

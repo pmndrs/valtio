@@ -29,7 +29,17 @@ export const keyId = (key: unknown): string | symbol => {
   return `${typeof id}:${id === 0 ? 0 : id}`
 }
 
-type Collection = { data: unknown[]; lookup: { size: number; first: number } }
+// In the state, so that a snapshot has its own. A slot isn't reused.
+type Collection = {
+  data: unknown[]
+  lookup: { size: number; first: number; [id: string | symbol]: unknown }
+}
+
+// A snapshot has the tag too, but isn't a proxy.
+export const isProxyCollection = (obj: object, tag: string): boolean =>
+  Symbol.toStringTag in obj &&
+  obj[Symbol.toStringTag] === tag &&
+  isProxyObject(obj)
 
 // A snapshot of a collection has its methods, which may only read.
 export const assertProxy = (collection: object): void => {
@@ -59,13 +69,53 @@ export const hideInternals = <T extends Collection>(collection: T): T =>
     [Symbol.toStringTag]: { writable: false },
   })
 
-// Only forward, so that each slot is passed once.
-export const advanceFirst = ({ data, lookup }: Collection): void => {
-  let first = lookup.first + 1
-  while (first < data.length && !(first in data)) {
-    first++
+// A map's lookup also holds the key of each slot, passed as `keyRef`.
+export const addEntry = (
+  { data, lookup }: Collection,
+  id: string | symbol,
+  value: unknown,
+  keyRef?: { key: unknown },
+): void => {
+  const slot = data.length
+  // The value is set first, because a snapshot makes it throw.
+  data[slot] = value
+  lookup[id] = slot
+  if (keyRef) {
+    lookup[slot] = keyRef
   }
-  lookup.first = first
+  lookup.size++
+}
+
+// A map passes `isMap`, so that the key of the slot is deleted too.
+export const deleteEntry = (
+  collection: Collection,
+  key: unknown,
+  isMap?: boolean,
+): boolean => {
+  assertProxy(collection)
+  const id = keyId(key)
+  const slot = collection.lookup[id] as number | undefined
+  if (slot === undefined) {
+    return false
+  }
+  batchAsWrite(() => {
+    const { data, lookup } = collection
+    delete data[slot]
+    delete lookup[id]
+    if (isMap) {
+      delete lookup[slot]
+    }
+    lookup.size--
+    // Only forward, so that each slot is passed once.
+    if (slot === lookup.first) {
+      let first = slot + 1
+      while (first < data.length && !(first in data)) {
+        first++
+      }
+      lookup.first = first
+    }
+  })
+  return true
 }
 
 // As in a Map, an entry added during the iteration is visited, and one deleted

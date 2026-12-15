@@ -1327,6 +1327,27 @@ describe('proxyMap index in state', () => {
     expect(map.size).toBe(0)
   })
 
+  it('should keep the last value of a key given twice, as a Map does', () => {
+    const map = proxyMap<string, number>([
+      ['a', 1],
+      ['b', 2],
+      ['a', 3],
+    ])
+    expect([...map]).toEqual([
+      ['a', 3],
+      ['b', 2],
+    ])
+    expect(map.size).toBe(2)
+  })
+
+  it('should not keep a deleted key in its index', () => {
+    const key = {}
+    const map = proxyMap([[key, 1]])
+    map.delete(key)
+    const { lookup } = map as unknown as { lookup: object }
+    expect(Reflect.ownKeys(lookup)).toEqual(['size', 'first'])
+  })
+
   it('should keep track of the first key across deletes', () => {
     const map = proxyMap<string, number>([
       ['a', 1],

@@ -907,7 +907,7 @@ describe('deepProxy – additional edge cases', () => {
 
   it('throws for a function as its second argument', () => {
     expect(() => deepProxy({}, unstable_isRef as any)).toThrow(
-      'unstable_deepProxy() takes an options object',
+      'unstable_deepProxy() no longer accepts a function',
     )
   })
 

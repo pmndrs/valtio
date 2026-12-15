@@ -296,8 +296,11 @@ describe('proxySet', () => {
           return (
             <>
               <div>size: {tracked.set.size}</div>
-              {valuesToDelete.map((value, index) => (
-                <button key={index} onClick={() => state.set.delete(value)}>
+              {valuesToDelete.map((valueToDelete, index) => (
+                <button
+                  key={index}
+                  onClick={() => state.set.delete(valueToDelete)}
+                >
                   {`delete ${index}`}
                 </button>
               ))}
