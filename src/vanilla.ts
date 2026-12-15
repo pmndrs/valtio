@@ -719,7 +719,14 @@ const createSnapshotDefault: BuildingBlocks['createSnapshot'] = (
     ) as PropertyDescriptor
     const enumerable = own.enumerable as boolean
     if ('value' in own) {
-      const childState = getChildState(own.value)
+      // The child that the write linked, so that the snapshot follows what
+      // is tracked: a proxy marked with ref() after it was stored here is
+      // still a child here, until the key gets another value.
+      const entry = proxyState.children.get(key)
+      const childState =
+        entry && entry[0].proxy === own.value
+          ? entry[0]
+          : getChildState(own.value)
       // A nested proxy's snapshot comes from its own building blocks.
       const childBlocks = childState?.buildingBlocks
       Object.defineProperty(snap, key, {
@@ -1234,7 +1241,10 @@ export function snapshot<T extends object>(proxyObject: T): Snapshot<T> {
  * Marks an object to be excluded from proxying
  *
  * Objects marked with ref will be kept as references in snapshots
- * instead of being deeply copied.
+ * instead of being deeply copied. The mark applies where a proxy is stored
+ * after the call: a parent that stored it before keeps it as a child, whose
+ * snapshot the parent's snapshots hold, until that key is deleted or gets
+ * another value.
  */
 export function ref<T extends object>(obj: T) {
   refSet.add(obj)

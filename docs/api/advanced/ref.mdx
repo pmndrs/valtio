@@ -62,6 +62,8 @@ const anotherParent = proxy({ child })
 // Changes to child do not notify anotherParent either.
 ```
 
+The mark applies where the proxy is stored after the call. A parent that stored the proxy before the call keeps tracking it, and its snapshots keep holding the child's snapshot, until that key is deleted or gets another value, for example when an array method moves the proxy. So mark a proxy before you store it.
+
 Subscribe to the child proxy separately when you need to observe its updates:
 
 ```js
@@ -71,6 +73,21 @@ subscribe(child, () => {
 ```
 
 Use `ref(existingProxy)` deliberately, because it affects how that proxy identity participates in later proxy composition.
+
+## Keeping a proxy out of one parent only
+
+To keep a proxy out of one parent and leave it tracked everywhere else, mark a box that holds it, not the proxy itself:
+
+```js
+const child = proxy({ count: 0 })
+const parent = proxy({ child: ref({ current: child }) })
+const anotherParent = proxy({ child })
+// Changes to child notify anotherParent, but not parent.
+
+snapshot(parent).child.current === child // true
+```
+
+Only `parent.child` holds the box, and `child` itself isn't marked. `deepClone` keeps the box, with the live `child` in it, as it keeps any object marked with `ref`.
 
 ## `ref` keeps what it is given
 
@@ -89,6 +106,14 @@ state.map = proxyMap(
   [...snapshot(source).map].map(([key, value]) => [key, deepClone(value)]),
 )
 ```
+
+`ref` marks the snapshot object itself, and a snapshot is shared: `snapshot()` returns the same object until its proxy changes, also inside the snapshots of its parents. So `ref(snapshot(state).item)` marks the `item` of the later snapshots of `state` too. `deepClone(snapshot(state))` then keeps that `item` uncopied, and `applyChanges` with a later snapshot assigns it as it is, so the state can get a read-only object back. And a `proxyMap` keyed by `state.item` no longer matches it, so `map.get(snapshot(state).item)` misses the entry. To keep a nested snapshot as it is, put it in a box:
+
+```js
+state.saved = ref({ current: snapshot(state).item })
+```
+
+When `state` is the root proxy, `state.history.push(ref(snapshot(state)))` marks no object of the later snapshots: the `push` changes `state`, so `snapshot(state)` returns a new object afterwards.
 
 ## Checking for a `ref`
 

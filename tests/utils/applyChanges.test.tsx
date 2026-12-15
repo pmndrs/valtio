@@ -3,7 +3,13 @@ import { act, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { batch, proxy, ref, snapshot, subscribe, useSnapshot } from 'valtio'
 import type { Unstable_Enhancer as Enhancer } from 'valtio'
-import { applyChanges, proxyMap, proxySet, subscribeKey } from 'valtio/utils'
+import {
+  applyChanges,
+  deepClone,
+  proxyMap,
+  proxySet,
+  subscribeKey,
+} from 'valtio/utils'
 
 describe('applyChanges', () => {
   it('should write only what differs', () => {
@@ -222,6 +228,136 @@ describe('applyChanges', () => {
     expect(state.child).not.toBe(child)
     expect(state.child.count).toBe(1)
     expect(callback).toHaveBeenCalledTimes(1)
+  })
+
+  it('should replace a proxy that is marked with ref with its own snapshot', () => {
+    const child = proxy({ count: 0 })
+    const state = proxy<{ child: { count: number } }>({ child: ref(child) })
+    const snap = snapshot(child)
+    child.count = 1
+    const callback = vi.fn()
+    subscribe(state, callback)
+
+    applyChanges(state, { child: snap })
+    expect(state.child).not.toBe(child)
+    expect(state.child.count).toBe(0)
+    expect(child.count).toBe(1)
+    expect(callback).toHaveBeenCalledTimes(1)
+  })
+
+  it('should replace a proxy that is marked with ref with the snapshot of another proxy', () => {
+    const child = proxy({ count: 0 })
+    const other = proxy({ count: 1 })
+    const state = proxy<{ child: { count: number } }>({ child: ref(child) })
+
+    applyChanges(state, { child: snapshot(other) })
+    expect(state.child).not.toBe(child)
+    expect(state.child).not.toBe(other)
+    expect(state.child.count).toBe(1)
+    expect(child.count).toBe(0)
+  })
+
+  it('should keep a proxy that is marked with ref after it was stored', () => {
+    const state = proxy({ child: { count: 0 }, other: 0 })
+    const child = ref(state.child)
+    const snap = snapshot(state)
+    state.other = 1
+    child.count = 1
+
+    applyChanges(state, snap)
+    expect(state.child).toBe(child)
+    expect(child.count).toBe(0)
+    expect(state.other).toBe(0)
+  })
+
+  it('should merge into a proxy marked with ref only where it was stored before the mark', () => {
+    const child = proxy({ count: 0 })
+    const before = proxy({ child })
+    ref(child)
+    const after = proxy({ child })
+    const snap = snapshot(before)
+    child.count = 1
+    const onAfter = vi.fn()
+    subscribe(after, onAfter)
+
+    applyChanges(after, snap)
+    expect(after.child).not.toBe(child)
+    expect(after.child.count).toBe(0)
+    expect(child.count).toBe(1)
+    expect(onAfter).toHaveBeenCalledTimes(1)
+
+    applyChanges(before, snap)
+    expect(before.child).toBe(child)
+    expect(child.count).toBe(0)
+  })
+
+  it('should merge data into a proxy marked with ref after it was stored', () => {
+    const state = proxy({ child: { count: 0, name: 'a' } })
+    const child = ref(state.child)
+    const data = deepClone(snapshot(state))
+    child.count = 1
+    const callback = vi.fn()
+    subscribe(state, callback)
+
+    applyChanges(state, data)
+    expect(state.child).toBe(child)
+    expect(child.count).toBe(0)
+    expect(callback).toHaveBeenCalledTimes(1)
+  })
+
+  it('should not merge into a proxy marked with ref before it was stored under a read-only key', () => {
+    const child = ref(proxy({ count: 0 }))
+    const base = { child }
+    Object.defineProperty(base, 'child', { writable: false })
+    const state = proxy(base)
+    snapshot(state)
+
+    applyChanges(state, { child: { count: 1 } })
+    expect(state.child).toBe(child)
+    expect(child.count).toBe(0)
+  })
+
+  it('should not merge into a proxy marked with ref before it was stored, also with a snapshot that is stale', () => {
+    const child = ref(proxy({ count: 0 }))
+    const state = proxy({} as { child: { count: number } })
+    snapshot(state)
+    // not tracked, so the snapshot stays as it was
+    Object.defineProperty(state, 'child', {
+      value: child,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    })
+
+    applyChanges(state, { child: { count: 1 } })
+    expect(state.child).not.toBe(child)
+    expect(state.child.count).toBe(1)
+    expect(child.count).toBe(0)
+  })
+
+  it('should keep a collection that is marked with ref after it was stored', () => {
+    const state = proxy({ map: proxyMap([['a', 1]]), count: 0 })
+    const map = ref(state.map)
+    const snap = snapshot(state)
+    state.count = 1
+
+    applyChanges(state, snap)
+    expect(state.map).toBe(map)
+    expect(state.count).toBe(0)
+  })
+
+  it('should throw for a changed collection that is marked with ref after it was stored', () => {
+    const state = proxy({ map: proxyMap([['a', 1]]), count: 0 })
+    const map = ref(state.map)
+    const snap = snapshot(state)
+    map.set('a', 2)
+    state.count = 1
+
+    expect(() => applyChanges(state, snap)).toThrow(
+      'applyChanges() cannot apply a snapshot of a proxyMap or proxySet',
+    )
+    expect(state.map).toBe(map)
+    expect(state.count).toBe(1)
   })
 
   it('should replace a collection that gets plain data', () => {
