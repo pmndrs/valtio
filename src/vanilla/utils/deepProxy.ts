@@ -15,8 +15,9 @@ const isObject = (x: unknown): x is object =>
  * those marked with `ref`. A custom `isRef` replaces the default, so call
  * `unstable_isRef` in it to leave those uncopied too. Under a writable key, an
  * uncopied object is stored as `proxy` stores any value: an object that
- * `proxy` stores as it is, such as a `Date` or a `Map`, stays as it is, a
- * snapshot throws, and another object gets a proxy, made of the object itself.
+ * `proxy` stores as it is, such as a `Date`, a `Map` or a snapshot of a
+ * `proxyMap`, stays as it is, another snapshot throws, and another object
+ * gets a proxy, made of the object itself.
  *
  * Each proxy, `proxyMap` and `proxySet` that it makes gets
  * `options.unstable_enhancers`.
