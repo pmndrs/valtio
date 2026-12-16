@@ -13,10 +13,10 @@ const isObject = (x: unknown): x is object =>
  * An object reached more than once, also through a cycle, is copied once, so
  * the copy has the same shape. Objects for which `options.isRef` returns true
  * are kept as they are, by default those marked with `ref`. A copy of a
- * `proxyMap` or `proxySet` keeps its lookup, which isn't rebuilt for the
- * copies of its objects: an object key or member is found by the original,
- * not by its copy. Its methods that write throw, so create a new one from its
- * entries.
+ * `proxyMap` holds the original keys. A copy of a `proxySet` keeps its lookup,
+ * which isn't rebuilt for the copies of its members, so an object member is
+ * found by the original, not by its copy. The methods that write of either
+ * copy throw, so create a new one from its entries.
  *
  * @example
  * import { deepClone } from 'valtio/utils'
