@@ -1,8 +1,4 @@
-import {
-  unstable_batchAsWrite as batchAsWrite,
-  proxy,
-  ref,
-} from '../../vanilla.js'
+import { proxy, ref } from '../../vanilla.js'
 import type { Unstable_ProxyOptions as ProxyOptions } from '../../vanilla.js'
 import {
   addEntry,
@@ -84,7 +80,7 @@ export function proxyMap<K, V>(
     },
     set(key: K, value: V) {
       assertProxy(this)
-      batchAsWrite(() => setEntry(this, key, value))
+      setEntry(this, key, value)
       return this
     },
     delete(key: K) {

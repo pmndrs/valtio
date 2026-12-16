@@ -1,8 +1,4 @@
-import {
-  unstable_batchAsWrite as batchAsWrite,
-  isProxyObject,
-  proxy,
-} from '../../vanilla.js'
+import { isProxyObject, proxy } from '../../vanilla.js'
 import type {
   Unstable_BuildingBlocks as BuildingBlocks,
   Unstable_Enhancer as Enhancer,
@@ -161,7 +157,7 @@ function createProxySet<T>(
     },
     add(value: T) {
       assertProxy(this)
-      batchAsWrite(() => addMember(this, value))
+      addMember(this, value)
       return this
     },
     delete(value: T) {

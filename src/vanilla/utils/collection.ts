@@ -76,14 +76,16 @@ export const addEntry = (
   value: unknown,
   keyRef?: { key: unknown },
 ): void => {
-  const slot = data.length
-  // The value is set first, because a snapshot makes it throw.
-  data[slot] = value
-  lookup[id] = slot
-  if (keyRef) {
-    lookup[slot] = keyRef
-  }
-  lookup.size++
+  batchAsWrite(() => {
+    const slot = data.length
+    // The value is set first, because a snapshot makes it throw.
+    data[slot] = value
+    lookup[id] = slot
+    if (keyRef) {
+      lookup[slot] = keyRef
+    }
+    lookup.size++
+  })
 }
 
 // A map passes `isMap`, so that the key of the slot is deleted too.
