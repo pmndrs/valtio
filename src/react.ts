@@ -110,7 +110,10 @@ const isStale = (node: Node, entry: Entry): boolean => {
       )
     case KEYS: {
       const prev = node.ownKeys!
-      const next = Reflect.ownKeys(proxyObject)
+      // The state can hold another snapshot's brand, which prev leaves out.
+      const next = Reflect.ownKeys(proxyObject).filter(
+        (key) => key !== snapshotBrand,
+      )
       return prev.length !== next.length || prev.some((k, i) => k !== next[i])
     }
     default:
