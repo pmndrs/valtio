@@ -839,6 +839,31 @@ describe('unstable_enhancers', () => {
     expect(snapshot(outer).value).toEqual({ n: 1 })
   })
 
+  it('keeps the child of a setter through a proxy of a proxy when the outer objectIs skips a write', () => {
+    const byContents: Enhancer = (blocks) => ({
+      ...blocks,
+      objectIs: (_, a, b) => JSON.stringify(a) === JSON.stringify(b),
+    })
+    let stored: { n: number } | undefined
+    const inner = proxy({
+      get value() {
+        return stored
+      },
+      set value(v) {
+        stored = v
+      },
+    })
+    const outer = proxy(inner, { unstable_enhancers: [byContents] })
+    outer.value = { n: 0 }
+    const child = outer.value!
+    outer.value = proxy({ n: 0 })
+    expect(outer.value).toBe(child)
+    const callback = vi.fn()
+    subscribe(outer, callback)
+    child.n++
+    expect(callback).toHaveBeenCalledTimes(1)
+  })
+
   it('compares a value through a proxy of a proxy with the outer objectIs', () => {
     const never: Enhancer = (blocks) => ({ ...blocks, objectIs: () => false })
     const outer = proxy(proxy({ a: 1 }, { unstable_enhancers: [never] }), {
