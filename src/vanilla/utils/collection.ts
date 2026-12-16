@@ -71,12 +71,15 @@ export const hideInternals = <T extends Collection>(collection: T): T =>
 
 // A map's lookup also holds the key of each slot, passed as `keyRef`.
 export const addEntry = (
-  { data, lookup }: Collection,
+  collection: Collection,
   id: string | symbol,
   value: unknown,
   keyRef?: { key: unknown },
 ): void => {
+  // The internals are read in the batch too, since a get trap of an enhancer
+  // may write.
   batchAsWrite(() => {
+    const { data, lookup } = collection
     const slot = data.length
     // The value is set first, because a snapshot makes it throw.
     data[slot] = value

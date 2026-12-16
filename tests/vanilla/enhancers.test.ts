@@ -400,6 +400,35 @@ describe('unstable_enhancers', () => {
     expect(seen).toEqual([0])
   })
 
+  it('delivers a write that a get trap makes while a proxyMap or proxySet entry is added after the entry', () => {
+    const audit = proxy({ count: 0 })
+    const countOnRead: Enhancer = (blocks) => ({
+      ...blocks,
+      handler: {
+        ...blocks.handler,
+        get(target, key, receiver) {
+          if (key === 'data') {
+            audit.count++
+          }
+          return blocks.handler.get
+            ? blocks.handler.get(target, key, receiver)
+            : Reflect.get(target, key, receiver)
+        },
+      },
+    })
+    const map = proxyMap<string, number>([], {
+      unstable_enhancers: [countOnRead],
+    })
+    const set = proxySet<string>([], { unstable_enhancers: [countOnRead] })
+    const seen: number[] = []
+    subscribe(audit, () => {
+      seen.push(map.size + set.size)
+    })
+    map.set('a', 1)
+    set.add('a')
+    expect(seen).toEqual([1, 2])
+  })
+
   it('retries a failed initialization through initializeProxy alone', () => {
     const created = vi.fn()
     const initialized = vi.fn()
