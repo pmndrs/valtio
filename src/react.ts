@@ -116,7 +116,7 @@ const isStale = (node: Node, entry: Entry): boolean => {
       )
       return prev.length !== next.length || prev.some((k, i) => k !== next[i])
     }
-    default:
+    case WHOLE:
       return snapshot(proxyObject) !== node.snap
   }
 }
