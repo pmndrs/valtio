@@ -1000,11 +1000,12 @@ const buildingBlocksFor = (options?: ProxyOption): (() => BuildingBlocks) => {
  * Creates a proxy of `baseObject` that tracks its writes, for `snapshot`,
  * `subscribe` and `useSnapshot`.
  *
- * The objects and arrays in it, class instances included, and those written
- * into it later, get proxies too, except those under a key that is read-only
- * when the proxy is created, which stay as they are. An object marked with
- * `ref`, an iterable object other than an array, such as a `Map`, and a
- * built-in object such as a `Date` or a `Promise`, are stored as they are.
+ * The objects and arrays that it holds as writable values, class instances
+ * included, and those written into it later, get proxies too. Those under a
+ * read-only key or a getter when the proxy is created stay as they are. An
+ * object marked with `ref`, an iterable object other than an array, such as a
+ * `Map`, and a built-in object such as a `Date` or a `Promise`, are stored as
+ * they are.
  * Storing a snapshot of an object or an array throws. An object keeps the
  * proxy of its first creation.
  *
