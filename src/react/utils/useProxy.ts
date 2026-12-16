@@ -26,10 +26,11 @@ export function useProxy<T extends object>(proxy: T): T {
   }
   const tracked = useSnapshot(proxy) as T
 
+  // A variable per render, not a ref, so that the object of a committed render
+  // reads from the proxy even while a later render runs.
   let isRendering = true
   // eslint-disable-next-line react-hooks/immutability
   useLayoutEffect(() => {
-    // An intentional hack
     // eslint-disable-next-line react-hooks/immutability, react-hooks/exhaustive-deps
     isRendering = false
   })

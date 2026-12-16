@@ -134,7 +134,7 @@ export function devtools<T extends object>(
       (enabled ?? process.env.NODE_ENV !== 'production') &&
       window.__REDUX_DEVTOOLS_EXTENSION__
   } catch {
-    // ignored
+    // no `window` outside a browser
   }
   if (!extension) {
     if (process.env.NODE_ENV !== 'production' && enabled) {
