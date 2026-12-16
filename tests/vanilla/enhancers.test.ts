@@ -589,6 +589,31 @@ describe('unstable_enhancers', () => {
     expect(enhancer).not.toHaveBeenCalled()
   })
 
+  it('returns the proxy that reading the options creates', () => {
+    const enhancer = vi.fn<Enhancer>((blocks) => blocks)
+    const obj = { n: 0 }
+    let created: object | undefined
+    const state = proxy(obj, {
+      get unstable_enhancers() {
+        created = proxy(obj)
+        return [enhancer]
+      },
+    })
+    expect(state).toBe(created)
+
+    const other = { n: 0 }
+    const enhancers = new Proxy([enhancer], {
+      get: (target, key, receiver) => {
+        if (key === 'length') {
+          created = proxy(other)
+        }
+        return Reflect.get(target, key, receiver)
+      },
+    })
+    expect(proxy(other, { unstable_enhancers: enhancers })).toBe(created)
+    expect(enhancer).not.toHaveBeenCalled()
+  })
+
   it('keeps a snapshot fresh after a visit wrapper writes to a child shared under two keys', () => {
     let written = false
     const writeOnce: Enhancer = (blocks) => ({

@@ -4,7 +4,7 @@ import {
   proxy,
   ref,
 } from '../../vanilla.js'
-import type { Unstable_ProxyOption as ProxyOption } from '../../vanilla.js'
+import type { Unstable_ProxyOptions as ProxyOptions } from '../../vanilla.js'
 import {
   advanceFirst,
   assertProxy,
@@ -57,7 +57,7 @@ export const isProxyMap = (obj: object): boolean => {
  */
 export function proxyMap<K, V>(
   entries?: Iterable<[K, V]> | undefined | null,
-  options?: ProxyOption,
+  options?: ProxyOptions,
 ) {
   const initialData: Array<V> = []
   const initialLookup: Lookup<K> = { size: 0, first: 0 }
