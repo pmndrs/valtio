@@ -17,24 +17,8 @@ import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { describe, expect, it, vi } from 'vitest'
 import { batch, proxy, ref, subscribe, useSnapshot } from 'valtio'
-import type { Unstable_GlobalState as GlobalState } from 'valtio'
+import { getGlobalState } from '../test-utils.js'
 
-// The global state, which an enhancer gets as its second argument.
-const getGlobalState = (): GlobalState => {
-  let globalState: GlobalState | undefined
-  proxy(
-    {},
-    {
-      unstable_enhancers: [
-        (blocks, state) => {
-          globalState = state
-          return blocks
-        },
-      ],
-    },
-  )
-  return globalState!
-}
 const globalState = getGlobalState()
 
 // Counts snapshot() calls, also those that valtio/react makes, which import

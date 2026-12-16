@@ -1,24 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { batch, proxy, snapshot, subscribe } from 'valtio'
-import type { Unstable_GlobalState as GlobalState } from 'valtio'
 import { subscribeKey } from 'valtio/utils'
+import { getGlobalState } from '../test-utils.js'
 
-// The global state, which an enhancer gets as its second argument.
-const getGlobalState = (): GlobalState => {
-  let globalState: GlobalState | undefined
-  proxy(
-    {},
-    {
-      unstable_enhancers: [
-        (blocks, state) => {
-          globalState = state
-          return blocks
-        },
-      ],
-    },
-  )
-  return globalState!
-}
 const globalState = getGlobalState()
 
 describe('subscribeKey', () => {

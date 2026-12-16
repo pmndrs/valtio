@@ -377,6 +377,58 @@ describe('unstable_enhancers', () => {
     expect(created).toContainEqual({ n: 4 })
   })
 
+  it('delivers the replacement of a proxyMap value within the set trap, as an assignment', () => {
+    const audit = proxy({ count: 0 })
+    const countAfterWrite: Enhancer = (blocks) => ({
+      ...blocks,
+      handler: {
+        ...blocks.handler,
+        set(target, key, value, receiver) {
+          const result = blocks.handler.set!(target, key, value, receiver)
+          audit.count++
+          return result
+        },
+      },
+    })
+    const map = proxyMap([['a', 1]], { unstable_enhancers: [countAfterWrite] })
+    const seen: number[] = []
+    subscribe(map, () => {
+      seen.push(audit.count)
+    })
+    audit.count = 0
+    map.set('a', 2)
+    expect(seen).toEqual([0])
+  })
+
+  it('delivers a write that a get trap makes while a proxyMap or proxySet entry is added after the entry', () => {
+    const audit = proxy({ count: 0 })
+    const countOnRead: Enhancer = (blocks) => ({
+      ...blocks,
+      handler: {
+        ...blocks.handler,
+        get(target, key, receiver) {
+          if (key === 'data') {
+            audit.count++
+          }
+          return blocks.handler.get
+            ? blocks.handler.get(target, key, receiver)
+            : Reflect.get(target, key, receiver)
+        },
+      },
+    })
+    const map = proxyMap<string, number>([], {
+      unstable_enhancers: [countOnRead],
+    })
+    const set = proxySet<string>([], { unstable_enhancers: [countOnRead] })
+    const seen: number[] = []
+    subscribe(audit, () => {
+      seen.push(map.size + set.size)
+    })
+    map.set('a', 1)
+    set.add('a')
+    expect(seen).toEqual([1, 2])
+  })
+
   it('retries a failed initialization through initializeProxy alone', () => {
     const created = vi.fn()
     const initialized = vi.fn()

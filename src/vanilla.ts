@@ -1054,7 +1054,7 @@ export function subscribe<T extends object>(
 ): () => void {
   if (typeof options === 'boolean') {
     throw new Error(
-      'notifyInSync has been removed. subscribe() is synchronous. Use batch() to group notifications.',
+      'subscribe() no longer accepts notifyInSync. It is synchronous. Use batch() to group notifications.',
     )
   }
   const keys = options?.keys

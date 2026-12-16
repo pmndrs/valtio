@@ -28,7 +28,7 @@ export function deepClone<T>(
 ): T {
   if (typeof options === 'function') {
     throw new Error(
-      'deepClone() takes an options object. Pass isRef as deepClone(obj, { isRef }).',
+      'deepClone() no longer accepts a function. Pass isRef as deepClone(obj, { isRef }).',
     )
   }
   const isRef = options?.isRef || unstable_isRef

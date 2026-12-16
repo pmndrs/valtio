@@ -1,20 +1,16 @@
-import {
-  unstable_batchAsWrite as batchAsWrite,
-  isProxyObject,
-  proxy,
-  ref,
-} from '../../vanilla.js'
+import { proxy, ref } from '../../vanilla.js'
 import type { Unstable_ProxyOptions as ProxyOptions } from '../../vanilla.js'
 import {
-  advanceFirst,
+  addEntry,
   assertProxy,
   clearCollection,
+  deleteEntry,
   hideInternals,
+  isProxyCollection,
   keyId,
   slotsOf,
 } from './collection.js'
 
-// In the state, so that a snapshot has its own. A slot isn't reused.
 type Lookup<K> = {
   size: number
   first: number
@@ -28,15 +24,25 @@ type InternalProxyObject<K, V> = Map<K, V> & {
   toJSON: () => Map<K, V>
 }
 
+const setEntry = <K, V>(
+  map: InternalProxyObject<K, V>,
+  key: K,
+  value: V,
+): void => {
+  const id = keyId(key)
+  const slot = map.lookup[id] as number | undefined
+  if (slot === undefined) {
+    addEntry(map, id, value, ref({ key }))
+  } else {
+    map.data[slot] = value
+  }
+}
+
 /**
  * Returns whether `obj` is a `proxyMap`. A snapshot of one isn't.
  */
-export const isProxyMap = (obj: object): boolean => {
-  return (
-    Symbol.toStringTag in obj &&
-    obj[Symbol.toStringTag] === 'Map' &&
-    isProxyObject(obj)
-  )
+export function isProxyMap(obj: object): boolean {
+  return isProxyCollection(obj, 'Map')
 }
 
 /**
@@ -59,31 +65,9 @@ export function proxyMap<K, V>(
   entries?: Iterable<[K, V]> | undefined | null,
   options?: ProxyOptions,
 ) {
-  const initialData: Array<V> = []
-  const initialLookup: Lookup<K> = { size: 0, first: 0 }
-
-  if (entries) {
-    if (typeof entries[Symbol.iterator] !== 'function') {
-      throw new TypeError(
-        'proxyMap:\n\tinitial state must be iterable\n\t\ttip: structure should be [[key, value]]',
-      )
-    }
-    for (const [key, value] of entries) {
-      const id = keyId(key)
-      let slot = initialLookup[id] as number | undefined
-      if (slot === undefined) {
-        slot = initialData.length
-        initialLookup[id] = slot
-        initialLookup[slot] = ref({ key })
-        initialLookup.size++
-      }
-      initialData[slot] = value
-    }
-  }
-
-  const vObject: InternalProxyObject<K, V> = {
-    data: initialData,
-    lookup: initialLookup,
+  const target: InternalProxyObject<K, V> = {
+    data: [],
+    lookup: { size: 0, first: 0 },
     get size() {
       return this.lookup.size
     },
@@ -96,39 +80,11 @@ export function proxyMap<K, V>(
     },
     set(key: K, value: V) {
       assertProxy(this)
-      const id = keyId(key)
-      const slot = this.lookup[id] as number | undefined
-      if (slot === undefined) {
-        batchAsWrite(() => {
-          const newSlot = this.data.length
-          // The value is set first, because a snapshot makes it throw.
-          this.data[newSlot] = value
-          this.lookup[id] = newSlot
-          this.lookup[newSlot] = ref({ key })
-          this.lookup.size++
-        })
-      } else {
-        this.data[slot] = value
-      }
+      setEntry(this, key, value)
       return this
     },
     delete(key: K) {
-      assertProxy(this)
-      const id = keyId(key)
-      const slot = this.lookup[id] as number | undefined
-      if (slot === undefined) {
-        return false
-      }
-      batchAsWrite(() => {
-        delete this.data[slot]
-        delete this.lookup[id]
-        delete this.lookup[slot]
-        this.lookup.size--
-        if (slot === this.lookup.first) {
-          advanceFirst(this)
-        }
-      })
-      return true
+      return deleteEntry(this, key, true)
     },
     clear() {
       clearCollection(this)
@@ -169,7 +125,18 @@ export function proxyMap<K, V>(
     },
   }
 
-  const proxyMapObject = proxy(hideInternals(vObject), options)
+  if (entries) {
+    if (typeof entries[Symbol.iterator] !== 'function') {
+      throw new TypeError(
+        'proxyMap:\n\tinitial state must be iterable\n\t\ttip: structure should be [[key, value]]',
+      )
+    }
+    for (const [key, value] of entries) {
+      setEntry(target, key, value)
+    }
+  }
+
+  const proxyMapObject = proxy(hideInternals(target), options)
   return Object.seal(proxyMapObject) as unknown as Map<K, V> & {
     $$valtioSnapshot: Omit<Map<K, V>, 'set' | 'delete' | 'clear'>
   }

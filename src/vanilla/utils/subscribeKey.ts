@@ -29,7 +29,7 @@ export function subscribeKey<T extends object, K extends keyof T>(
   // eslint-disable-next-line prefer-rest-params
   if (typeof arguments[3] === 'boolean') {
     throw new Error(
-      'notifyInSync has been removed. subscribeKey() is synchronous. Use batch() to group notifications.',
+      'subscribeKey() no longer accepts notifyInSync. It is synchronous. Use batch() to group notifications.',
     )
   }
   const propertyKey =

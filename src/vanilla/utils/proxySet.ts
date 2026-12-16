@@ -1,23 +1,20 @@
-import {
-  unstable_batchAsWrite as batchAsWrite,
-  isProxyObject,
-  proxy,
-} from '../../vanilla.js'
+import { isProxyObject, proxy } from '../../vanilla.js'
 import type {
   Unstable_BuildingBlocks as BuildingBlocks,
   Unstable_Enhancer as Enhancer,
   Unstable_ProxyOptions as ProxyOptions,
 } from '../../vanilla.js'
 import {
-  advanceFirst,
+  addEntry,
   assertProxy,
   clearCollection,
+  deleteEntry,
   hideInternals,
+  isProxyCollection,
   keyId,
   slotsOf,
 } from './collection.js'
 
-// In the state, so that a snapshot has its own. A slot isn't reused.
 type Lookup = {
   size: number
   first: number
@@ -46,12 +43,15 @@ type InternalProxySet<T> = Set<T> & {
 /**
  * Returns whether `obj` is a `proxySet`. A snapshot of one isn't.
  */
-export const isProxySet = (obj: object): boolean => {
-  return (
-    Symbol.toStringTag in obj &&
-    obj[Symbol.toStringTag] === 'Set' &&
-    isProxyObject(obj)
-  )
+export function isProxySet(obj: object): boolean {
+  return isProxyCollection(obj, 'Set')
+}
+
+const addMember = <T>(set: InternalProxySet<T>, value: T): void => {
+  const id = keyId(value)
+  if (set.lookup[id] === undefined) {
+    addEntry(set, id, value)
+  }
 }
 
 const asIterable = <U>(other: RSetLike<U> | Set<U>): Iterable<U> => {
@@ -146,26 +146,9 @@ function createProxySet<T>(
   // the blocks that a set operation passes on
   buildingBlocks?: BuildingBlocks,
 ): ProxySet<T> {
-  const initialData: T[] = []
-  const initialLookup: Lookup = { size: 0, first: 0 }
-
-  if (initialValues) {
-    if (typeof initialValues[Symbol.iterator] !== 'function') {
-      throw new TypeError('not iterable')
-    }
-    for (const value of initialValues) {
-      const id = keyId(value)
-      if (initialLookup[id] === undefined) {
-        initialLookup[id] = initialData.length
-        initialLookup.size++
-        initialData.push(value)
-      }
-    }
-  }
-
-  const vObject: InternalProxySet<T> = {
-    data: initialData,
-    lookup: initialLookup,
+  const target: InternalProxySet<T> = {
+    data: [],
+    lookup: { size: 0, first: 0 },
     get size() {
       return this.lookup.size
     },
@@ -174,34 +157,11 @@ function createProxySet<T>(
     },
     add(value: T) {
       assertProxy(this)
-      const id = keyId(value)
-      if (this.lookup[id] === undefined) {
-        batchAsWrite(() => {
-          const slot = this.data.length
-          // The value is set first, because a snapshot makes it throw.
-          this.data[slot] = value
-          this.lookup[id] = slot
-          this.lookup.size++
-        })
-      }
+      addMember(this, value)
       return this
     },
     delete(value: T) {
-      assertProxy(this)
-      const id = keyId(value)
-      const slot = this.lookup[id]
-      if (slot === undefined) {
-        return false
-      }
-      batchAsWrite(() => {
-        delete this.data[slot]
-        delete this.lookup[id]
-        this.lookup.size--
-        if (slot === this.lookup.first) {
-          advanceFirst(this)
-        }
-      })
-      return true
+      return deleteEntry(this, value)
     },
     clear() {
       clearCollection(this)
@@ -234,44 +194,85 @@ function createProxySet<T>(
     intersection(other: RSetLike<unknown>): Set<any> {
       const otherSet = otherSetFor(this, other)
       const result = newSetFor<any>(this)
-      for (const v of this.values()) if (otherSet.has(v)) result.add(v)
+      for (const value of this.values()) {
+        if (otherSet.has(value)) {
+          result.add(value)
+        }
+      }
       return result
     },
     union(other: RSetLike<unknown>): Set<any> {
       const otherSet = otherSetFor(this, other)
       const result = newSetFor<any>(this)
-      for (const v of this.values()) result.add(v)
-      for (const v of otherSet.values()) result.add(v)
+      for (const value of this.values()) {
+        result.add(value)
+      }
+      for (const value of otherSet.values()) {
+        result.add(value)
+      }
       return result
     },
     difference(other: RSetLike<unknown>): Set<T> {
       const otherSet = otherSetFor(this, other)
       const result = newSetFor<T>(this)
-      for (const v of this.values()) if (!otherSet.has(v)) result.add(v)
+      for (const value of this.values()) {
+        if (!otherSet.has(value)) {
+          result.add(value)
+        }
+      }
       return result
     },
     symmetricDifference(other: RSetLike<unknown>): Set<any> {
       const otherSet = otherSetFor(this, other)
       const result = newSetFor<any>(this)
-      for (const v of this.values()) if (!otherSet.has(v)) result.add(v)
-      for (const v of otherSet.values()) if (!this.has(v as T)) result.add(v)
+      for (const value of this.values()) {
+        if (!otherSet.has(value)) {
+          result.add(value)
+        }
+      }
+      for (const value of otherSet.values()) {
+        if (!this.has(value as T)) {
+          result.add(value)
+        }
+      }
       return result
     },
     isSubsetOf(other: RSetLike<T>) {
-      for (const v of this.values()) if (!other.has(v)) return false
+      for (const value of this.values()) {
+        if (!other.has(value)) {
+          return false
+        }
+      }
       return true
     },
     isSupersetOf(other: RSetLike<T>) {
-      for (const v of asIterable(other)) if (!this.has(v)) return false
+      for (const value of asIterable(other)) {
+        if (!this.has(value)) {
+          return false
+        }
+      }
       return true
     },
     isDisjointFrom(other: RSetLike<T>) {
-      for (const v of this.values()) if (other.has(v)) return false
+      for (const value of this.values()) {
+        if (other.has(value)) {
+          return false
+        }
+      }
       return true
     },
   }
 
-  const target = hideInternals(vObject)
+  if (initialValues) {
+    if (typeof initialValues[Symbol.iterator] !== 'function') {
+      throw new TypeError('not iterable')
+    }
+    for (const value of initialValues) {
+      addMember(target, value)
+    }
+  }
+
+  hideInternals(target)
   let blocks = buildingBlocks
   let proxySetObject: typeof target
   if (blocks) {

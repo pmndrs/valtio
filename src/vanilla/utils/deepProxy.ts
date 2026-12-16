@@ -28,19 +28,19 @@ const isObject = (x: unknown): x is object =>
  */
 export function unstable_deepProxy<T>(
   obj: T,
-  deepProxyOptions?: {
+  options?: {
     isRef?: (x: object) => boolean
     unstable_enhancers?: readonly Enhancer[]
   },
 ): T {
-  if (typeof deepProxyOptions === 'function') {
+  if (typeof options === 'function') {
     throw new Error(
-      'unstable_deepProxy() takes an options object. Pass isRef as unstable_deepProxy(obj, { isRef }).',
+      'unstable_deepProxy() no longer accepts a function. Pass isRef as unstable_deepProxy(obj, { isRef }).',
     )
   }
-  const isRef = deepProxyOptions?.isRef || unstable_isRef
-  const enhancers = deepProxyOptions?.unstable_enhancers
-  const options = enhancers && { unstable_enhancers: enhancers }
+  const isRef = options?.isRef || unstable_isRef
+  const enhancers = options?.unstable_enhancers
+  const proxyOptions = enhancers && { unstable_enhancers: enhancers }
   // Built first and proxied after, so that proxy() sees every key of a cycle.
   const copies = new WeakMap<object, object>()
   const targets: object[] = []
@@ -49,16 +49,20 @@ export function unstable_deepProxy<T>(
   const backRefs: [object, PropertyKey, object][] = []
   const afterProxying: (() => void)[] = []
   const toProxy = (x: unknown): unknown =>
-    isObject(x) && isTarget.has(x) ? proxy(x, options) : x
+    isObject(x) && isTarget.has(x) ? proxy(x, proxyOptions) : x
 
   const visit = (value: unknown): unknown => {
-    if (!isObject(value) || isRef(value)) return value
+    if (!isObject(value) || isRef(value)) {
+      return value
+    }
 
     const found = copies.get(value)
-    if (found) return found
+    if (found) {
+      return found
+    }
 
     if (value instanceof Set || isProxySet(value)) {
-      const set = proxySet<unknown>(undefined, options)
+      const set = proxySet<unknown>(undefined, proxyOptions)
       copies.set(value, set)
       const items: unknown[] = []
       for (const item of value as Iterable<unknown>) {
@@ -69,7 +73,7 @@ export function unstable_deepProxy<T>(
     }
 
     if (value instanceof Map || isProxyMap(value)) {
-      const map = proxyMap<unknown, unknown>(undefined, options)
+      const map = proxyMap<unknown, unknown>(undefined, proxyOptions)
       copies.set(value, map)
       const entries: [unknown, unknown][] = []
       for (const [k, v] of value as Iterable<[unknown, unknown]>) {
@@ -90,7 +94,9 @@ export function unstable_deepProxy<T>(
 
     for (const key of Reflect.ownKeys(value)) {
       const desc = Reflect.getOwnPropertyDescriptor(value, key)
-      if (!desc) continue
+      if (!desc) {
+        continue
+      }
       if ('value' in desc) {
         const next = visit((value as Record<PropertyKey, unknown>)[key])
         // writable until proxied, since proxy() skips a read-only key
@@ -130,12 +136,12 @@ export function unstable_deepProxy<T>(
         if (isTarget.has(desc.value)) {
           Object.defineProperty(target, key, {
             ...desc,
-            value: proxy(desc.value, options),
+            value: proxy(desc.value, proxyOptions),
           })
         }
       }
     }
-    proxy(target, options)
+    proxy(target, proxyOptions)
   })
   backRefs.forEach(([target, key, next]) => {
     ;(proxy(target) as Record<PropertyKey, unknown>)[key] = proxy(next)

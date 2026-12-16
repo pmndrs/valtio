@@ -61,7 +61,11 @@ const hasOwn = (obj: object, key: string | symbol): boolean =>
   Object.prototype.hasOwnProperty.call(obj, key)
 
 // An unchanged subtree is the same object in both, so it isn't visited.
-const diffSnapshots = (prev: unknown, next: unknown, live: object) => {
+const diffSnapshots = (
+  prevSnap: unknown,
+  nextSnap: unknown,
+  proxyObject: object,
+) => {
   const changes: Change[] = []
   // Skips only a pair already compared, since a shared object differs per path.
   const compared = new WeakMap<object, WeakSet<object>>()
@@ -104,7 +108,7 @@ const diffSnapshots = (prev: unknown, next: unknown, live: object) => {
       }
     })
   }
-  visit(prev, next, live, [])
+  visit(prevSnap, nextSnap, proxyObject, [])
   return changes
 }
 
@@ -144,9 +148,9 @@ export function devtools<T extends object>(
   }
 
   let isTimeTraveling = false
-  const devtools = extension.connect({ name, ...rest })
+  const connection = extension.connect({ name, ...rest })
   let prevSnap: unknown = snapshot(proxyObject)
-  const unsub1 = subscribeCoalesced(proxyObject, () => {
+  const unsubscribeState = subscribeCoalesced(proxyObject, () => {
     const nextSnap = snapshot(proxyObject)
     const changes = diffSnapshots(prevSnap, nextSnap, proxyObject)
     prevSnap = nextSnap
@@ -167,7 +171,7 @@ export function devtools<T extends object>(
 
     const snapWithoutDevtools = Object.assign({}, nextSnap)
     delete (snapWithoutDevtools as any)[DEVTOOLS]
-    devtools.send(
+    connection.send(
       {
         type: action,
         updatedAt: new Date().toLocaleString(),
@@ -175,8 +179,8 @@ export function devtools<T extends object>(
       snapWithoutDevtools,
     )
   })
-  const unsub2 = (
-    devtools as unknown as {
+  const unsubscribeExtension = (
+    connection as unknown as {
       // FIXME https://github.com/reduxjs/redux-devtools/issues/1097
       subscribe: (
         listener: (message: Message) => void,
@@ -213,7 +217,7 @@ export function devtools<T extends object>(
       message.type === 'DISPATCH' &&
       message.payload?.type === 'COMMIT'
     ) {
-      devtools.init(snapshot(proxyObject))
+      connection.init(snapshot(proxyObject))
     } else if (
       message.type === 'DISPATCH' &&
       message.payload?.type === 'IMPORT_STATE'
@@ -232,17 +236,17 @@ export function devtools<T extends object>(
           Object.assign(proxyObject, state)
 
           if (index === 0) {
-            devtools.init(snapshot(proxyObject))
+            connection.init(snapshot(proxyObject))
           } else {
-            devtools.send(action, snapshot(proxyObject))
+            connection.send(action, snapshot(proxyObject))
           }
         })
       })
     }
   })
-  devtools.init(snapshot(proxyObject))
+  connection.init(snapshot(proxyObject))
   return () => {
-    unsub1()
-    unsub2?.()
+    unsubscribeState()
+    unsubscribeExtension?.()
   }
 }
