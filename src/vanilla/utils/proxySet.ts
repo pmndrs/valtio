@@ -103,7 +103,8 @@ const keep: Enhancer = (composed) => ({
   },
 })
 
-// The new set reuses the blocks, so that the enhancers don't run again.
+// A proxy's new set reuses its blocks, so that the enhancers don't run again.
+// A snapshot's is a plain Set.
 const newSetFor = <V>(self: InternalProxySet<any>): Set<V> =>
   isProxyObject(self)
     ? createProxySet<V>(undefined, undefined, blocksOf.get(self))

@@ -18,7 +18,8 @@ const hasOwn = (obj: object, key: string | symbol): boolean =>
 
 const isSnapshot = (x: object): boolean => hasOwn(x, snapshotBrand)
 
-// Plain objects, arrays and snapshots, also from another realm, are data.
+// Plain objects, plain arrays and snapshots, also from another realm, are
+// data. A subclass of Array isn't.
 const isData = (x: unknown): x is AnyObject => {
   if (!isObject(x) || isProxyObject(x) || unstable_isRef(x)) {
     return false
