@@ -7,19 +7,20 @@ const isObject = (x: unknown): x is object =>
   typeof x === 'object' && x !== null
 
 /**
- * Creates a deep clone of an object.
+ * Copies `obj` deeply. A copy of a snapshot isn't a snapshot, so it can be
+ * put into state.
  *
- * Objects for which `isRef` returns true are kept by reference, and not
- * traversed. By default, those are the objects marked with `ref`.
+ * An object reached more than once, also through a cycle, is copied once, so
+ * the copy has the same shape. Objects for which `options.isRef` returns true
+ * are kept as they are, by default those marked with `ref`. A copy of a
+ * `proxyMap` holds the original keys. A copy of a `proxySet` keeps its lookup,
+ * which isn't rebuilt for the copies of its members, so an object member is
+ * found by the original, not by its copy. The methods that write of either
+ * copy throw, so create a new one from its entries.
  *
- * An object that is reached more than once, also through a cycle, is copied
- * once, so the copy has the same shape.
- *
- * A `proxyMap` or `proxySet` is copied with its internal data, which isn't
- * rebuilt for the copies of its objects.
- *
- * The options are an object, `{ isRef }`. A function given there, as `isRef`
- * was given before, throws.
+ * @example
+ * import { deepClone } from 'valtio/utils'
+ * state.saved = deepClone(snapshot(state).draft)
  */
 export function deepClone<T>(
   obj: T,
@@ -45,7 +46,6 @@ export function deepClone<T>(
       : Object.create(Object.getPrototypeOf(value))
     copies.set(value, copy)
     Reflect.ownKeys(value).forEach((key) => {
-      // A clone of a snapshot isn't a snapshot, so it can go into state.
       if (key !== snapshotBrand) {
         copy[key] = visit((value as Record<PropertyKey, unknown>)[key])
       }

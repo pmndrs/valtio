@@ -17,10 +17,7 @@ import {
   slotsOf,
 } from './collection.js'
 
-// The index of the set. It is part of the state, so a snapshot has its own:
-// the id of a member gives its slot in `data`, `size` counts the members, and
-// `first` is the first slot in use. A slot is never used again, so
-// `data.length` is the next.
+// In the state, so that a snapshot has its own. A slot isn't reused.
 type Lookup = {
   size: number
   first: number
@@ -47,7 +44,7 @@ type InternalProxySet<T> = Set<T> & {
 }
 
 /**
- * Determines if an object is a proxy Set created with proxySet
+ * Returns whether `obj` is a `proxySet`. A snapshot of one isn't.
  */
 export const isProxySet = (obj: object): boolean => {
   return (
@@ -66,13 +63,7 @@ const asIterable = <U>(other: RSetLike<U> | Set<U>): Iterable<U> => {
 
 type OtherSet = { has(value: unknown): boolean; values(): Iterable<unknown> }
 
-// The other collection of a set operation, with the receiver's own member in
-// place of each value that matches one. On a proxy, it is looked up by each
-// value's id, as a proxySet looks up its own, and no proxy is made for it: a
-// plain object that ends up in the new set gets its proxy from the new set,
-// and one that is only checked gets none. On a snapshot, whose members are
-// snapshots, a value that matches no member is kept by its identity, as a
-// Set keeps it.
+// Matches by id without making proxies, so values get theirs from the new set.
 const otherSetFor = (
   self: InternalProxySet<any>,
   other: RSetLike<unknown>,
@@ -94,19 +85,14 @@ const otherSetFor = (
   return { has: (value) => byId.has(keyId(value)), values: () => byId.values() }
 }
 
-// The building blocks that the proxy of a proxySet made with enhancers was
-// created with.
+// of each proxySet made with enhancers
 const blocksOf = new WeakMap<object, BuildingBlocks>()
 
 // The objects of proxySets being created, and the blocks recorded for them.
 const pendingTargets = new WeakSet<object>()
 const recordedBlocks = new WeakMap<object, BuildingBlocks>()
 
-// First in the array, its createProxy is the outermost one, which proxy()
-// calls with the blocks that it made, Valtio's own step included. They are
-// recorded as they are, so that the new set of a set operation gets them. It
-// holds no set, since every proxy made with the blocks holds them, and a
-// derived set or a former member doesn't keep the set alive.
+// First, so that its createProxy gets the final blocks for set operations.
 const keep: Enhancer = (composed) => ({
   ...composed,
   createProxy: (buildingBlocks, object) => {
@@ -117,12 +103,9 @@ const keep: Enhancer = (composed) => ({
   },
 })
 
-// The new set of a set operation. On a proxy, it is a proxySet created with
-// the building blocks of the set that the method is called on, the same
-// object, so the enhancers aren't called again and their state is shared.
-// Only a proxySet's own blocks carry over: called through another proxy, such
-// as one made of a proxySet, the new set gets the default blocks. On a
-// snapshot, it is a plain set.
+// A proxySet's new set reuses its blocks, so that the enhancers don't run
+// again. Through a proxy made of a proxySet, it gets the default blocks, and
+// on a snapshot it is a plain Set.
 const newSetFor = <V>(self: InternalProxySet<any>): Set<V> =>
   isProxyObject(self)
     ? createProxySet<V>(undefined, undefined, blocksOf.get(self))
@@ -133,25 +116,22 @@ type ProxySet<T> = InternalProxySet<T> & {
 }
 
 /**
- * Creates a reactive Set that integrates with Valtio's proxy system
+ * Creates a proxy that works as a `Set` with `initialValues`, and whose
+ * changes are tracked as those of `proxy`.
  *
- * This utility creates a Set-like object that works with Valtio's reactivity system,
- * allowing you to track changes to the Set in the same way as regular proxy objects.
- * The API extends the standard JavaScript Set with additional set operations like
- * union, intersection, difference, etc.
- *
- * @example
- * import { proxySet } from 'valtio/utils'
- * const state = proxySet([1,2,3])
- *
- * // can be used inside a proxy as well
- * const state = proxy({
- *   count: 1,
- *   set: proxySet()
- * })
+ * A member is stored as `proxy` stores a value, and an object member is found
+ * by the object, by its proxy and by its snapshots. It has the set methods,
+ * such as `union` and `isSubsetOf`, and those that return a set return a new
+ * `proxySet`, or a plain `Set` on a snapshot. A snapshot reads as a `Set`, and its `add`, `delete` and `clear`
+ * throw.
  *
  * `options.unstable_enhancers` is an unstable API, as for `proxy`: the
  * enhancers of the collection and of the objects in it.
+ *
+ * @example
+ * import { proxySet } from 'valtio/utils'
+ * const state = proxy({ tags: proxySet(['a', 'b']) })
+ * state.tags.add('c')
  */
 export function proxySet<T>(
   initialValues?: Iterable<T> | null,
@@ -163,7 +143,7 @@ export function proxySet<T>(
 function createProxySet<T>(
   initialValues: Iterable<T> | null | undefined,
   enhancers: readonly Enhancer[] | undefined,
-  // the blocks of the set of a set operation, which create the new set
+  // the blocks that a set operation passes on
   buildingBlocks?: BuildingBlocks,
 ): ProxySet<T> {
   const initialData: T[] = []

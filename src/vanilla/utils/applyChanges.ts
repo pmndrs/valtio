@@ -18,12 +18,8 @@ const hasOwn = (obj: object, key: string | symbol): boolean =>
 
 const isSnapshot = (x: object): boolean => hasOwn(x, snapshotBrand)
 
-// Plain objects, arrays and snapshots are data, which is merged or copied.
-// Anything else is a value that an assignment stores as it is: a proxy, an
-// object marked with ref, a Date, a class instance and so on.
-// The prototype of a plain object has none itself, and the one of a plain
-// array has one that has none. That also holds for data from another realm,
-// such as an iframe, and it leaves out a class that extends Array.
+// Plain objects, plain arrays and snapshots, also from another realm, are
+// data. A subclass of Array isn't.
 const isData = (x: unknown): x is AnyObject => {
   if (!isObject(x) || isProxyObject(x) || unstable_isRef(x)) {
     return false
@@ -35,9 +31,7 @@ const isData = (x: unknown): x is AnyObject => {
   return isSnapshot(x) || !proto || !Object.getPrototypeOf(proto)
 }
 
-// A proxyMap or a proxySet, or a snapshot of one. Its methods read its own
-// data, so it can be neither merged key by key nor copied into a collection
-// that works. The tag is read from the property, so that no getter runs.
+// Its methods read its own data, so it can't be merged key by key.
 const isCollection = (x: object): boolean => {
   const tag = Reflect.getOwnPropertyDescriptor(x, Symbol.toStringTag)?.value
   return tag === 'Map' || tag === 'Set'
@@ -51,7 +45,6 @@ const assertNoCollection = (snap: AnyObject): void => {
   }
 }
 
-// Whether a key has an accessor, its own or one of a class.
 const hasAccessor = (obj: object | null, key: string | symbol): boolean => {
   for (; obj; obj = Object.getPrototypeOf(obj)) {
     const desc = Reflect.getOwnPropertyDescriptor(obj, key)
@@ -62,12 +55,10 @@ const hasAccessor = (obj: object | null, key: string | symbol): boolean => {
   return false
 }
 
-// Whether a snapshot was taken from the object of a proxy.
 const isSnapshotOf = (snap: AnyObject, proxyObject: object): boolean =>
   snap[snapshotBrand] === getObjectId(proxyObject)
 
-// Whether a snapshot holds a snapshot of a proxy under a key. Its value is
-// read from the descriptor, so that a getter doesn't run.
+// The value is read from the descriptor, so that a getter doesn't run.
 const holdsSnapshotOf = (
   snap: object,
   key: string | symbol,
@@ -79,10 +70,7 @@ const holdsSnapshotOf = (
   )
 }
 
-// Whether a snapshot holds what a proxy holds now, so that there is nothing
-// to apply. It compares with the proxy's snapshot, which is made anew if the
-// proxy changed since its last one. A value read from useSnapshot wraps the
-// snapshot, so it is compared by its own properties.
+// A value from useSnapshot wraps the snapshot, so its properties are compared.
 const isCurrentSnapshot = (snap: object, proxyObject: object): boolean => {
   const current = snapshot(proxyObject) as object
   if (current === snap) {
@@ -105,9 +93,7 @@ const isCurrentSnapshot = (snap: object, proxyObject: object): boolean => {
   )
 }
 
-// The own enumerable keys, which leaves out the brand of a snapshot and the
-// length of an array. A key with an accessor is listed with `false`.
-// `__proto__` is left out, because an assignment to it sets the prototype.
+// `__proto__` is left out, since assigning it sets the prototype.
 const keysOf = (obj: object): [key: string | symbol, isValue: boolean][] =>
   Reflect.ownKeys(obj).flatMap((key) => {
     const desc = Reflect.getOwnPropertyDescriptor(obj, key)!
@@ -117,13 +103,10 @@ const keysOf = (obj: object): [key: string | symbol, isValue: boolean][] =>
   })
 
 const apply = (proxyObject: AnyObject, data: AnyObject): void => {
-  // The objects of `data` that are merged, with the proxies they went into.
+  // each object of `data` that is merged, with the proxies it went into
   const merged = new Map<object, Set<object>>()
-  // The objects of `data` that are copied, with their copy.
   const copies = new Map<object, object>()
-  // The writes are collected first, so that an error found before them
-  // leaves the state as it was. A write or a delete that the proxy refuses,
-  // such as to a read-only key, is skipped, and the others apply.
+  // Collected first, so that an error found before them changes nothing.
   const writes: (() => void)[] = []
 
   // Copies data, so that an object of the caller never becomes state.
@@ -142,8 +125,7 @@ const apply = (proxyObject: AnyObject, data: AnyObject): void => {
         : Object.create(Object.getPrototypeOf(value))
       copies.set(value, result!)
       for (const [key, isValue] of keysOf(value)) {
-        // A property is defined, because an assignment would run a setter
-        // of a class. An accessor comes with its object.
+        // Defined, not assigned, so that no setter of a class runs.
         Object.defineProperty(
           result,
           key,
@@ -177,8 +159,7 @@ const apply = (proxyObject: AnyObject, data: AnyObject): void => {
       }
       assertNoCollection(next)
     }
-    // An array takes the length first, which drops the indices beyond it in
-    // one write. Deleting them below then changes nothing.
+    // The length first, which drops the indices past it in one write.
     if (
       Array.isArray(target) &&
       Array.isArray(next) &&
@@ -215,15 +196,11 @@ const apply = (proxyObject: AnyObject, data: AnyObject): void => {
         hasOwn(target, key) &&
         isData(value) &&
         Array.isArray(current) === Array.isArray(value) &&
-        // A snapshot is merged only into the object that it was taken from,
-        // and other data isn't merged into a collection.
         (isSnapshot(value)
           ? isSnapshotOf(value, current as object)
           : !isCollection(current as AnyObject)) &&
-        // A proxy marked with ref is a value of its own, as any ref is, unless
-        // the target stored it before the mark, so that it is still a child
-        // there, as any other, which the target's snapshot shows by holding a
-        // snapshot of it. Checked last, so that only then a snapshot is made.
+        // A proxy marked with ref after the target stored it is a child, as
+        // the target's snapshot shows. Checked last, so that it is made then.
         (!unstable_isRef(current) ||
           holdsSnapshotOf(snapshot(target), key, current as object))
       ) {
@@ -242,23 +219,16 @@ const apply = (proxyObject: AnyObject, data: AnyObject): void => {
 }
 
 /**
- * Makes the data of a proxy equal to `next`, writing only what differs.
- *
- * Use it instead of an assignment to replace data without notifying the
- * subscribers of values that didn't change. It notifies once.
- *
- * A key that the proxy refuses to write or delete, such as a read-only one,
- * is skipped, not retried or rolled back, and the rest applies. A refused
- * write keeps what it changed, such as an array whose shorter `length`
- * stopped at an index that can't be deleted, and that is notified. An error
- * found before the writes, such as for a snapshot of a collection, leaves
- * the state as it was. A trap that throws during the writes, such as an
- * enhancer's, stops them, and what was written is notified.
+ * Makes the data of a proxy equal to `next`, writing only what differs, so
+ * that subscribers of unchanged values aren't notified. It notifies once.
  *
  * `next` can be plain data, a snapshot, or a value read from `useSnapshot`.
  * Its plain objects, arrays and snapshots are merged into the proxies that
- * are already there, or copied, so they never become state themselves.
- * Any other value is assigned as it is.
+ * are there, or copied, so they never become state. Any other value is
+ * assigned as it is.
+ *
+ * A key that the proxy refuses to write or delete, such as a read-only one,
+ * is skipped, and the rest applies.
  *
  * @example
  * import { proxy } from 'valtio'
@@ -272,15 +242,14 @@ export function applyChanges<T extends object>(
   proxyObject: T,
   next: T | Snapshot<T>,
 ): void {
-  // A collection is written with its methods. It has no keys to merge.
+  // A collection is written with its methods, and has no keys to merge.
   if (!isProxyObject(proxyObject) || isCollection(proxyObject)) {
     throw new Error(
       'applyChanges() requires a proxy as its first argument, and it cannot be a proxyMap or proxySet.',
     )
   }
   const data = next as AnyObject
-  // A nested value of the other kind is replaced, but the proxy itself can't
-  // be.
+  // A nested value of the other kind is replaced, but not the proxy itself.
   if (Array.isArray(proxyObject) !== Array.isArray(data)) {
     throw new Error(
       'applyChanges() cannot apply an array to an object, or an object to an array.',

@@ -2,13 +2,10 @@ import { useLayoutEffect } from 'react'
 import { useSnapshot } from '../../react.js'
 
 /**
- * useProxy
- *
- * Takes a proxy and returns a new proxy which you can use in both react render
- * and in callbacks. The root reference is replaced on every render, but the
- * keys (and subkeys) below it are stable until they're intentionally mutated.
- * For the best ergonomics, you can export a custom hook from your store, so you
- * don't have to figure out a separate name for the hook reference. E.g.:
+ * Returns an object that reads from `useSnapshot` during render, and from the
+ * proxy elsewhere, such as in callbacks, which can write to it. The object is
+ * new on each render, and the objects under it stay the same until they
+ * change. It might not work with React Compiler.
  *
  * @example
  * export const store = proxy(initialState)
@@ -27,14 +24,13 @@ export function useProxy<T extends object>(proxy: T): T {
       'useProxy() no longer accepts an options argument. Updates are synchronous.',
     )
   }
-  // A component that reads no key subscribes to nothing.
   const tracked = useSnapshot(proxy) as T
 
+  // A variable per render, not a ref, so that the object of a committed render
+  // reads from the proxy even while a later render runs.
   let isRendering = true
   // eslint-disable-next-line react-hooks/immutability
   useLayoutEffect(() => {
-    // This is an intentional hack
-    // It might not work with React Compiler
     // eslint-disable-next-line react-hooks/immutability, react-hooks/exhaustive-deps
     isRendering = false
   })

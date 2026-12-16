@@ -14,10 +14,7 @@ import {
   slotsOf,
 } from './collection.js'
 
-// The index of the map. It is part of the state, so a snapshot has its own:
-// the id of a key gives its slot in `data`, a slot gives its key, `size`
-// counts the keys, and `first` is the first slot in use. A slot is never used
-// again, so `data.length` is the next.
+// In the state, so that a snapshot has its own. A slot isn't reused.
 type Lookup<K> = {
   size: number
   first: number
@@ -32,7 +29,7 @@ type InternalProxyObject<K, V> = Map<K, V> & {
 }
 
 /**
- * Determines if an object is a proxy Map created with proxyMap
+ * Returns whether `obj` is a `proxyMap`. A snapshot of one isn't.
  */
 export const isProxyMap = (obj: object): boolean => {
   return (
@@ -43,32 +40,20 @@ export const isProxyMap = (obj: object): boolean => {
 }
 
 /**
- * Creates a reactive Map that integrates with Valtio's proxy system
+ * Creates a proxy that works as a `Map` with `entries`, and whose changes are
+ * tracked as those of `proxy`.
  *
- * This utility creates a Map-like object that works with Valtio's reactivity system,
- * allowing you to track changes to the Map in the same way as regular proxy objects.
- * The API is the same as the standard JavaScript Map.
- *
- * @example
- * import { proxyMap } from 'valtio/utils'
- * const state = proxyMap([["key", "value"]])
- *
- * This can be used inside a proxy as well
- *
- * const state = proxy({
- *   count: 1,
- *   map: proxyMap()
- * })
- *
- * A key isn't proxied. An object key is found by the object, by its proxy or
- * by a snapshot of it.
- *
- * const key = {}
- * state.set(key, "value")
- * state.get(key) //value
+ * A key is stored as it is, and an object key is found by the object, by its
+ * proxy and by its snapshots. A value is stored as `proxy` stores it. A
+ * snapshot reads as a `Map`, and its `set`, `delete` and `clear` throw.
  *
  * `options.unstable_enhancers` is an unstable API, as for `proxy`: the
  * enhancers of the collection and of the objects in it.
+ *
+ * @example
+ * import { proxyMap } from 'valtio/utils'
+ * const state = proxy({ map: proxyMap([['key', 'value']]) })
+ * state.map.set('key', 'new value')
  */
 export function proxyMap<K, V>(
   entries?: Iterable<[K, V]> | undefined | null,

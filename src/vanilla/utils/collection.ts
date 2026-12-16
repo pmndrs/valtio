@@ -5,27 +5,16 @@ import {
   unstable_snapshotBrand as snapshotBrand,
 } from '../../vanilla.js'
 
-// An object that has Symbol.iterator isn't proxied, so a lookup stores that
-// key under this symbol.
+// For Symbol.iterator, since proxy() skips an object that has that key.
 const iteratorId = Symbol()
-// proxy() refuses an object that has the key of a snapshot's brand, and a
-// snapshot of the lookup keeps its own brand there, so a lookup stores that
-// key under this symbol.
+// For the brand's key, which proxy() refuses, and a lookup's snapshot holds.
 const brandId = Symbol()
 
-/**
- * Gives a Map key or a Set member the property key that a collection's
- * lookup stores it under.
- *
- * An object, its proxy and its snapshots get the same id, so each of them
- * finds the entry, and so does the id itself. A snapshot marked with `ref` is
- * only itself. A symbol is its own key, apart from `Symbol.iterator` and the
- * key of a snapshot's brand, which get private ones. Other values get a
- * string that keeps their types apart and treats NaN and -0 as a Map does.
- */
+// An object, its proxy and its snapshots share an id, but a snapshot marked
+// with `ref` is only itself. Other values but symbols get a string that keeps
+// types apart, with NaN and -0 as in a Map.
 export const keyId = (key: unknown): string | symbol => {
-  // An object made by hand can hold any symbol under the brand, such as the
-  // brand itself, which is then its id, so the id is escaped as a key is.
+  // A hand-made object can hold any symbol under the brand, so it is escaped.
   const id: unknown =
     (typeof key === 'object' && key !== null) || typeof key === 'function'
       ? getObjectId(key)
@@ -42,18 +31,13 @@ export const keyId = (key: unknown): string | symbol => {
 
 type Collection = { data: unknown[]; lookup: { size: number; first: number } }
 
-/**
- * Throws for a snapshot of a collection, whose methods only read.
- */
+// A snapshot of a collection has its methods, which may only read.
 export const assertProxy = (collection: object): void => {
   if (!isProxyObject(collection)) {
     throw new Error('Cannot perform mutations on a snapshot')
   }
 }
 
-/**
- * Empties a collection with one notification, unless it is empty.
- */
 export const clearCollection = (collection: Collection): void => {
   assertProxy(collection)
   if (collection.lookup.size) {
@@ -64,12 +48,7 @@ export const clearCollection = (collection: Collection): void => {
   }
 }
 
-/**
- * Hides the internals of a new collection from its keys, and keeps its tag
- * from being written. It runs before proxy(), so the proxy that proxy()
- * returns, also to a `createProxy` wrapper, already has its final keys:
- * initialization keeps each key's enumerability.
- */
+// Before proxy(), so that the proxy has its final keys from the start.
 export const hideInternals = <T extends Collection>(collection: T): T =>
   Object.defineProperties(collection, {
     size: { enumerable: false },
@@ -80,10 +59,7 @@ export const hideInternals = <T extends Collection>(collection: T): T =>
     [Symbol.toStringTag]: { writable: false },
   })
 
-/**
- * Moves `lookup.first` to the next slot in use, after the slot that it
- * points at is deleted. It only moves forward, so each slot is passed once.
- */
+// Only forward, so that each slot is passed once.
 export const advanceFirst = ({ data, lookup }: Collection): void => {
   let first = lookup.first + 1
   while (first < data.length && !(first in data)) {
@@ -92,16 +68,11 @@ export const advanceFirst = ({ data, lookup }: Collection): void => {
   lookup.first = first
 }
 
-/**
- * Yields the slots of a collection's `data` that are in use, in insertion
- * order. As with a Map or a Set, an entry added during the iteration is
- * visited, and one deleted before its turn is skipped. Clearing ends the
- * iteration, also for entries added after it, which a Map would visit.
- */
+// As in a Map, an entry added during the iteration is visited, and one deleted
+// before its turn isn't. Unlike a Map, one added after a clear isn't.
 export function* slotsOf(collection: Collection): Generator<number> {
   const data = collection.data
-  // The first slot in use is known, so reading only the first entry doesn't
-  // list the others.
+  // so that reading only the first entry doesn't list the others
   const first = collection.lookup.first
   if (first in data) {
     yield first

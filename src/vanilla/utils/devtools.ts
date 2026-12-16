@@ -31,8 +31,7 @@ type Options = {
   name?: string
 } & Config
 
-// subscribe() is synchronous, so coalesce a burst of writes into one
-// callback to keep sending one devtools message per burst.
+// One devtools message per burst of writes, since subscribe() is synchronous.
 const subscribeCoalesced = (
   proxyObject: object,
   callback: () => void,
@@ -61,13 +60,10 @@ type Change = [type: 'set' | 'delete', path: (string | symbol)[]]
 const hasOwn = (obj: object, key: string | symbol): boolean =>
   Object.prototype.hasOwnProperty.call(obj, key)
 
-// Lists the paths at which two snapshots of a proxy differ, reading the
-// proxy alongside the newer one. Unchanged subtrees are the same objects,
-// so they are skipped without being visited.
+// An unchanged subtree is the same object in both, so it isn't visited.
 const diffSnapshots = (prev: unknown, next: unknown, live: object) => {
   const changes: Change[] = []
-  // A shared object can differ from what was there before on each path to
-  // it, so only a pair already compared, as in a cycle, is skipped.
+  // Skips only a pair already compared, since a shared object differs per path.
   const compared = new WeakMap<object, WeakSet<object>>()
   const visit = (
     prev: any,
@@ -113,12 +109,13 @@ const diffSnapshots = (prev: unknown, next: unknown, live: object) => {
 }
 
 /**
- * Connects a proxy object to Redux DevTools Extension for state debugging
+ * Connects a proxy to the Redux DevTools extension, which shows its changes
+ * and can travel back in time. Returns a function that disconnects, or
+ * nothing when the extension isn't there or `options.enabled` is false.
  *
- * This allows real-time monitoring and time-travel debugging of state changes
- * using the Redux DevTools browser extension.
- *
- * Limitation: Only plain objects/values are supported.
+ * `options.enabled` defaults to true outside production. The other options
+ * go to the extension's `connect`. Only plain objects and values are
+ * supported.
  *
  * @example
  * import { devtools } from 'valtio/utils'
@@ -137,7 +134,7 @@ export function devtools<T extends object>(
       (enabled ?? process.env.NODE_ENV !== 'production') &&
       window.__REDUX_DEVTOOLS_EXTENSION__
   } catch {
-    // ignored
+    // no `window` outside a browser
   }
   if (!extension) {
     if (process.env.NODE_ENV !== 'production' && enabled) {
@@ -158,8 +155,7 @@ export function devtools<T extends object>(
       .map(([op, path]) => `${op}:${path.map(String).join('.')}`)
       .join(', ')
 
-    // Time travel can leave nothing to name, such as when it replaces an
-    // object with an equal one, so it is consumed before that check.
+    // Consumed before the check, since time travel can leave nothing to name.
     if (isTimeTraveling) {
       isTimeTraveling = false
       return

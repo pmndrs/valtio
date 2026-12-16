@@ -10,11 +10,12 @@ const hasGetter = (obj: object, key: string | symbol): boolean => {
 }
 
 /**
- * subscribeKey
+ * Calls `callback` with the new value when the value under one key of a proxy
+ * changes, compared with `Object.is`. Returns a function that unsubscribes.
  *
- * The subscribeKey utility enables subscription to a primitive subproperty of a given state proxy.
- * Subscriptions created with subscribeKey will only fire when the specified property changes.
- * Like subscribe(), the callback runs synchronously; use batch() to group changes.
+ * A write inside an object under the key doesn't change the value, so it
+ * doesn't call it. As with `subscribe`, the callback runs synchronously. Use
+ * `batch` to group writes.
  *
  * @example
  * import { subscribeKey } from 'valtio/utils'
