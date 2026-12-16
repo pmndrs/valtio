@@ -214,6 +214,34 @@ describe('optimization', () => {
     expect(renderFn).toHaveBeenCalledTimes(1)
   })
 
+  it("should not rerender for another snapshot's brand copied into state", async () => {
+    const state = proxy<Record<string | symbol, unknown>>({ count: 0 })
+    const other = snapshot(proxy({ count: 1 }))
+    for (const key of Reflect.ownKeys(other)) {
+      state[key] = Reflect.get(other, key)
+    }
+    const renderFn = vi.fn()
+    const Component = () => {
+      const tracked = useSnapshot(state)
+      renderFn()
+      return <div>Keys: {Object.keys(tracked).join(',')}</div>
+    }
+
+    render(<Component />)
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(screen.getByText('Keys: count')).toBeInTheDocument()
+    expect(renderFn).toHaveBeenCalledTimes(1)
+
+    state.count = 2
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(renderFn).toHaveBeenCalledTimes(1)
+
+    state.added = 1
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(screen.getByText('Keys: count,added')).toBeInTheDocument()
+    expect(renderFn).toHaveBeenCalledTimes(2)
+  })
+
   it('should update subscriptions when accessed keys change', async () => {
     const state = proxy({ useA: true, a: 0, b: 0 })
     const renderFn = vi.fn()
