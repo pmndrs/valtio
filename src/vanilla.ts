@@ -989,6 +989,8 @@ export function proxy<T extends object>(
   target: T = {} as T,
   options?: ProxyOptions,
 ): T {
+  // Before the lookup, which then finds a proxy that an options getter made.
+  const enhancers = options?.unstable_enhancers
   if (!isObject(target)) {
     throw new Error('object required')
   }
@@ -1001,7 +1003,6 @@ export function proxy<T extends object>(
   if (found) {
     return found as T
   }
-  const enhancers = options?.unstable_enhancers
   const buildingBlocks = enhancers?.length
     ? withDelivery(
         // [a, b] is a(b(blocks)), as in Redux's compose.
