@@ -1313,6 +1313,22 @@ describe('an object that is itself a Proxy and refuses writes', () => {
     child.n++
     expect(callback).toHaveBeenCalledTimes(1)
   })
+
+  it('notifies a key that it changes and then refuses', () => {
+    const refusing = new Proxy({ n: 0 } as { n: number }, {
+      set(target, key, value) {
+        Reflect.set(target, key, value)
+        return false
+      },
+    })
+    const state = proxy(refusing)
+    const callback = vi.fn()
+    subscribe(state, callback)
+    expect(Reflect.set(state, 'n', 1)).toBe(false)
+    expect(state.n).toBe(1)
+    expect(callback).toHaveBeenCalledTimes(1)
+    expect(snapshot(state)).toEqual({ n: 1 })
+  })
 })
 
 describe('a write refused by a key with a getter only', () => {
