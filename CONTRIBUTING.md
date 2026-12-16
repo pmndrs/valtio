@@ -85,7 +85,7 @@ When a pull request is opened from your fork branch, we'll try to get back to yo
 
 ## Coding rules and conventions
 
-These rules are adapted from [Waku's](https://github.com/wakujs/waku/blob/main/CONTRIBUTING.md). In short, keep changes focused and code direct. Prefer fewer concepts, respect module boundaries, and preserve observable behavior. Public APIs have explicit types and useful JSDoc. Implementation details rely on inference and have no narrating comments. Changed behavior gets focused tests.
+Keep changes focused and code direct. Prefer fewer concepts, respect module boundaries, and preserve observable behavior. Public APIs have explicit types and useful JSDoc. Implementation details rely on inference and have no narrating comments. Changed behavior gets focused tests.
 
 Unstable APIs use `Unstable_` for TypeScript types and `unstable_` for other values and functions. The marker belongs to the name that an entry point exports. An import may drop it, as in `unstable_getObjectId as getObjectId`.
 
