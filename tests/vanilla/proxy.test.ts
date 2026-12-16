@@ -1424,6 +1424,28 @@ describe('a setter that changes its own key', () => {
   })
 })
 
+describe('an own setter of an object that is itself a Proxy', () => {
+  it('links the value written when the object hides the key from `in`', () => {
+    let stored: unknown
+    const target = new Proxy(
+      {
+        set value(v: unknown) {
+          stored = v
+        },
+      } as { value?: unknown },
+      { has: (t, key) => key !== 'value' && Reflect.has(t, key) },
+    )
+    const state = proxy(target)
+    const child = proxy({ n: 0 })
+    state.value = child
+    expect(stored).toBe(child)
+    const callback = vi.fn()
+    subscribe(state, callback)
+    child.n++
+    expect(callback).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('a setter that the object inherits', () => {
   it('links the value written', () => {
     const stored = new WeakMap<object, unknown>()

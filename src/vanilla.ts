@@ -773,8 +773,8 @@ const setTrap = (
       key,
       nextDesc && 'value' in nextDesc
         ? nextDesc.value
-        : // what a setter took, own or inherited, unless it removed the key
-          result && Reflect.has(target, key)
+        : // what an own setter took, or an inherited one if the key is there
+          result && (nextDesc || Reflect.has(target, key))
           ? nextValue
           : undefined,
     )
