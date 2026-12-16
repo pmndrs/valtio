@@ -437,11 +437,28 @@ describe('unstable_enhancers', () => {
         return blocks.createProxy(buildingBlocks, object)
       },
     })
-    const set = proxySet([1], { unstable_enhancers: [record] })
+    const set = proxySet<object | number>([1, { n: 0 }], {
+      unstable_enhancers: [record],
+    })
+    const member = [...set].find((value) => typeof value === 'object')!
+    const added = { n: 1 }
+    const other = new Set<object | number>([1, member, added])
     created.length = 0
-    const union = set.union(new Set([2]))
+    const union = set.union(other)
+    const intersection = set.intersection(other)
+    const difference = set.difference(other)
+    const symmetricDifference = set.symmetricDifference(other)
     expect(created).toEqual([])
-    expect([...union]).toEqual([1, 2])
+    expect([...union]).toEqual([1, member, expect.objectContaining(added)])
+    expect([...union][1]).toBe(member)
+    expect([...union][2]).not.toBe(added)
+    expect([...intersection]).toEqual([1, member])
+    expect([...difference]).toEqual([])
+    expect([...symmetricDifference]).toEqual([expect.objectContaining(added)])
+    const callback = vi.fn()
+    subscribe(union, callback)
+    union.add(2)
+    expect(callback).toHaveBeenCalledTimes(1)
   })
 
   it('retries a failed initialization through initializeProxy alone', () => {
