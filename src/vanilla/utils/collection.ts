@@ -10,8 +10,9 @@ const iteratorId = Symbol()
 // For the brand's key, which proxy() refuses, and a lookup's snapshot holds.
 const brandId = Symbol()
 
-// An object, its proxy and its snapshots share an id. Other values but
-// symbols get a string that keeps types apart, with NaN and -0 as in a Map.
+// An object, its proxy and its snapshots share an id, but a snapshot marked
+// with `ref` is only itself. Other values but symbols get a string that keeps
+// types apart, with NaN and -0 as in a Map.
 export const keyId = (key: unknown): string | symbol => {
   // A hand-made object can hold any symbol under the brand, so it is escaped.
   const id: unknown =
