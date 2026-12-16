@@ -1353,6 +1353,23 @@ describe('an object written back where its proxy is stored', () => {
   })
 })
 
+describe('a write refused by a receiver', () => {
+  it('notifies the key whose enumerability changed meanwhile', () => {
+    const state = proxy({ a: 1 })
+    const receiver = new Proxy(Object.preventExtensions({}), {
+      getOwnPropertyDescriptor(target, key) {
+        Object.defineProperty(state, 'a', { enumerable: false })
+        return Reflect.getOwnPropertyDescriptor(target, key)
+      },
+    })
+    const onA = vi.fn()
+    subscribe(state, onA, { keys: ['a'] })
+    expect(Reflect.set(state, 'a', 2, receiver)).toBe(false)
+    expect(onA).toHaveBeenCalledTimes(1)
+    expect(Object.keys(state)).toEqual([])
+  })
+})
+
 describe('a setter that changes its own key', () => {
   it('links nothing when it deletes the key', () => {
     const state = proxy({

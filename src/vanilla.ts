@@ -781,7 +781,7 @@ const setTrap = (
   }
   const enumerableChanged =
     !!prevDesc && !!nextDesc && prevDesc.enumerable !== nextDesc.enumerable
-  const keys: (string | symbol)[] = held ? [key] : []
+  const keys: (string | symbol)[] = held || enumerableChanged ? [key] : []
   // A key added or removed, or its enumerability, changes Object.keys.
   if (!prevDesc !== !nextDesc || enumerableChanged) {
     keys.push(ownKeysKey)
