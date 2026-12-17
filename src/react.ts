@@ -528,10 +528,9 @@ export function useSnapshot<T extends object>(proxyObject: T): Snapshot<T> {
   useEffect(() => {
     // Fast Refresh runs the cleanup after the layout effect has installed.
     if (hook.installed === -1) {
-      commit(hook, root)
+      commit(hook, hook.root!)
     }
     return () => uninstall(hook)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hook])
   if (process.env.NODE_ENV !== 'production') {
     // eslint-disable-next-line react-hooks/rules-of-hooks
