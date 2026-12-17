@@ -31,6 +31,10 @@ const isObject = (x: unknown): x is object =>
 const hasOwn = (obj: object, key: string | symbol): boolean =>
   Object.prototype.hasOwnProperty.call(obj, key)
 
+// The slice of typed arrays, since that of a Buffer shares its memory.
+const sliceTypedArray: (this: ArrayBufferView) => object =
+  Object.getPrototypeOf(Uint8Array.prototype).slice
+
 // A built-in can't be copied key by key. A Map and a Set are left to the
 // caller, which visits what they hold.
 export const copyBuiltIn = (x: object): object | undefined =>
@@ -38,18 +42,19 @@ export const copyBuiltIn = (x: object): object | undefined =>
     ? new Date(x.getTime())
     : x instanceof RegExp
       ? new RegExp(x)
-      : x instanceof ArrayBuffer ||
-          (ArrayBuffer.isView(x) && !(x instanceof DataView))
-        ? (x as ArrayBuffer | Uint8Array).slice(0)
-        : x instanceof WeakMap ||
-            x instanceof WeakSet ||
-            x instanceof Error ||
-            x instanceof Number ||
-            x instanceof String ||
-            x instanceof DataView ||
-            x instanceof Promise
-          ? x
-          : undefined
+      : x instanceof ArrayBuffer
+        ? x.slice(0)
+        : ArrayBuffer.isView(x) && !(x instanceof DataView)
+          ? sliceTypedArray.call(x)
+          : x instanceof WeakMap ||
+              x instanceof WeakSet ||
+              x instanceof Error ||
+              x instanceof Number ||
+              x instanceof String ||
+              x instanceof DataView ||
+              x instanceof Promise
+            ? x
+            : undefined
 
 /**
  * Copies `obj` deeply. A copy of a snapshot isn't a snapshot, so it can be
@@ -59,7 +64,8 @@ export const copyBuiltIn = (x: object): object | undefined =>
  * the copy has the same shape. Objects for which `options.isRef` returns true
  * are kept as they are, by default those marked with `ref`. A `Date`, a
  * `RegExp`, an `ArrayBuffer`, a typed array, a `Map` and a `Set` are copied
- * into new ones, with the keys of a `Map` kept as they are, and other
+ * into new ones, with the keys of a `Map` kept as they are, and without their
+ * other own properties, so a `RegExp` starts at a `lastIndex` of 0. Other
  * built-ins, such as a `Promise`, are kept as they are. Another object is
  * copied with its prototype and its own keys, and a key that holds a value is
  * writable. A getter stays a getter, and one copied from a snapshot has no

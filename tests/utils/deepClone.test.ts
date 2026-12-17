@@ -211,6 +211,15 @@ describe('deepClone', () => {
     expect(cloned.set.has(value)).toBe(false)
   })
 
+  it('should copy a Buffer without sharing its memory', () => {
+    const source = Buffer.from([1, 2])
+    const cloned = deepClone({ source })
+
+    cloned.source[0] = 9
+    expect([...source]).toEqual([1, 2])
+    expect(Buffer.isBuffer(cloned.source)).toBe(true)
+  })
+
   it('should keep other built-ins as they are', () => {
     const original = {
       promise: Promise.resolve(1),

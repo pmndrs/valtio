@@ -10,8 +10,9 @@ const isObject = (x: unknown): x is object =>
 /**
  * Copies `obj` deeply into proxies. A `Map` or a `proxyMap` becomes a
  * `proxyMap`, and a `Set` or a `proxySet` a `proxySet`. A `Date`, a
- * `RegExp`, an `ArrayBuffer` and a typed array are copied into new ones, and
- * other built-ins, such as a `Promise`, are kept as they are.
+ * `RegExp`, an `ArrayBuffer` and a typed array are copied into new ones,
+ * without their other own properties, and other built-ins, such as a
+ * `Promise`, are kept as they are.
  *
  * An object reached more than once, also through a cycle, becomes one proxy.
  * Objects for which `options.isRef` returns true aren't copied, by default
