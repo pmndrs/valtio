@@ -442,6 +442,41 @@ describe('deepProxy – additional edge cases', () => {
     expect(cloned.map.get(cloned.item)).toBe('x')
   })
 
+  it('copies a Date, a RegExp and a typed array, and keeps other built-ins as they are', () => {
+    const original = {
+      at: new Date(0),
+      pattern: /a/i,
+      bytes: new Uint8Array([1]),
+      promise: Promise.resolve(1),
+    }
+    const state = deepProxy(original)
+
+    expect(state.at).not.toBe(original.at)
+    expect(state.at.getTime()).toBe(0)
+    expect(state.pattern).not.toBe(original.pattern)
+    expect(state.pattern.test('A')).toBe(true)
+    expect(state.bytes).not.toBe(original.bytes)
+    expect([...state.bytes]).toEqual([1])
+    expect(state.promise).toBe(original.promise)
+    expect(snapshot(state).at).toBe(state.at)
+  })
+
+  it('keeps the prototype of a subclass of a Date, and keeps a DataView as it is', () => {
+    class Day extends Date {
+      label() {
+        return `day ${this.getTime()}`
+      }
+    }
+    const original = { day: new Day(0), view: new DataView(new ArrayBuffer(1)) }
+    const state = deepProxy(original)
+
+    expect(state.day).not.toBe(original.day)
+    expect(state.day.label()).toBe('day 0')
+    expect(state.view).toBe(original.view)
+    state.view.setInt8(0, 5)
+    expect(state.view.getInt8(0)).toBe(5)
+  })
+
   it('gives proxy() the proxies of the copies, without checking them again', () => {
     const proto = new Proxy(
       {},

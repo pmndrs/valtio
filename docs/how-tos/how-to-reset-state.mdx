@@ -30,6 +30,8 @@ Note that we're using the `deepClone()` utility function from `valtio/utils` to 
 
 With a cycle back to the root, such as `initialObj.self = initialObj`, this reset sets `state.self` to a copy instead of `state`. Replacing the object under a key, as below, rebuilds such a cycle.
 
+A getter of `initialObj` stays a getter of the state, and this reset writes to it too, which can throw when it has no setter. Replacing the object under a key, or `applyChanges`, as below, doesn't write to a getter.
+
 Alternatively, you can store the object in another object, which make the reset logic easier:
 
 ```js

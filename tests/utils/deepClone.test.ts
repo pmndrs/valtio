@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vitest'
 import { proxy, ref, snapshot, unstable_isRef } from 'valtio'
 import { deepClone } from 'valtio/utils'
@@ -182,5 +183,216 @@ describe('deepClone', () => {
 
     expect(cloned.self).toBe(cloned)
     expect(cloned.inner).toBe(inner)
+  })
+
+  it('should copy a Date, a RegExp, a typed array, a Map and a Set into new ones', () => {
+    const key = { id: 1 }
+    const value = { n: 1 }
+    const state = proxy({
+      at: new Date(0),
+      pattern: /a/gi,
+      bytes: new Uint8Array([1, 2]),
+      map: new Map([[key, value]]),
+      set: new Set([value]),
+    })
+    const cloned = deepClone(snapshot(state))
+
+    expect(cloned.at).not.toBe(state.at)
+    expect(cloned.at.getTime()).toBe(0)
+    expect(cloned.pattern).not.toBe(state.pattern)
+    expect(cloned.pattern.test('A')).toBe(true)
+    cloned.bytes[0] = 9
+    expect([...state.bytes]).toEqual([1, 2])
+    expect([...cloned.bytes]).toEqual([9, 2])
+    expect(cloned.map).not.toBe(state.map)
+    expect(cloned.map.get(key)).toEqual({ n: 1 })
+    expect(cloned.map.get(key)).not.toBe(value)
+    expect(cloned.set).not.toBe(state.set)
+    expect([...cloned.set]).toEqual([{ n: 1 }])
+    expect(cloned.set.has(value)).toBe(false)
+  })
+
+  it('should copy a Buffer without sharing its memory', () => {
+    const source = Buffer.from([1, 2])
+    const cloned = deepClone({ source })
+
+    cloned.source[0] = 9
+    expect([...source]).toEqual([1, 2])
+    expect(Buffer.isBuffer(cloned.source)).toBe(true)
+  })
+
+  it('should keep the prototype of a subclass of a built-in', () => {
+    class Day extends Date {
+      label() {
+        return `day ${this.getTime()}`
+      }
+    }
+    class Pattern extends RegExp {}
+    class Registry extends Map<string, number> {}
+    class Tags extends Set<string> {}
+    const original = {
+      day: new Day(0),
+      pattern: new Pattern('a', 'i'),
+      registry: new Registry([['a', 1]]),
+      tags: new Tags(['a']),
+    }
+    const cloned = deepClone(original)
+
+    expect(cloned.day).not.toBe(original.day)
+    expect(cloned.day).toBeInstanceOf(Day)
+    expect(cloned.day.label()).toBe('day 0')
+    expect(cloned.pattern).toBeInstanceOf(Pattern)
+    expect(cloned.pattern.test('A')).toBe(true)
+    expect(cloned.registry).toBeInstanceOf(Registry)
+    expect(cloned.registry.get('a')).toBe(1)
+    expect(cloned.tags).toBeInstanceOf(Tags)
+    expect(cloned.tags.has('a')).toBe(true)
+  })
+
+  it('should fill the copy of a subclass of a Map or a Set without its methods', () => {
+    class Logged extends Map<string, number> {
+      #log: string[] = []
+      override set(key: string, value: number) {
+        this.#log.push(key)
+        return super.set(key, value)
+      }
+    }
+    class Counted extends Set<string> {
+      count = 0
+      override add(value: string) {
+        this.count++
+        return super.add(value)
+      }
+    }
+    const logged = new Logged()
+    logged.set('a', 1)
+    const counted = new Counted()
+    counted.add('a')
+    const cloned = deepClone({ logged, counted })
+
+    expect(cloned.logged).toBeInstanceOf(Logged)
+    expect(cloned.logged.size).toBe(1)
+    expect(cloned.counted).toBeInstanceOf(Counted)
+    expect(Object.keys(cloned.counted)).toEqual([])
+  })
+
+  it('should copy a cycle through a native Map and Set', () => {
+    const map = new Map<string, unknown>()
+    const set = new Set<unknown>([map])
+    map.set('set', set)
+    const cloned = deepClone(map)
+
+    expect(cloned).not.toBe(map)
+    const clonedSet = cloned.get('set') as Set<unknown>
+    expect(clonedSet).not.toBe(set)
+    expect(clonedSet.has(cloned)).toBe(true)
+  })
+
+  it('should copy the time of a Date subclass that overrides getTime', () => {
+    class Shifted extends Date {
+      override getTime() {
+        return super.getTime() + 1000
+      }
+    }
+    const cloned = deepClone({ at: new Shifted(0) })
+
+    expect(cloned.at.getTime()).toBe(1000)
+  })
+
+  it('should keep the prototype of a typed array whose slice makes another class', () => {
+    class Bytes extends Uint8Array {
+      static get [Symbol.species]() {
+        return Uint8Array
+      }
+      sum() {
+        return this.reduce((a, b) => a + b, 0)
+      }
+    }
+    const cloned = deepClone({ bytes: new Bytes([1, 2]) })
+
+    expect(cloned.bytes).toBeInstanceOf(Bytes)
+    expect(cloned.bytes.sum()).toBe(3)
+  })
+
+  it('should copy a typed array of another realm', () => {
+    const bytes = runInNewContext('new Uint8Array([1, 2])') as Uint8Array
+    const cloned = deepClone({ bytes })
+
+    cloned.bytes[0] = 9
+    expect([...bytes]).toEqual([1, 2])
+    expect([...cloned.bytes]).toEqual([9, 2])
+  })
+
+  it('should keep a DataView, which a proxy stores as it is', () => {
+    const state = proxy({ view: new DataView(new ArrayBuffer(2)) })
+    state.view.setInt8(0, 5)
+    const cloned = deepClone(snapshot(state))
+
+    expect(cloned.view).toBe(state.view)
+    const restored = proxy(cloned)
+    expect(restored.view.getInt8(0)).toBe(5)
+  })
+
+  it('should keep other built-ins as they are', () => {
+    const original = {
+      promise: Promise.resolve(1),
+      error: new Error('failed'),
+      weak: new WeakMap(),
+    }
+    const cloned = deepClone(original)
+
+    expect(cloned.promise).toBe(original.promise)
+    expect(cloned.error).toBe(original.error)
+    expect(cloned.weak).toBe(original.weak)
+  })
+
+  it('should keep a getter, so that a proxy of a copy stays computed', () => {
+    const state = proxy({
+      items: [1],
+      get count() {
+        return this.items.length
+      },
+    })
+    const restored = proxy(deepClone(snapshot(state)))
+    restored.items.push(2)
+
+    expect(restored.count).toBe(2)
+  })
+
+  it('should make the keys of a copy writable, keeping which are enumerable', () => {
+    const state = proxy({ items: [1] })
+    Object.defineProperty(state, 'hidden', { value: 1, writable: true })
+    const cloned = deepClone(snapshot(state)) as typeof state & {
+      hidden: number
+    }
+    cloned.items.push(2)
+    cloned.hidden = 2
+
+    expect(cloned.items).toEqual([1, 2])
+    expect(cloned.hidden).toBe(2)
+    expect(Object.keys(cloned)).toEqual(['items'])
+  })
+
+  it('should type a copy of a snapshot so that it can go back into the state', () => {
+    type UserId = string & { __brand: 'UserId' }
+    const owner = 'ann' as UserId
+    const state = proxy({
+      draft: { items: [1], owner },
+      saved: { items: [2], owner },
+    })
+    state.draft = deepClone(snapshot(state).saved)
+    state.draft.items.push(3)
+
+    expect(state.draft.items).toEqual([2, 3])
+    expect(state.saved.items).toEqual([2])
+  })
+
+  it('should copy an own __proto__ key as a key, not as the prototype', () => {
+    const original = JSON.parse('{"__proto__": { "admin": true }}')
+    const cloned = deepClone(original)
+
+    expect(Object.getPrototypeOf(cloned)).toBe(Object.prototype)
+    expect(cloned.admin).toBeUndefined()
+    expect(Object.hasOwn(cloned, '__proto__')).toBe(true)
   })
 })
