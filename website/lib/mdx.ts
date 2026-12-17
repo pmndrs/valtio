@@ -260,6 +260,7 @@ export function getDocsNav(): NavigationTree {
         pages['batch'],
         pages['snapshot'],
         pages['isProxyObject'],
+        pages['trackWhole'],
       ],
       Utils: [
         pages['subscribeKey'],

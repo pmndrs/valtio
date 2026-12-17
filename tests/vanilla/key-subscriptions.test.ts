@@ -185,12 +185,16 @@ describe('subscribe with keys', () => {
     expect(childParentLinks.size).toBe(1)
   })
 
-  it.each([true, false, 'a'])('throws for keys: %s', (keys) => {
-    const state = proxy({ a: 0 })
-    expect(() => subscribe(state, () => {}, { keys: keys as never })).toThrow(
-      'keys must be an array',
-    )
-  })
+  // eslint-disable-next-line no-sparse-arrays
+  it.each([true, false, 'a', [0], ['a', null], [, 'a']])(
+    'throws for keys: %s',
+    (keys) => {
+      const state = proxy({ a: 0 })
+      expect(() => subscribe(state, () => {}, { keys: keys as never })).toThrow(
+        'keys must be an array of strings and symbols',
+      )
+    },
+  )
 
   it('listens to nothing with options that list nothing', () => {
     const state = proxy<{ a: number; b?: number }>({ a: 0 })

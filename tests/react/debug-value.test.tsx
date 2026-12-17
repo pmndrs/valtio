@@ -1,7 +1,7 @@
 import { useDebugValue } from 'react'
 import { render } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
-import { proxy, trackKey, useSnapshot } from 'valtio'
+import { proxy, trackWhole, useSnapshot } from 'valtio'
 
 vi.mock('react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('react')>()),
@@ -29,7 +29,7 @@ it('[DEV-ONLY] shows the paths that a component read in React DevTools', () => {
     void ('missing' in tracked)
     void tracked.user.name
     void Object.keys(tracked.user)
-    void trackKey(tracked.items)
+    void trackWhole(tracked.items)
     void tracked.self?.self
     return null
   }

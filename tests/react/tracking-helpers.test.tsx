@@ -1,16 +1,16 @@
 import { act, render } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { proxy, snapshot } from 'valtio'
-import { trackKey, useSnapshot } from 'valtio/react'
+import { trackWhole, useSnapshot } from 'valtio/react'
 
-describe('trackKey', () => {
+describe('trackWhole', () => {
   const setup = (track: boolean) => {
     const state = proxy({ obj: { a: 0, b: 0 } })
     const renderFn = vi.fn()
     const Component = () => {
       const tracked = useSnapshot(state)
       if (track) {
-        trackKey(tracked.obj)
+        trackWhole(tracked.obj)
       }
       renderFn(tracked.obj.a)
       return null
@@ -43,9 +43,9 @@ describe('trackKey', () => {
       return null
     }
     render(<Component />)
-    expect(trackKey(tracked.obj)).toBe(tracked.obj)
+    expect(trackWhole(tracked.obj)).toBe(tracked.obj)
     const snap = snapshot(state)
-    expect(trackKey(snap)).toBe(snap)
-    expect(trackKey(1)).toBe(1)
+    expect(trackWhole(snap)).toBe(snap)
+    expect(trackWhole(1)).toBe(1)
   })
 })

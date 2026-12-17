@@ -54,7 +54,7 @@ describe('entry points', () => {
   })
 
   it('should expose useSnapshot from valtio/react and useProxy from valtio/react/utils', () => {
-    expect(exportsOf(react)).toEqual(['trackKey', 'useSnapshot'])
+    expect(exportsOf(react)).toEqual(['trackWhole', 'useSnapshot'])
     expect(exportsOf(reactUtils)).toEqual(['useProxy'])
   })
 
