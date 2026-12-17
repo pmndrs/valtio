@@ -6,6 +6,7 @@ import {
   subscribe,
 } from '../../vanilla.js'
 import type {} from '@redux-devtools/extension'
+import { applyChanges } from './applyChanges.js'
 
 // FIXME https://github.com/reduxjs/redux-devtools/issues/1097
 type Message = {
@@ -119,7 +120,10 @@ const diffSnapshots = (
  *
  * `options.enabled` defaults to true outside production. The other options
  * go to the extension's `connect`. Only plain objects and values are
- * supported.
+ * supported. Time travel and a dispatched object change the state with
+ * `applyChanges`, so the nested proxies and their subscribers stay. The
+ * top-level keys that a dispatched object leaves out keep their values, and
+ * so do those that JSON can't hold, such as methods, when it travels.
  *
  * @example
  * import { devtools } from 'valtio/utils'
@@ -148,6 +152,21 @@ export function devtools<T extends object>(
   }
 
   let isTimeTraveling = false
+  const applyRecorded = (state: object) => {
+    if (Array.isArray(state)) {
+      applyChanges(proxyObject, state as T)
+      return
+    }
+    const snap = snapshot(proxyObject) as Record<string | symbol, unknown>
+    const kept = stateKeys(snap).filter(
+      (key) =>
+        typeof key === 'symbol' ||
+        typeof snap[key] === 'function' ||
+        snap[key] === undefined,
+    )
+    const next = Object.fromEntries(kept.map((key) => [key, snap[key]]))
+    applyChanges(proxyObject, Object.assign(next, state) as T)
+  }
   const connection = extension.connect({ name, ...rest })
   let prevSnap: unknown = snapshot(proxyObject)
   const unsubscribeState = subscribeCoalesced(proxyObject, () => {
@@ -169,14 +188,16 @@ export function devtools<T extends object>(
       return
     }
 
-    const snapWithoutDevtools = Object.assign({}, nextSnap)
-    delete (snapWithoutDevtools as any)[DEVTOOLS]
+    const sent: any = Array.isArray(nextSnap)
+      ? [...nextSnap]
+      : Object.assign({}, nextSnap)
+    delete sent[DEVTOOLS]
     connection.send(
       {
         type: action,
         updatedAt: new Date().toLocaleString(),
       } as any,
-      snapWithoutDevtools,
+      sent,
     )
   })
   const unsubscribeExtension = (
@@ -190,8 +211,12 @@ export function devtools<T extends object>(
     if (message.type === 'ACTION' && message.payload) {
       try {
         const state = JSON.parse(message.payload)
-        // batchAsWrite reports subscriber errors, so they don't reach the catch.
-        batchAsWrite(() => Object.assign(proxyObject, state))
+        const snap = snapshot(proxyObject) as object
+        // applyChanges reports subscriber errors, so they don't reach the catch.
+        applyChanges(
+          proxyObject,
+          Object.assign(Array.isArray(snap) ? snap.slice() : {}, snap, state),
+        )
       } catch (e) {
         console.error(
           'please dispatch a serializable value that JSON.parse() and proxy() support\n',
@@ -206,10 +231,8 @@ export function devtools<T extends object>(
           message.payload?.type === 'JUMP_TO_ACTION' ||
           message.payload?.type === 'JUMP_TO_STATE'
         ) {
+          applyRecorded(JSON.parse(message.state))
           isTimeTraveling = true
-
-          const state = JSON.parse(message.state)
-          Object.assign(proxyObject, state)
         }
         ;(proxyObject as any)[DEVTOOLS] = message
       })
@@ -226,14 +249,12 @@ export function devtools<T extends object>(
       const computedStates =
         message.payload.nextLiftedState?.computedStates || []
 
-      isTimeTraveling = true
-
       // Subscribers see only the last state, once.
       batchAsWrite(() => {
         computedStates.forEach(({ state }: { state: any }, index: number) => {
           const action = actions[index] || 'No action found'
 
-          Object.assign(proxyObject, state)
+          applyRecorded(state)
 
           if (index === 0) {
             connection.init(snapshot(proxyObject))
@@ -241,6 +262,8 @@ export function devtools<T extends object>(
             connection.send(action, snapshot(proxyObject))
           }
         })
+        isTimeTraveling = true
+        ;(proxyObject as any)[DEVTOOLS] = message
       })
     }
   })

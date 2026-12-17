@@ -403,6 +403,107 @@ describe('devtools', () => {
     )
   })
 
+  describe('time travel', () => {
+    const jumpTo = (state: unknown) =>
+      (extensionSubscriber as (message: any) => void)({
+        type: 'DISPATCH',
+        state: JSON.stringify(state),
+        payload: { type: 'JUMP_TO_STATE' },
+      })
+
+    it('removes a key added after the state that it jumps to', async () => {
+      const obj = proxy<{ a: number; b?: number }>({ a: 0 })
+      devtools(obj, { enabled: true })
+      obj.b = 1
+      await vi.advanceTimersByTimeAsync(0)
+      jumpTo({ a: 0 })
+      expect('b' in obj).toBe(false)
+    })
+
+    it('shortens a root array', async () => {
+      const obj = proxy([1])
+      devtools(obj, { enabled: true })
+      obj.push(2)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(extension.send).toHaveBeenLastCalledWith(expect.anything(), [1, 2])
+      jumpTo([1])
+      expect([...obj]).toEqual([1])
+    })
+
+    it('keeps a nested proxy and its subscribers', async () => {
+      const obj = proxy({ user: { name: 'a' }, n: 0 })
+      devtools(obj, { enabled: true })
+      const user = obj.user
+      obj.user.name = 'b'
+      await vi.advanceTimersByTimeAsync(0)
+      const seen = vi.fn()
+      subscribe(user, seen)
+      jumpTo({ user: { name: 'a' }, n: 0 })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(obj.user).toBe(user)
+      expect(user.name).toBe('a')
+      expect(seen).toHaveBeenCalledTimes(1)
+    })
+
+    it('keeps the methods of the state, which JSON leaves out', async () => {
+      const obj = proxy({
+        count: 0,
+        inc() {
+          this.count++
+        },
+      })
+      devtools(obj, { enabled: true })
+      obj.inc()
+      await vi.advanceTimersByTimeAsync(0)
+      jumpTo({ count: 0 })
+      obj.inc()
+      expect(obj.count).toBe(1)
+    })
+
+    it('keeps the keys that an ACTION payload leaves out, and the nested proxies', () => {
+      const obj = proxy({ user: { name: 'a' }, n: 0 })
+      devtools(obj, { enabled: true })
+      const user = obj.user
+      ;(extensionSubscriber as (message: any) => void)({
+        type: 'ACTION',
+        payload: JSON.stringify({ user: { name: 'b' } }),
+      })
+      expect(obj.user).toBe(user)
+      expect(user.name).toBe('b')
+      expect(obj.n).toBe(0)
+    })
+
+    it('merges an ACTION array into a root array, as Object.assign does', () => {
+      const obj = proxy([1, 2, 3])
+      devtools(obj, { enabled: true })
+      ;(extensionSubscriber as (message: any) => void)({
+        type: 'ACTION',
+        payload: JSON.stringify([7]),
+      })
+      expect([...obj]).toEqual([7, 2, 3])
+    })
+
+    it('sends the next change after an IMPORT_STATE that changes nothing', async () => {
+      const obj = proxy({ count: 0 })
+      devtools(obj, { enabled: true })
+      ;(extensionSubscriber as (message: any) => void)({
+        type: 'DISPATCH',
+        payload: {
+          type: 'IMPORT_STATE',
+          nextLiftedState: {
+            actionsById: ['0'],
+            computedStates: [{ state: { count: 0 } }],
+          },
+        },
+      })
+      await vi.advanceTimersByTimeAsync(0)
+      extension.send.mockClear()
+      obj.count = 1
+      await vi.advanceTimersByTimeAsync(0)
+      expect(extension.send).toHaveBeenCalledTimes(1)
+    })
+  })
+
   describe('applying an incoming state', () => {
     const setup = () => {
       const obj = proxy({ a: 0, b: 0 })
