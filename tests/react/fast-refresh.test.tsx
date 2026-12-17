@@ -1,13 +1,16 @@
-// @ts-expect-error react-refresh has no type declarations
-import RefreshRuntime from 'react-refresh/runtime'
-import { expect, it } from 'vitest'
+import { act, render, screen } from '@testing-library/react'
+import { expect, it, vi } from 'vitest'
 import { proxy, useSnapshot } from 'valtio'
 
-// React DOM finds the runtime when it loads, so it is imported in the test.
-RefreshRuntime.injectIntoGlobalHook(window)
+// React DOM connects to the runtime only if it is injected before React DOM loads.
+const RefreshRuntime = await vi.hoisted(async () => {
+  // @ts-expect-error react-refresh has no type declarations
+  const { default: runtime } = await import('react-refresh/runtime')
+  runtime.injectIntoGlobalHook(window)
+  return runtime
+})
 
 it('should keep re-rendering after Fast Refresh updates the component', async () => {
-  const { act, render, screen } = await import('@testing-library/react')
   const obj = proxy({ count: 0 })
 
   const CounterV1 = () => {
