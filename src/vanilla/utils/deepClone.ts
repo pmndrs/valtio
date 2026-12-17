@@ -39,6 +39,9 @@ const sliceTypedArray: (this: object) => object = typedArrayProto.slice
 const typedArrayTag: (this: object) => string | undefined =
   Reflect.getOwnPropertyDescriptor(typedArrayProto, Symbol.toStringTag)!.get!
 
+// Not the getTime of a subclass, which may change the time that it returns.
+const getTime = Date.prototype.getTime
+
 // A copy of a built-in keeps the prototype, so that a subclass stays one, also
 // where `slice` makes an instance of another class.
 const withProto = <T extends object>(copy: T, x: object): T =>
@@ -48,7 +51,7 @@ const withProto = <T extends object>(copy: T, x: object): T =>
 // caller, which visits what they hold.
 export const copyBuiltIn = (x: object): object | undefined =>
   x instanceof Date
-    ? withProto(new Date(x.getTime()), x)
+    ? withProto(new Date(getTime.call(x)), x)
     : x instanceof RegExp
       ? withProto(new RegExp(x), x)
       : x instanceof ArrayBuffer

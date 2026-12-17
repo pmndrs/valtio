@@ -288,6 +288,17 @@ describe('deepClone', () => {
     expect(clonedSet.has(cloned)).toBe(true)
   })
 
+  it('should copy the time of a Date subclass that overrides getTime', () => {
+    class Shifted extends Date {
+      override getTime() {
+        return super.getTime() + 1000
+      }
+    }
+    const cloned = deepClone({ at: new Shifted(0) })
+
+    expect(cloned.at.getTime()).toBe(1000)
+  })
+
   it('should keep the prototype of a typed array whose slice makes another class', () => {
     class Bytes extends Uint8Array {
       static get [Symbol.species]() {
