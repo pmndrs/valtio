@@ -7,7 +7,7 @@ description: ''
 
 # `unstable_deepProxy`
 
-You can use this utility to recursively go through an object and proxy all proxiable objects with the exception of anything marked with `ref()`. `Map`s will become `proxyMap`s and `Set`s will become `proxySet`s.
+You can use this utility to recursively go through an object and proxy all proxiable objects with the exception of anything marked with `ref()`. `Map`s will become `proxyMap`s and `Set`s will become `proxySet`s. A `Date`, a `RegExp`, an `ArrayBuffer` and a typed array are copied into new ones, and other built-ins, such as a `Promise` or an `Error`, are kept as they are.
 
 An object, a `Map` or a `Set` that is reached more than once, also through a cycle, becomes one proxy.
 

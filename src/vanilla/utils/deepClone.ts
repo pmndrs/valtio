@@ -3,20 +3,72 @@ import {
   unstable_isRef,
 } from '../../vanilla.js'
 
+type AnyFunction = (...args: any[]) => any
+
+type Primitive = string | number | boolean | null | undefined | symbol | bigint
+
+type SnapshotIgnore =
+  | Date
+  | Map<any, any>
+  | Set<any>
+  | WeakMap<any, any>
+  | WeakSet<any>
+  | Error
+  | RegExp
+  | AnyFunction
+  | Primitive
+
+// Snapshot without readonly, so that a copy of a snapshot can go into state.
+type Writable<T> = T extends SnapshotIgnore
+  ? T
+  : T extends object
+    ? { -readonly [K in keyof T]: Writable<T[K]> }
+    : T
+
 const isObject = (x: unknown): x is object =>
   typeof x === 'object' && x !== null
 
+const hasOwn = (obj: object, key: string | symbol): boolean =>
+  Object.prototype.hasOwnProperty.call(obj, key)
+
+// A built-in can't be copied key by key. A Map and a Set are left to the
+// caller, which visits what they hold.
+export const copyBuiltIn = (x: object): object | undefined =>
+  x instanceof Date
+    ? new Date(x.getTime())
+    : x instanceof RegExp
+      ? new RegExp(x)
+      : x instanceof ArrayBuffer ||
+          (ArrayBuffer.isView(x) && !(x instanceof DataView))
+        ? (x as ArrayBuffer | Uint8Array).slice(0)
+        : x instanceof WeakMap ||
+            x instanceof WeakSet ||
+            x instanceof Error ||
+            x instanceof Number ||
+            x instanceof String ||
+            x instanceof DataView ||
+            x instanceof Promise
+          ? x
+          : undefined
+
 /**
  * Copies `obj` deeply. A copy of a snapshot isn't a snapshot, so it can be
- * put into state.
+ * put into state, and its type is writable.
  *
  * An object reached more than once, also through a cycle, is copied once, so
  * the copy has the same shape. Objects for which `options.isRef` returns true
- * are kept as they are, by default those marked with `ref`. A copy of a
- * `proxyMap` holds the original keys. A copy of a `proxySet` keeps its lookup,
- * which isn't rebuilt for the copies of its members, so an object member is
- * found by the original, not by its copy. The methods that write of either
- * copy throw, so create a new one from its entries.
+ * are kept as they are, by default those marked with `ref`. A `Date`, a
+ * `RegExp`, an `ArrayBuffer`, a typed array, a `Map` and a `Set` are copied
+ * into new ones, with the keys of a `Map` kept as they are, and other
+ * built-ins, such as a `Promise`, are kept as they are. Another object is
+ * copied with its prototype and its own keys, and a key that holds a value is
+ * writable. A getter stays a getter, and one copied from a snapshot has no
+ * setter, since a snapshot leaves setters out.
+ *
+ * A copy of a `proxyMap` holds the original keys. A copy of a `proxySet` keeps
+ * its lookup, which isn't rebuilt for the copies of its members, so an object
+ * member is found by the original, not by its copy. The methods that write of
+ * either copy throw, so create a new one from its entries.
  *
  * @example
  * import { deepClone } from 'valtio/utils'
@@ -25,7 +77,7 @@ const isObject = (x: unknown): x is object =>
 export function deepClone<T>(
   obj: T,
   options?: { isRef?: (x: object) => boolean },
-): T {
+): Writable<T> {
   if (typeof options === 'function') {
     throw new Error(
       'deepClone() no longer accepts a function. Pass isRef as deepClone(obj, { isRef }).',
@@ -41,16 +93,44 @@ export function deepClone<T>(
     if (found) {
       return found
     }
-    const copy: Record<PropertyKey, unknown> = Array.isArray(value)
-      ? []
+    const builtIn = copyBuiltIn(value)
+    if (builtIn) {
+      copies.set(value, builtIn)
+      return builtIn
+    }
+    if (value instanceof Map) {
+      const map = new Map()
+      copies.set(value, map)
+      value.forEach((v, k) => map.set(k, visit(v)))
+      return map
+    }
+    if (value instanceof Set) {
+      const set = new Set()
+      copies.set(value, set)
+      value.forEach((v) => set.add(visit(v)))
+      return set
+    }
+    const copy: object = Array.isArray(value)
+      ? // the length keeps the holes at the end
+        new Array(value.length)
       : Object.create(Object.getPrototypeOf(value))
     copies.set(value, copy)
-    Reflect.ownKeys(value).forEach((key) => {
-      if (key !== snapshotBrand) {
-        copy[key] = visit((value as Record<PropertyKey, unknown>)[key])
+    for (const key of Reflect.ownKeys(value)) {
+      const desc = Reflect.getOwnPropertyDescriptor(value, key)
+      // An array's length is the copy's own already.
+      if (!desc || key === snapshotBrand || hasOwn(copy, key)) {
+        continue
       }
-    })
+      const own = { ...desc, configurable: true }
+      if ('value' in own) {
+        own.value = visit((value as Record<PropertyKey, unknown>)[key])
+        own.writable = true
+      }
+      // Defined, not assigned, so that `__proto__` stays a key and no setter
+      // of a class runs.
+      Object.defineProperty(copy, key, own)
+    }
     return copy
   }
-  return visit(obj) as T
+  return visit(obj) as Writable<T>
 }
