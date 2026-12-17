@@ -1466,3 +1466,102 @@ describe('a setter that the object inherits', () => {
     expect(callback).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('a proxy under a read-only key when the parent is created', () => {
+  it('is linked, so the parent hears its writes', () => {
+    const child = proxy({ n: 0 })
+    const state = proxy(Object.freeze({ child }))
+    const callback = vi.fn()
+    subscribe(state, callback)
+    expect(snapshot(state).child.n).toBe(0)
+    child.n = 1
+    expect(callback).toHaveBeenCalledTimes(1)
+    expect(snapshot(state).child.n).toBe(1)
+  })
+
+  it('is linked once when the proxy is created again after a failed try', () => {
+    const child = proxy({ n: 0 })
+    const obj = Object.defineProperty({}, 'child', {
+      value: child,
+      enumerable: true,
+    }) as { child: { n: number }; nested?: unknown }
+    obj.nested = snapshot(proxy({}))
+    expect(() => proxy(obj)).toThrow()
+    obj.nested = null
+    const state = proxy(obj)
+    const callback = vi.fn()
+    subscribe(state, callback)
+    child.n = 1
+    expect(callback).toHaveBeenCalledTimes(1)
+  })
+
+  it('is linked in a frozen array assigned later', () => {
+    const state = proxy({
+      items: [{ done: false }],
+      selection: [] as readonly { done: boolean }[],
+    })
+    state.selection = Object.freeze([state.items[0]!])
+    expect(snapshot(state).selection[0]!.done).toBe(false)
+    state.items[0]!.done = true
+    expect(snapshot(state).selection[0]!.done).toBe(true)
+  })
+})
+
+describe('a write to an object that inherits from the proxy', () => {
+  it('notifies nothing when it lands on that object', () => {
+    const state = proxy<Record<string, unknown>>({ x: 1 })
+    const callback = vi.fn()
+    subscribe(state, callback)
+    const snap = snapshot(state)
+    const heir = Object.create(state) as Record<string, unknown>
+    heir.x = 2
+    expect(Object.getOwnPropertyDescriptor(heir, 'x')?.value).toBe(2)
+    expect(state.x).toBe(1)
+    expect(callback).not.toHaveBeenCalled()
+    expect(snapshot(state)).toBe(snap)
+  })
+})
+
+describe('a setter that stores the value under another key', () => {
+  it('stops linking the value once that key changes', () => {
+    class Store {
+      _selected: { n: number } | null = null
+      get selected() {
+        return this._selected
+      }
+      set selected(value) {
+        this._selected = value
+      }
+    }
+    const state = proxy(new Store())
+    const item = proxy({ n: 0 })
+    state.selected = item
+    state._selected = null
+    const callback = vi.fn()
+    subscribe(state, callback)
+    item.n++
+    expect(callback).not.toHaveBeenCalled()
+  })
+
+  it('links the value written that another key already holds', () => {
+    const stored = new WeakMap<object, unknown>()
+    class Store {
+      other: object | null = null
+      get selected() {
+        return stored.get(this)
+      }
+      set selected(value) {
+        stored.set(this, value)
+      }
+    }
+    const state = proxy(new Store())
+    const item = proxy({ n: 0 })
+    state.other = item
+    state.selected = item
+    state.other = null
+    const callback = vi.fn()
+    subscribe(state, callback)
+    item.n++
+    expect(callback).toHaveBeenCalledTimes(1)
+  })
+})

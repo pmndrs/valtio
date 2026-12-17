@@ -9,7 +9,7 @@ description: 'Create a snapshot of current state'
 
 `snapshot` takes a proxy and returns a read-only object, unwrapped from the proxy.
 
-Immutability is achieved by _efficiently_ deep copying the object into read-only properties (see the [Copy on Write](#copy-on-write) section for details).
+It is an _efficient_ deep copy of the object, into read-only properties (see the [Copy on Write](#copy-on-write) section for details). The snapshot isn't frozen, and every caller gets the same object, so don't add or delete its keys, or change the length of an array in it, as `push` and `pop` do. Its TypeScript type is read-only.
 
 Briefly, in sequential `snapshot` calls, when the values in the proxy have not changed, the previous snapshot's object reference is returned. This allows for shallow comparison in render functions, preventing spurious renders.
 

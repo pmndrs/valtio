@@ -401,18 +401,23 @@ const newProxyDefault: BuildingBlocks['newProxy'] = (_, target, handler) =>
   new Proxy(target, handler)
 
 const initializeProxyDefault: BuildingBlocks['initializeProxy'] = (
-  _,
+  buildingBlocks,
   proxyState,
 ) => {
   // Cleared first, so that a cycle of failed proxies doesn't retry forever.
   proxyState.initializeFailed = false
-  const { target, proxy: proxyObject } = proxyState
+  const { target, proxy: proxyObject, children } = proxyState
   try {
     Reflect.ownKeys(target).forEach((key) => {
       const desc = Reflect.getOwnPropertyDescriptor(target, key)
-      if (desc && 'value' in desc && desc.writable) {
-        // Ignored, so that a Proxy object that refuses a write doesn't throw.
-        Reflect.set(proxyObject, key, Reflect.get(target, key))
+      if (desc && 'value' in desc) {
+        if (desc.writable) {
+          // Ignored, so that a Proxy object that refuses a write doesn't throw.
+          Reflect.set(proxyObject, key, Reflect.get(target, key))
+        } else if (!children.has(key)) {
+          // A read-only key can't be written, so its proxy is linked as it is.
+          buildingBlocks.addChild(buildingBlocks, proxyState, key, desc.value)
+        }
       }
     })
   } catch (error) {
@@ -741,6 +746,21 @@ const heldChanged = (
   return prev.get !== next.get || prev.set !== next.set
 }
 
+const linksElsewhere = (
+  proxyState: ProxyState,
+  key: string | symbol,
+  value: unknown,
+): boolean => {
+  if (isObject(value)) {
+    for (const [otherKey, [childState]] of proxyState.children) {
+      if (otherKey !== key && childState.proxy === value) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
 const setTrap = (
   target: object,
   key: string | symbol,
@@ -781,10 +801,17 @@ const setTrap = (
   ) {
     return !refusesSet(target, key, value)
   }
+  // A setter can store the value under another key, which links it there.
+  const linkedBefore =
+    (prevDesc ? !('value' in prevDesc) : hasPrev) &&
+    linksElsewhere(proxyState, key, nextValue)
   const result = Reflect.set(target, key, nextValue, receiver)
   const nextDesc = Reflect.getOwnPropertyDescriptor(target, key)
   // A failed write can change the key, as a shorter length can.
-  const held = result || heldChanged(prevDesc, nextDesc)
+  const toHeir =
+    receiver !== proxyState.proxy &&
+    Object.prototype.isPrototypeOf.call(proxyState.proxy, receiver)
+  const held = (result && !toHeir) || heldChanged(prevDesc, nextDesc)
   // While initializing, the value that the key keeps is linked even if the
   // object refuses the write.
   if (held || proxyState.initializing) {
@@ -796,7 +823,9 @@ const setTrap = (
       nextDesc && 'value' in nextDesc
         ? nextDesc.value
         : // what an own setter took, or an inherited one if the key is there
-          result && (nextDesc || Reflect.has(target, key))
+          result &&
+            (nextDesc || Reflect.has(target, key)) &&
+            (linkedBefore || !linksElsewhere(proxyState, key, nextValue))
           ? nextValue
           : undefined,
     )
@@ -1026,7 +1055,8 @@ export function subscribe<T extends object>(
  *
  * The writes are visible to reads and `snapshot` at once. Errors thrown by
  * the callbacks are thrown from `batch` as an `AggregateError`, together with
- * the error of `fn` if it threw.
+ * the error of `fn` if it threw. Inside a `subscribe` callback, `batch`
+ * returns first, and its writes are delivered as any write made there.
  *
  * @example
  * batch(() => {
@@ -1066,7 +1096,8 @@ const runBatch = <T>(fn: () => T, throwErrors: boolean): T => {
 
 /**
  * Returns a snapshot of a proxy: a read-only copy of its current state,
- * deeply.
+ * deeply. It isn't frozen, and every caller shares it, so don't add or delete
+ * its keys, or change the length of an array in it.
  *
  * While nothing in the proxy changes, it returns the same object, and a new
  * snapshot shares the snapshots of the parts that didn't change. Its getters
