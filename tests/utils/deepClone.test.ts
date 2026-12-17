@@ -288,6 +288,21 @@ describe('deepClone', () => {
     expect(clonedSet.has(cloned)).toBe(true)
   })
 
+  it('should keep the prototype of a typed array whose slice makes another class', () => {
+    class Bytes extends Uint8Array {
+      static get [Symbol.species]() {
+        return Uint8Array
+      }
+      sum() {
+        return this.reduce((a, b) => a + b, 0)
+      }
+    }
+    const cloned = deepClone({ bytes: new Bytes([1, 2]) })
+
+    expect(cloned.bytes).toBeInstanceOf(Bytes)
+    expect(cloned.bytes.sum()).toBe(3)
+  })
+
   it('should copy a typed array of another realm', () => {
     const bytes = runInNewContext('new Uint8Array([1, 2])') as Uint8Array
     const cloned = deepClone({ bytes })

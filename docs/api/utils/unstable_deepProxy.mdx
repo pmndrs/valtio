@@ -7,7 +7,7 @@ description: ''
 
 # `unstable_deepProxy`
 
-You can use this utility to recursively go through an object and proxy all proxiable objects with the exception of anything marked with `ref()`. `Map`s will become `proxyMap`s and `Set`s will become `proxySet`s. A `Date`, a `RegExp`, an `ArrayBuffer` and a typed array are copied into new ones with the same prototype, so a subclass stays one, and without their other own properties, so a `RegExp` starts at a `lastIndex` of 0 and a subclass of a `Date` or a `RegExp` loses its fields. A typed array gets memory of its own, so two that shared a buffer no longer do. A `Promise`, an `Error`, a `WeakMap`, a `WeakSet`, a `DataView` and a boxed number or string are kept as they are. Mark another built-in, such as a `SharedArrayBuffer`, with `ref()` to keep it.
+You can use this utility to recursively go through an object and proxy all proxiable objects with the exception of anything marked with `ref()`. `Map`s will become `proxyMap`s and `Set`s will become `proxySet`s. A `Date`, a `RegExp`, an `ArrayBuffer` and a typed array are copied into new ones with the same prototype, so a subclass stays one. Their other own properties aren't copied, so a `RegExp` starts at a `lastIndex` of 0, and neither are the fields of a subclass. A typed array gets memory of its own, so two that shared a buffer no longer do. A `Promise`, an `Error`, a `WeakMap`, a `WeakSet`, a `DataView` and a boxed number or string are kept as they are. Mark another built-in, such as a `SharedArrayBuffer`, with `ref()` to keep it.
 
 An object, a `Map` or a `Set` that is reached more than once, also through a cycle, becomes one proxy.
 
