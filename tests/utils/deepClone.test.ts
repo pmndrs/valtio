@@ -248,6 +248,33 @@ describe('deepClone', () => {
     expect(cloned.tags.has('a')).toBe(true)
   })
 
+  it('should fill the copy of a subclass of a Map or a Set without its methods', () => {
+    class Logged extends Map<string, number> {
+      #log: string[] = []
+      override set(key: string, value: number) {
+        this.#log.push(key)
+        return super.set(key, value)
+      }
+    }
+    class Counted extends Set<string> {
+      count = 0
+      override add(value: string) {
+        this.count++
+        return super.add(value)
+      }
+    }
+    const logged = new Logged()
+    logged.set('a', 1)
+    const counted = new Counted()
+    counted.add('a')
+    const cloned = deepClone({ logged, counted })
+
+    expect(cloned.logged).toBeInstanceOf(Logged)
+    expect(cloned.logged.size).toBe(1)
+    expect(cloned.counted).toBeInstanceOf(Counted)
+    expect(Object.keys(cloned.counted)).toEqual([])
+  })
+
   it('should copy a cycle through a native Map and Set', () => {
     const map = new Map<string, unknown>()
     const set = new Set<unknown>([map])

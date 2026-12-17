@@ -31,9 +31,10 @@ const isObject = (x: unknown): x is object =>
 const hasOwn = (obj: object, key: string | symbol): boolean =>
   Object.prototype.hasOwnProperty.call(obj, key)
 
-// The slice of typed arrays, since that of a Buffer shares its memory.
+// The class of typed arrays, whose slice copies the memory of a Buffer too.
+const TypedArray = Object.getPrototypeOf(Uint8Array)
 const sliceTypedArray: (this: ArrayBufferView) => object =
-  Object.getPrototypeOf(Uint8Array.prototype).slice
+  TypedArray.prototype.slice
 
 // A copy of a built-in keeps the prototype, so that a subclass stays one. The
 // slice of an ArrayBuffer and of a typed array keeps it already.
@@ -49,8 +50,8 @@ export const copyBuiltIn = (x: object): object | undefined =>
       ? withProto(new RegExp(x), x)
       : x instanceof ArrayBuffer
         ? x.slice(0)
-        : ArrayBuffer.isView(x) && !(x instanceof DataView)
-          ? sliceTypedArray.call(x)
+        : x instanceof TypedArray
+          ? sliceTypedArray.call(x as ArrayBufferView)
           : x instanceof WeakMap ||
               x instanceof WeakSet ||
               x instanceof Error ||
@@ -71,18 +72,19 @@ export const copyBuiltIn = (x: object): object | undefined =>
  * `RegExp`, an `ArrayBuffer`, a typed array, a `Map` and a `Set` are copied
  * into new ones with the same prototype, so a subclass stays one, with the
  * keys of a `Map` kept as they are, and without their other own properties,
- * so a `RegExp` starts at a `lastIndex` of 0. A typed array gets memory of its
- * own, so two that shared a buffer no longer do. A `Promise`, an `Error`, a
- * `WeakMap`, a `WeakSet`, a `DataView` and a boxed number or string are kept
- * as they are. Another object is copied with its prototype and its own keys,
- * and a key that holds a value is writable. So is another built-in, such as a
- * boxed boolean or a `SharedArrayBuffer`, whose methods then throw, so mark it
- * with `ref` to keep it. A getter stays a getter, and one copied from a
- * snapshot has no setter, since a snapshot leaves setters out.
+ * such as the fields of a subclass, so a `RegExp` starts at a `lastIndex` of
+ * 0. A typed array gets memory of its own, so two that shared a buffer no
+ * longer do. A `Promise`, an `Error`, a `WeakMap`, a `WeakSet`, a `DataView`
+ * and a boxed number or string are kept as they are. Another object is copied
+ * with its prototype and its own keys, and a key that holds a value is
+ * writable. So is another built-in, such as a boxed boolean or a
+ * `SharedArrayBuffer`, whose methods then throw, so mark it with `ref` to keep
+ * it. A getter stays a getter, and one copied from a snapshot has no setter,
+ * since a snapshot leaves setters out.
  *
  * The type of the copy is writable deeply, which TypeScript can only
  * approximate: a getter without a setter and an object kept as it is, such as
- * a frozen one, are typed as writable too.
+ * a frozen one marked with `ref`, are typed as writable too.
  *
  * A copy of a `proxyMap` holds the original keys. A copy of a `proxySet` keeps
  * its lookup, which isn't rebuilt for the copies of its members, so an object
@@ -117,17 +119,18 @@ export function deepClone<T>(
       copies.set(value, builtIn)
       return builtIn
     }
+    // The prototype is set after, so that no method of a subclass runs.
     if (value instanceof Map) {
-      const map = withProto(new Map(), value)
+      const map = new Map()
       copies.set(value, map)
       value.forEach((v, k) => map.set(k, visit(v)))
-      return map
+      return withProto(map, value)
     }
     if (value instanceof Set) {
-      const set = withProto(new Set(), value)
+      const set = new Set()
       copies.set(value, set)
       value.forEach((v) => set.add(visit(v)))
-      return set
+      return withProto(set, value)
     }
     const copy: object = Array.isArray(value)
       ? // the length keeps the holes at the end
