@@ -1,4 +1,5 @@
 import { StrictMode } from 'react'
+import { runInNewContext } from 'node:vm'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { batch, proxy, ref, snapshot, subscribe, useSnapshot } from 'valtio'
@@ -1057,6 +1058,65 @@ describe('proxySet', () => {
         expect(set.isSubsetOf(none)).toBe(false)
         expect(set.intersection(none).size).toBe(0)
         expect(set.difference(none).size).toBe(1)
+      })
+
+      it('should skip a member that has deletes in difference, as a native Set does', () => {
+        const run = (set: Set<number>) => {
+          const deleting = {
+            size: 2,
+            has: (v: number) => {
+              set.delete(2)
+              return v === 2
+            },
+            keys: () => [2][Symbol.iterator](),
+          }
+          return [...set.difference(deleting)]
+        }
+        expect(run(new Set([1, 2]))).toEqual([1, 2])
+        expect(run(proxySet([1, 2]))).toEqual([1, 2])
+      })
+
+      it('should get the iterator of the other set first in union and symmetricDifference, as a native Set does', () => {
+        const run = (
+          set: Set<number>,
+          method: 'union' | 'symmetricDifference',
+        ) => {
+          const adding = {
+            size: 0,
+            has: () => false,
+            keys: () => {
+              set.add(2)
+              return [][Symbol.iterator]()
+            },
+          }
+          return [...set[method](adding)]
+        }
+        expect(run(proxySet([1]), 'union')).toEqual([1, 2])
+        expect(run(proxySet([1]), 'symmetricDifference')).toEqual(
+          run(new Set([1]), 'symmetricDifference'),
+        )
+      })
+
+      it('should check has before it reads keys, as a native Set does', () => {
+        const invalid = {
+          size: 0,
+          has: 0,
+          get keys(): () => Iterator<number> {
+            throw new Error('keys')
+          },
+        }
+        expect(() => proxySet([1]).union(invalid as any)).toThrow(TypeError)
+      })
+
+      it('should find an object member in a Set of another realm by the object', () => {
+        const member = { id: 1 }
+        const other = runInNewContext('new Set([member])', { member }) as Set<
+          typeof member
+        >
+        const set = proxySet([member])
+        expect(set.intersection(other).size).toBe(1)
+        expect(set.difference(other).size).toBe(0)
+        expect(set.isSubsetOf(other)).toBe(true)
       })
 
       it('should read size as an integer and refuse a negative one, as a native Set does', () => {

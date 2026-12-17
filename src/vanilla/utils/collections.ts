@@ -361,7 +361,7 @@ const addMember = <T>(set: InternalProxySet<T>, value: T): void => {
 type OtherSet = {
   size: number
   has(value: unknown): boolean
-  keys(): Iterable<unknown>
+  keys(): IterableIterator<unknown>
 }
 
 // Reads `other` as the native methods read a set-like. A native Set or Map
@@ -379,11 +379,20 @@ const otherSetFor = (
   if (size < 0) {
     throw new RangeError('Expected a set-like object with a size of 0 or more')
   }
-  const { has, keys } = other
-  if (typeof has !== 'function' || typeof keys !== 'function') {
+  const has = other.has
+  if (typeof has !== 'function') {
     throw new TypeError(message)
   }
-  const findsByObject = other instanceof Set || other instanceof Map
+  const keys = other.keys
+  if (typeof keys !== 'function') {
+    throw new TypeError(message)
+  }
+  // A Set or a Map, also of another realm, but not a collection of Valtio,
+  // whose tag is its own.
+  const tag = Object.prototype.toString.call(other)
+  const findsByObject =
+    (tag === '[object Set]' || tag === '[object Map]') &&
+    !Object.prototype.hasOwnProperty.call(other, Symbol.toStringTag)
   const otherKeys = { [Symbol.iterator]: () => keys.call(other) }
   let ids: Set<string | symbol> | undefined
   return {
@@ -394,12 +403,16 @@ const otherSetFor = (
         typeof value === 'object' &&
         value !== null &&
         (ids ||= new Set(Array.from(otherKeys, keyId))).has(keyId(value))),
-    // Its own member, so that no proxy is made of the object in `other`.
-    *keys() {
-      for (const value of otherKeys) {
-        const slot = self.lookup[keyId(value)]
-        yield slot === undefined ? value : self.data[slot]
-      }
+    // Its own member, so that no proxy is made of the object in `other`. The
+    // iterator is got at once, as the native methods get it.
+    keys() {
+      const iterator: Iterator<unknown> = keys.call(other)
+      return (function* () {
+        for (const value of { [Symbol.iterator]: () => iterator }) {
+          const slot = self.lookup[keyId(value)]
+          yield slot === undefined ? value : self.data[slot]
+        }
+      })()
     },
   }
 }
@@ -503,11 +516,12 @@ export function proxySet<T>(
     },
     union(other: RSetLike<unknown>): Set<any> {
       const otherSet = otherSetFor(this, other)
+      const otherKeys = otherSet.keys()
       const result = newSetFor<any>(this)
       for (const value of this.values()) {
         result.add(value)
       }
-      for (const value of otherSet.keys()) {
+      for (const value of otherKeys) {
         result.add(value)
       }
       return result
@@ -533,11 +547,12 @@ export function proxySet<T>(
     },
     symmetricDifference(other: RSetLike<unknown>): Set<any> {
       const otherSet = otherSetFor(this, other)
+      const otherKeys = otherSet.keys()
       const result = newSetFor<any>(this)
       for (const value of this.values()) {
         result.add(value)
       }
-      for (const value of otherSet.keys()) {
+      for (const value of otherKeys) {
         if (this.has(value as T)) {
           result.delete(value)
         } else {
