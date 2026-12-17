@@ -22,6 +22,11 @@ Transpile Valtio in your build if you need to run it in environments without ES2
 
 Valtio is now an ESM package. It no longer publishes a separate CommonJS build.
 Use ESM imports when possible; supported Node.js versions can also load the ESM entry points with `require()` from CommonJS.
+Some tools need a setting or a newer version for an ESM package:
+
+- Jest loads Valtio with [ESM support](https://jestjs.io/docs/ecmascript-modules), which needs `--experimental-vm-modules`, or when it transforms Valtio, left out of `transformIgnorePatterns`.
+- Metro resolves the `exports` field by default from React Native 0.79. On React Native 0.76 to 0.78, set `resolver.unstable_enablePackageExports = true` in `metro.config.js`, since only `exports` maps the entry points other than `valtio`.
+- With `module` set to `node16` or `node18`, a TypeScript file that compiles to CommonJS can't import Valtio (TS1479). Use `nodenext` from TypeScript 5.8, `node20` from TypeScript 5.9, or `commonjs`.
 
 The package exposes these public entry points:
 
