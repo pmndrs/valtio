@@ -1,4 +1,10 @@
-import { snapshot, subscribe, unstable_enableOp } from '../../vanilla.ts'
+import {
+  unstable_batchAsWrite as batchAsWrite,
+  isProxyObject,
+  snapshot,
+  unstable_snapshotBrand as snapshotBrand,
+  subscribe,
+} from '../../vanilla.js'
 import type {} from '@redux-devtools/extension'
 
 // FIXME https://github.com/reduxjs/redux-devtools/issues/1097
@@ -9,6 +15,10 @@ type Message = {
 }
 
 const DEVTOOLS = Symbol()
+
+// The snapshot brand is an own key of a snapshot, not of the state.
+const stateKeys = (x: object) =>
+  Reflect.ownKeys(x).filter((key) => key !== snapshotBrand)
 
 type Config = Parameters<
   (Window extends { __REDUX_DEVTOOLS_EXTENSION__?: infer T }
@@ -21,13 +31,95 @@ type Options = {
   name?: string
 } & Config
 
+// One devtools message per burst of writes, since subscribe() is synchronous.
+const subscribeCoalesced = (
+  proxyObject: object,
+  callback: () => void,
+): (() => void) => {
+  let scheduled = false
+  let active = true
+  const unsubscribe = subscribe(proxyObject, () => {
+    if (!scheduled) {
+      scheduled = true
+      Promise.resolve().then(() => {
+        scheduled = false
+        if (active) {
+          callback()
+        }
+      })
+    }
+  })
+  return () => {
+    active = false
+    unsubscribe()
+  }
+}
+
+type Change = [type: 'set' | 'delete', path: (string | symbol)[]]
+
+const hasOwn = (obj: object, key: string | symbol): boolean =>
+  Object.prototype.hasOwnProperty.call(obj, key)
+
+// An unchanged subtree is the same object in both, so it isn't visited.
+const diffSnapshots = (
+  prevSnap: unknown,
+  nextSnap: unknown,
+  proxyObject: object,
+) => {
+  const changes: Change[] = []
+  // Skips only a pair already compared, since a shared object differs per path.
+  const compared = new WeakMap<object, WeakSet<object>>()
+  const visit = (
+    prev: any,
+    next: any,
+    live: any,
+    path: (string | symbol)[],
+  ) => {
+    if (Object.is(prev, next)) {
+      return
+    }
+    if (
+      !isProxyObject(live) ||
+      typeof prev !== 'object' ||
+      prev === null ||
+      Object.getPrototypeOf(prev) !== Object.getPrototypeOf(next)
+    ) {
+      changes.push(['set', path])
+      return
+    }
+    let comparedPrevs = compared.get(next)
+    if (!comparedPrevs) {
+      compared.set(next, (comparedPrevs = new WeakSet()))
+    }
+    if (comparedPrevs.has(prev)) {
+      return
+    }
+    comparedPrevs.add(prev)
+    stateKeys(next).forEach((key) => {
+      if (hasOwn(prev, key)) {
+        visit(prev[key], next[key], live[key], [...path, key])
+      } else {
+        changes.push(['set', [...path, key]])
+      }
+    })
+    stateKeys(prev).forEach((key) => {
+      if (!hasOwn(next, key)) {
+        changes.push(['delete', [...path, key]])
+      }
+    })
+  }
+  visit(prevSnap, nextSnap, proxyObject, [])
+  return changes
+}
+
 /**
- * Connects a proxy object to Redux DevTools Extension for state debugging
+ * Connects a proxy to the Redux DevTools extension, which shows its changes
+ * and can travel back in time. Returns a function that disconnects, or
+ * nothing when the extension isn't there or `options.enabled` is false.
  *
- * This allows real-time monitoring and time-travel debugging of state changes
- * using the Redux DevTools browser extension.
- *
- * Limitation: Only plain objects/values are supported.
+ * `options.enabled` defaults to true outside production. The other options
+ * go to the extension's `connect`. Only plain objects and values are
+ * supported.
  *
  * @example
  * import { devtools } from 'valtio/utils'
@@ -43,47 +135,52 @@ export function devtools<T extends object>(
   let extension: (typeof window)['__REDUX_DEVTOOLS_EXTENSION__'] | false
   try {
     extension =
-      (enabled ?? import.meta.env?.MODE !== 'production') &&
+      (enabled ?? process.env.NODE_ENV !== 'production') &&
       window.__REDUX_DEVTOOLS_EXTENSION__
   } catch {
-    // ignored
+    // no `window` outside a browser
   }
   if (!extension) {
-    if (import.meta.env?.MODE !== 'production' && enabled) {
+    if (process.env.NODE_ENV !== 'production' && enabled) {
       console.warn('[Warning] Please install/enable Redux devtools extension')
     }
     return
   }
 
-  unstable_enableOp()
   let isTimeTraveling = false
-  const devtools = extension.connect({ name, ...rest })
-  const unsub1 = subscribe(proxyObject, (unstable_ops) => {
-    const action = unstable_ops
+  const connection = extension.connect({ name, ...rest })
+  let prevSnap: unknown = snapshot(proxyObject)
+  const unsubscribeState = subscribeCoalesced(proxyObject, () => {
+    const nextSnap = snapshot(proxyObject)
+    const changes = diffSnapshots(prevSnap, nextSnap, proxyObject)
+    prevSnap = nextSnap
+    const action = changes
       .filter(([_, path]) => path[0] !== DEVTOOLS)
       .map(([op, path]) => `${op}:${path.map(String).join('.')}`)
       .join(', ')
+
+    // Consumed before the check, since time travel can leave nothing to name.
+    if (isTimeTraveling) {
+      isTimeTraveling = false
+      return
+    }
 
     if (!action) {
       return
     }
 
-    if (isTimeTraveling) {
-      isTimeTraveling = false
-    } else {
-      const snapWithoutDevtools = Object.assign({}, snapshot(proxyObject))
-      delete (snapWithoutDevtools as any)[DEVTOOLS]
-      devtools.send(
-        {
-          type: action,
-          updatedAt: new Date().toLocaleString(),
-        } as any,
-        snapWithoutDevtools,
-      )
-    }
+    const snapWithoutDevtools = Object.assign({}, nextSnap)
+    delete (snapWithoutDevtools as any)[DEVTOOLS]
+    connection.send(
+      {
+        type: action,
+        updatedAt: new Date().toLocaleString(),
+      } as any,
+      snapWithoutDevtools,
+    )
   })
-  const unsub2 = (
-    devtools as unknown as {
+  const unsubscribeExtension = (
+    connection as unknown as {
       // FIXME https://github.com/reduxjs/redux-devtools/issues/1097
       subscribe: (
         listener: (message: Message) => void,
@@ -92,7 +189,9 @@ export function devtools<T extends object>(
   ).subscribe((message) => {
     if (message.type === 'ACTION' && message.payload) {
       try {
-        Object.assign(proxyObject, JSON.parse(message.payload))
+        const state = JSON.parse(message.payload)
+        // batchAsWrite reports subscriber errors, so they don't reach the catch.
+        batchAsWrite(() => Object.assign(proxyObject, state))
       } catch (e) {
         console.error(
           'please dispatch a serializable value that JSON.parse() and proxy() support\n',
@@ -101,21 +200,24 @@ export function devtools<T extends object>(
       }
     }
     if (message.type === 'DISPATCH' && message.state) {
-      if (
-        message.payload?.type === 'JUMP_TO_ACTION' ||
-        message.payload?.type === 'JUMP_TO_STATE'
-      ) {
-        isTimeTraveling = true
+      // Subscribers see the state once it's fully applied.
+      batchAsWrite(() => {
+        if (
+          message.payload?.type === 'JUMP_TO_ACTION' ||
+          message.payload?.type === 'JUMP_TO_STATE'
+        ) {
+          isTimeTraveling = true
 
-        const state = JSON.parse(message.state)
-        Object.assign(proxyObject, state)
-      }
-      ;(proxyObject as any)[DEVTOOLS] = message
+          const state = JSON.parse(message.state)
+          Object.assign(proxyObject, state)
+        }
+        ;(proxyObject as any)[DEVTOOLS] = message
+      })
     } else if (
       message.type === 'DISPATCH' &&
       message.payload?.type === 'COMMIT'
     ) {
-      devtools.init(snapshot(proxyObject))
+      connection.init(snapshot(proxyObject))
     } else if (
       message.type === 'DISPATCH' &&
       message.payload?.type === 'IMPORT_STATE'
@@ -126,22 +228,25 @@ export function devtools<T extends object>(
 
       isTimeTraveling = true
 
-      computedStates.forEach(({ state }: { state: any }, index: number) => {
-        const action = actions[index] || 'No action found'
+      // Subscribers see only the last state, once.
+      batchAsWrite(() => {
+        computedStates.forEach(({ state }: { state: any }, index: number) => {
+          const action = actions[index] || 'No action found'
 
-        Object.assign(proxyObject, state)
+          Object.assign(proxyObject, state)
 
-        if (index === 0) {
-          devtools.init(snapshot(proxyObject))
-        } else {
-          devtools.send(action, snapshot(proxyObject))
-        }
+          if (index === 0) {
+            connection.init(snapshot(proxyObject))
+          } else {
+            connection.send(action, snapshot(proxyObject))
+          }
+        })
       })
     }
   })
-  devtools.init(snapshot(proxyObject))
+  connection.init(snapshot(proxyObject))
   return () => {
-    unsub1()
-    unsub2?.()
+    unsubscribeState()
+    unsubscribeExtension?.()
   }
 }

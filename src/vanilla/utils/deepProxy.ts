@@ -1,79 +1,162 @@
-import { proxy, unstable_getInternalStates } from '../../vanilla.ts'
-import { isProxyMap, proxyMap } from './proxyMap.ts'
-import { isProxySet, proxySet } from './proxySet.ts'
+import { isProxyObject, proxy, unstable_isRef } from '../../vanilla.js'
+import type { Unstable_Enhancer as Enhancer } from '../../vanilla.js'
+import { copyBuiltIn } from './deepClone.js'
+import { isProxyMap, proxyMap } from './proxyMap.js'
+import { isProxySet, proxySet } from './proxySet.js'
 
 const isObject = (x: unknown): x is object =>
   typeof x === 'object' && x !== null
 
-let defaultRefSet: WeakSet<object> | undefined
-const getDefaultRefSet = (): WeakSet<object> => {
-  if (!defaultRefSet) {
-    defaultRefSet = unstable_getInternalStates().refSet
-  }
-  return defaultRefSet
-}
-
-const cloneContainer = <T extends object>(src: T): T => {
-  return (
-    Array.isArray(src) ? [] : Object.create(Object.getPrototypeOf(src))
-  ) as T
-}
-
 /**
- * Deeply proxies an input while normalizing Maps/Sets into proxyMap/proxySet.
- * - Values in refSet or primitives are returned as-is.
- * - Map/proxyMap and Set/proxySet are re-instantiated by passing their existing iterables directly.
- * - Arrays/objects are rebuilt recursively and wrapped with proxy().
+ * Copies `obj` deeply into proxies. A `Map` or a `proxyMap` becomes a
+ * `proxyMap`, and a `Set` or a `proxySet` a `proxySet`. A `Date`, a
+ * `RegExp`, an `ArrayBuffer` and a typed array are copied into new ones with
+ * the same prototype, without copying their other own properties, and a
+ * typed array gets memory of its own. A `Promise`, an `Error`, a `WeakMap`, a
+ * `WeakSet`, a `DataView` and a boxed number or string are kept as they are.
+ *
+ * An object reached more than once, also through a cycle, becomes one proxy.
+ * Objects for which `options.isRef` returns true aren't copied, by default
+ * those marked with `ref`. A custom `isRef` replaces the default, so call
+ * `unstable_isRef` in it to leave those uncopied too. Under a writable key, an
+ * uncopied object is stored as `proxy` stores any value: an object that
+ * `proxy` stores as it is, such as a `Date`, a `Map` or a snapshot of a
+ * `proxyMap`, stays as it is, another snapshot throws, and another object
+ * gets a proxy, made of the object itself.
+ *
+ * Each proxy, `proxyMap` and `proxySet` that it makes gets
+ * `options.unstable_enhancers`.
+ *
+ * @example
+ * import { unstable_deepProxy } from 'valtio/utils'
+ * const state = unstable_deepProxy({ tags: new Set(['a']), byId: new Map() })
  */
 export function unstable_deepProxy<T>(
   obj: T,
-  getRefSet: () => WeakSet<object> = getDefaultRefSet,
+  options?: {
+    isRef?: (x: object) => boolean
+    unstable_enhancers?: readonly Enhancer[]
+  },
 ): T {
-  const memo = new WeakMap<object, unknown>()
+  if (typeof options === 'function') {
+    throw new Error(
+      'unstable_deepProxy() no longer accepts a function. Pass isRef as unstable_deepProxy(obj, { isRef }).',
+    )
+  }
+  const isRef = options?.isRef || unstable_isRef
+  const enhancers = options?.unstable_enhancers
+  const proxyOptions = enhancers && { unstable_enhancers: enhancers }
+  // Built first and proxied after, so that proxy() sees every key of a cycle.
+  const copies = new WeakMap<object, object>()
+  const targets: object[] = []
+  const isTarget = new WeakSet<object>()
+  const visiting = new WeakSet<object>()
+  const backRefs: [object, PropertyKey, object][] = []
+  const afterProxying: (() => void)[] = []
+  const toProxy = (x: unknown): unknown =>
+    isObject(x) && isTarget.has(x) ? proxy(x, proxyOptions) : x
 
-  const visit = (value: unknown) => {
-    if (!isObject(value) || getRefSet().has(value)) return value
-
-    // Normalize Sets: deep-visit each element before wrapping
-    if (value instanceof Set || isProxySet(value as object)) {
-      const input = value as Iterable<unknown>
-      const items: unknown[] = []
-      for (const el of input) {
-        items.push(visit(el))
-      }
-      return proxySet(items)
+  const visit = (value: unknown): unknown => {
+    if (!isObject(value) || isRef(value)) {
+      return value
     }
 
-    // Normalize Maps: deep-visit keys and values before wrapping
-    if (value instanceof Map || isProxyMap(value as object)) {
-      const input = value as Iterable<[unknown, unknown]>
+    const found = copies.get(value)
+    if (found) {
+      return found
+    }
+
+    const builtIn = copyBuiltIn(value)
+    if (builtIn) {
+      copies.set(value, builtIn)
+      return builtIn
+    }
+
+    if (value instanceof Set || isProxySet(value)) {
+      const set = proxySet<unknown>(undefined, proxyOptions)
+      copies.set(value, set)
+      const items: unknown[] = []
+      for (const item of value as Iterable<unknown>) {
+        items.push(visit(item))
+      }
+      afterProxying.push(() => items.forEach((item) => set.add(toProxy(item))))
+      return set
+    }
+
+    if (value instanceof Map || isProxyMap(value)) {
+      const map = proxyMap<unknown, unknown>(undefined, proxyOptions)
+      copies.set(value, map)
       const entries: [unknown, unknown][] = []
-      for (const [k, v] of input) {
+      for (const [k, v] of value as Iterable<[unknown, unknown]>) {
         entries.push([visit(k), visit(v)])
       }
-      return proxyMap(entries)
+      afterProxying.push(() =>
+        entries.forEach(([k, v]) => map.set(toProxy(k), toProxy(v))),
+      )
+      return map
     }
 
-    const hit = memo.get(value)
-
-    if (hit) return hit
-
-    const target = cloneContainer(value)
-    memo.set(value, target)
+    const target: object = Array.isArray(value)
+      ? []
+      : Object.create(Object.getPrototypeOf(value))
+    copies.set(value, target)
+    isTarget.add(target)
+    visiting.add(target)
 
     for (const key of Reflect.ownKeys(value)) {
       const desc = Reflect.getOwnPropertyDescriptor(value, key)
-      if (!desc) continue // type guard to make sure we can access metadata
+      if (!desc) {
+        continue
+      }
       if ('value' in desc) {
         const next = visit((value as Record<PropertyKey, unknown>)[key])
-        Object.defineProperty(target, key, { ...desc, value: next })
+        // writable until proxied, since proxy() skips a read-only key
+        const writableUntilProxied =
+          !desc.writable &&
+          isObject(next) &&
+          (isTarget.has(next) || isProxyObject(next))
+        const own = writableUntilProxied ? { ...desc, writable: true } : desc
+        if (writableUntilProxied) {
+          afterProxying.push(() =>
+            Object.defineProperty(target, key, { writable: false }),
+          )
+        }
+        // a key back to a copy that is still being built
+        if (own.writable && isObject(next) && visiting.has(next)) {
+          Object.defineProperty(target, key, { ...own, value: undefined })
+          backRefs.push([target, key, next])
+        } else {
+          Object.defineProperty(target, key, { ...own, value: next })
+        }
       } else {
         Object.defineProperty(target, key, desc)
       }
     }
 
-    return proxy(target)
+    visiting.delete(target)
+    targets.push(target)
+    return target
   }
 
-  return visit(obj) as T
+  const root = visit(obj)
+  // Children first, so that proxy() doesn't go deep or check them again.
+  targets.forEach((target) => {
+    for (const key of Reflect.ownKeys(target)) {
+      const desc = Reflect.getOwnPropertyDescriptor(target, key)
+      if (desc && 'value' in desc && desc.writable && isObject(desc.value)) {
+        if (isTarget.has(desc.value)) {
+          Object.defineProperty(target, key, {
+            ...desc,
+            value: proxy(desc.value, proxyOptions),
+          })
+        }
+      }
+    }
+    proxy(target, proxyOptions)
+  })
+  backRefs.forEach(([target, key, next]) => {
+    ;(proxy(target) as Record<PropertyKey, unknown>)[key] = proxy(next)
+  })
+  afterProxying.forEach((run) => run())
+  return toProxy(root) as T
 }

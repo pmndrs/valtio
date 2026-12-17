@@ -1,184 +1,122 @@
-import { proxy, unstable_getInternalStates } from '../../vanilla.ts'
+import { proxy, ref } from '../../vanilla.js'
+import type { Unstable_ProxyOptions as ProxyOptions } from '../../vanilla.js'
+import {
+  addEntry,
+  assertProxy,
+  clearCollection,
+  deleteEntry,
+  hideInternals,
+  isProxyCollection,
+  keyId,
+  slotsOf,
+} from './collection.js'
 
-const { proxyStateMap, snapCache } = unstable_getInternalStates()
-const isProxy = (x: any) => proxyStateMap.has(x)
+type Lookup<K> = {
+  size: number
+  first: number
+  [slot: number]: { key: K }
+  [id: string | symbol]: unknown
+}
 
 type InternalProxyObject<K, V> = Map<K, V> & {
   data: Array<V>
-  index: number
-  epoch: number
+  lookup: Lookup<K>
   toJSON: () => Map<K, V>
 }
 
-/**
- * Determines if an object is a proxy Map created with proxyMap
- */
-export const isProxyMap = (obj: object): boolean => {
-  return (
-    Symbol.toStringTag in obj &&
-    obj[Symbol.toStringTag] === 'Map' &&
-    proxyStateMap.has(obj)
-  )
+const setEntry = <K, V>(
+  map: InternalProxyObject<K, V>,
+  key: K,
+  value: V,
+): void => {
+  const id = keyId(key)
+  const slot = map.lookup[id] as number | undefined
+  if (slot === undefined) {
+    addEntry(map, id, value, ref({ key }))
+  } else {
+    map.data[slot] = value
+  }
 }
 
 /**
- * Creates a reactive Map that integrates with Valtio's proxy system
+ * Returns whether `obj` is a `proxyMap`. A snapshot of one isn't.
+ */
+export function isProxyMap(obj: object): boolean {
+  return isProxyCollection(obj, 'Map')
+}
+
+/**
+ * Creates a proxy that works as a `Map` with `entries`, and whose changes are
+ * tracked as those of `proxy`.
  *
- * This utility creates a Map-like object that works with Valtio's reactivity system,
- * allowing you to track changes to the Map in the same way as regular proxy objects.
- * The API is the same as the standard JavaScript Map.
+ * A key is stored as it is, and an object key is found by the object, by its
+ * proxy and by its snapshots. A value is stored as `proxy` stores it. A
+ * snapshot reads as a `Map`, and its `set`, `delete` and `clear` throw.
+ *
+ * `options.unstable_enhancers` is an unstable API, as for `proxy`: the
+ * enhancers of the collection and of the objects in it.
  *
  * @example
  * import { proxyMap } from 'valtio/utils'
- * const state = proxyMap([["key", "value"]])
- *
- * This can be used inside a proxy as well
- *
- * const state = proxy({
- *   count: 1,
- *   map: proxyMap()
- * })
- *
- * When using an object as a key, you can wrap it with `ref` so it's not proxied
- * this is useful if you want to preserve the key equality
- *
- * import { ref } from 'valtio'
- *
- * const key = ref({})
- * state.set(key, "value")
- * state.get(key) //value
- *
- * const key = {}
- * state.set(key, "value")
- * state.get(key) //undefined
+ * const state = proxy({ map: proxyMap([['key', 'value']]) })
+ * state.map.set('key', 'new value')
  */
-export function proxyMap<K, V>(entries?: Iterable<[K, V]> | undefined | null) {
-  const initialData: Array<V> = []
-  let initialIndex = 0
-  const indexMap = new Map<K, number>()
-
-  const snapMapCache = new WeakMap<object, Map<K, number>>()
-  const registerSnapMap = () => {
-    const cache = snapCache.get(vObject)
-    const latestSnap = cache?.[1]
-    if (latestSnap && !snapMapCache.has(latestSnap)) {
-      const clonedMap = new Map(indexMap)
-      snapMapCache.set(latestSnap, clonedMap)
-    }
-  }
-  const getMapForThis = (x: any) => snapMapCache.get(x) || indexMap
-
-  if (entries) {
-    if (typeof entries[Symbol.iterator] !== 'function') {
-      throw new TypeError(
-        'proxyMap:\n\tinitial state must be iterable\n\t\ttip: structure should be [[key, value]]',
-      )
-    }
-    for (const [key, value] of entries) {
-      indexMap.set(key, initialIndex)
-      initialData[initialIndex++] = value
-    }
-  }
-
-  const vObject: InternalProxyObject<K, V> = {
-    data: initialData,
-    index: initialIndex,
-    epoch: 0,
+export function proxyMap<K, V>(
+  entries?: Iterable<[K, V]> | undefined | null,
+  options?: ProxyOptions,
+) {
+  const target: InternalProxyObject<K, V> = {
+    data: [],
+    lookup: { size: 0, first: 0 },
     get size() {
-      if (!isProxy(this)) {
-        registerSnapMap()
-      }
-      const map = getMapForThis(this)
-      return map.size
+      return this.lookup.size
     },
     get(key: K) {
-      const map = getMapForThis(this)
-      const index = map.get(key)
-      if (index === undefined) {
-        this.epoch // touch property for tracking
-        return undefined
-      }
-      return this.data[index]
+      const slot = this.lookup[keyId(key)] as number | undefined
+      return slot === undefined ? undefined : this.data[slot]
     },
     has(key: K) {
-      const map = getMapForThis(this)
-      this.epoch // touch property for tracking
-      return map.has(key)
+      return this.lookup[keyId(key)] !== undefined
     },
     set(key: K, value: V) {
-      if (!isProxy(this)) {
-        throw new Error('Cannot perform mutations on a snapshot')
-      }
-      const index = indexMap.get(key)
-      if (index === undefined) {
-        indexMap.set(key, this.index)
-        this.data[this.index++] = value
-      } else {
-        this.data[index] = value
-      }
-      this.epoch++
+      assertProxy(this)
+      setEntry(this, key, value)
       return this
     },
     delete(key: K) {
-      if (!isProxy(this)) {
-        throw new Error('Cannot perform mutations on a snapshot')
-      }
-      const index = indexMap.get(key)
-      if (index === undefined) {
-        return false
-      }
-      delete this.data[index]
-      indexMap.delete(key)
-      this.epoch++
-      return true
+      return deleteEntry(this, key, true)
     },
     clear() {
-      if (!isProxy(this)) {
-        throw new Error('Cannot perform mutations on a snapshot')
-      }
-      this.data.length = 0 // empty array
-      this.index = 0
-      this.epoch++
-      indexMap.clear()
+      clearCollection(this)
     },
     forEach(cb: (value: V, key: K, map: Map<K, V>) => void) {
-      this.epoch // touch property for tracking
-      const map = getMapForThis(this)
-      map.forEach((index, key) => {
-        cb(this.data[index]!, key, this)
-      })
-    },
-    *entries(): MapIterator<[K, V]> {
-      this.epoch // touch property for tracking
-      const map = getMapForThis(this)
-      for (const [key, index] of map) {
-        yield [key, this.data[index]!]
+      for (const [key, value] of this.entries()) {
+        cb(value, key, this)
       }
     },
-    *keys(): MapIterator<K> {
-      this.epoch // touch property for tracking
-      const map = getMapForThis(this)
-      for (const key of map.keys()) {
-        yield key
+    *entries(): ReturnType<Map<K, V>['entries']> {
+      for (const slot of slotsOf(this)) {
+        yield [this.lookup[slot]!.key, this.data[slot]!]
       }
     },
-    *values(): MapIterator<V> {
-      this.epoch // touch property for tracking
-      const map = getMapForThis(this)
-      for (const index of map.values()) {
-        yield this.data[index]!
+    *keys(): ReturnType<Map<K, V>['keys']> {
+      for (const slot of slotsOf(this)) {
+        yield this.lookup[slot]!.key
+      }
+    },
+    *values(): ReturnType<Map<K, V>['values']> {
+      for (const slot of slotsOf(this)) {
+        yield this.data[slot]!
       }
     },
     [Symbol.iterator]() {
       return this.entries()
     },
-    get [Symbol.toStringTag]() {
-      return 'Map'
-    },
+    [Symbol.toStringTag]: 'Map',
     toJSON(): Map<K, V> {
       return new Map(this.entries())
     },
-    // [ONLY-TS-5.9.3] [ONLY-TS-5.8.3] [ONLY-TS-5.7.3] [ONLY-TS-5.6.3] @ts-expect-error ignore
+    // [ONLY-TS-5.9.3] [ONLY-TS-5.8.3] [ONLY-TS-5.7.3] [ONLY-TS-5.6.3] [ONLY-TS-5.5.4] @ts-expect-error ignore
     getOrInsert() {
       throw new Error('not implemented')
     },
@@ -187,17 +125,19 @@ export function proxyMap<K, V>(entries?: Iterable<[K, V]> | undefined | null) {
     },
   }
 
-  const proxiedObject = proxy(vObject)
-  Object.defineProperties(proxiedObject, {
-    size: { enumerable: false },
-    index: { enumerable: false },
-    epoch: { enumerable: false },
-    data: { enumerable: false },
-    toJSON: { enumerable: false },
-  })
-  Object.seal(proxiedObject)
+  if (entries) {
+    if (typeof entries[Symbol.iterator] !== 'function') {
+      throw new TypeError(
+        'proxyMap:\n\tinitial state must be iterable\n\t\ttip: structure should be [[key, value]]',
+      )
+    }
+    for (const [key, value] of entries) {
+      setEntry(target, key, value)
+    }
+  }
 
-  return proxiedObject as unknown as Map<K, V> & {
+  const proxyMapObject = proxy(hideInternals(target), options)
+  return Object.seal(proxyMapObject) as unknown as Map<K, V> & {
     $$valtioSnapshot: Omit<Map<K, V>, 'set' | 'delete' | 'clear'>
   }
 }
