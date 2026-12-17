@@ -529,11 +529,14 @@ export function proxySet<T>(
     difference(other: RSetLike<unknown>): Set<T> {
       const otherSet = otherSetFor(this, other)
       const result = newSetFor<T>(this)
-      for (const value of this.values()) {
+      // As in the spec, the members are checked as they were, even if `has`
+      // changes this set.
+      const values = Array.from(this.values())
+      for (const value of values) {
         result.add(value)
       }
-      if (this.size <= otherSet.size) {
-        for (const value of this.values()) {
+      if (values.length <= otherSet.size) {
+        for (const value of values) {
           if (otherSet.has(value)) {
             result.delete(value)
           }

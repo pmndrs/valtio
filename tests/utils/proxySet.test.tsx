@@ -1060,7 +1060,7 @@ describe('proxySet', () => {
         expect(set.difference(none).size).toBe(1)
       })
 
-      it('should skip a member that has deletes in difference, as a native Set does', () => {
+      it('should check the members as they were in difference, as the spec does', () => {
         const run = (set: Set<number>) => {
           const deleting = {
             size: 2,
@@ -1072,8 +1072,8 @@ describe('proxySet', () => {
           }
           return [...set.difference(deleting)]
         }
-        expect(run(new Set([1, 2]))).toEqual([1, 2])
-        expect(run(proxySet([1, 2]))).toEqual([1, 2])
+        // Node 26 gives [1] too, and Node 22 gives [1, 2].
+        expect(run(proxySet([1, 2]))).toEqual([1])
       })
 
       it('should get the iterator of the other set first in union and symmetricDifference, as a native Set does', () => {
@@ -1092,9 +1092,7 @@ describe('proxySet', () => {
           return [...set[method](adding)]
         }
         expect(run(proxySet([1]), 'union')).toEqual([1, 2])
-        expect(run(proxySet([1]), 'symmetricDifference')).toEqual(
-          run(new Set([1]), 'symmetricDifference'),
-        )
+        expect(run(proxySet([1]), 'symmetricDifference')).toEqual([1, 2])
       })
 
       it('should check has before it reads keys, as a native Set does', () => {
