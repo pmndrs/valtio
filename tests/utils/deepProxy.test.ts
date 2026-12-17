@@ -461,6 +461,22 @@ describe('deepProxy – additional edge cases', () => {
     expect(snapshot(state).at).toBe(state.at)
   })
 
+  it('keeps the prototype of a subclass of a Date, and keeps a DataView as it is', () => {
+    class Day extends Date {
+      label() {
+        return `day ${this.getTime()}`
+      }
+    }
+    const original = { day: new Day(0), view: new DataView(new ArrayBuffer(1)) }
+    const state = deepProxy(original)
+
+    expect(state.day).not.toBe(original.day)
+    expect(state.day.label()).toBe('day 0')
+    expect(state.view).toBe(original.view)
+    state.view.setInt8(0, 5)
+    expect(state.view.getInt8(0)).toBe(5)
+  })
+
   it('gives proxy() the proxies of the copies, without checking them again', () => {
     const proto = new Proxy(
       {},

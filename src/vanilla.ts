@@ -413,6 +413,7 @@ const canProxyDefault: BuildingBlocks['canProxy'] = (_, x) =>
   !(x instanceof String) &&
   !(x instanceof RegExp) &&
   !(x instanceof ArrayBuffer) &&
+  !(x instanceof DataView) &&
   !(x instanceof Promise)
 
 const objectIsDefault: BuildingBlocks['objectIs'] = (_, a, b) => Object.is(a, b)

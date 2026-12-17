@@ -220,6 +220,56 @@ describe('deepClone', () => {
     expect(Buffer.isBuffer(cloned.source)).toBe(true)
   })
 
+  it('should keep the prototype of a subclass of a built-in', () => {
+    class Day extends Date {
+      label() {
+        return `day ${this.getTime()}`
+      }
+    }
+    class Pattern extends RegExp {}
+    class Registry extends Map<string, number> {}
+    class Tags extends Set<string> {}
+    const original = {
+      day: new Day(0),
+      pattern: new Pattern('a', 'i'),
+      registry: new Registry([['a', 1]]),
+      tags: new Tags(['a']),
+    }
+    const cloned = deepClone(original)
+
+    expect(cloned.day).not.toBe(original.day)
+    expect(cloned.day).toBeInstanceOf(Day)
+    expect(cloned.day.label()).toBe('day 0')
+    expect(cloned.pattern).toBeInstanceOf(Pattern)
+    expect(cloned.pattern.test('A')).toBe(true)
+    expect(cloned.registry).toBeInstanceOf(Registry)
+    expect(cloned.registry.get('a')).toBe(1)
+    expect(cloned.tags).toBeInstanceOf(Tags)
+    expect(cloned.tags.has('a')).toBe(true)
+  })
+
+  it('should copy a cycle through a native Map and Set', () => {
+    const map = new Map<string, unknown>()
+    const set = new Set<unknown>([map])
+    map.set('set', set)
+    const cloned = deepClone(map)
+
+    expect(cloned).not.toBe(map)
+    const clonedSet = cloned.get('set') as Set<unknown>
+    expect(clonedSet).not.toBe(set)
+    expect(clonedSet.has(cloned)).toBe(true)
+  })
+
+  it('should keep a DataView, which a proxy stores as it is', () => {
+    const state = proxy({ view: new DataView(new ArrayBuffer(2)) })
+    state.view.setInt8(0, 5)
+    const cloned = deepClone(snapshot(state))
+
+    expect(cloned.view).toBe(state.view)
+    const restored = proxy(cloned)
+    expect(restored.view.getInt8(0)).toBe(5)
+  })
+
   it('should keep other built-ins as they are', () => {
     const original = {
       promise: Promise.resolve(1),
