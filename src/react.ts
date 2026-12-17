@@ -517,8 +517,7 @@ export function useSnapshot<T extends object>(proxyObject: T): Snapshot<T> {
   }
   const [, rerender] = useReducer((n: number) => n + 1, 0)
   const [hook] = useState(() => createHook(rerender))
-  // The body writes nothing to the hook. The snapshot that it renders comes
-  // from useSyncExternalStore, whose callback takes it during render.
+  // The body writes nothing to the hook, as React asks of a render.
   let inRender = true
   const snap = useSyncExternalStore(
     hook.subscribe,
