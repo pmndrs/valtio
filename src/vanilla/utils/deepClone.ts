@@ -75,9 +75,9 @@ export const copyBuiltIn = (x: object): object | undefined =>
  * `RegExp`, an `ArrayBuffer`, a typed array, a `Map` and a `Set` are copied
  * into new ones with the same prototype, so a subclass stays one, with the
  * keys of a `Map` kept as they are. Their other own properties aren't copied,
- * so a `RegExp` starts at a `lastIndex` of 0, and neither are the fields of a
- * subclass. A typed array gets memory of its own, so two that shared a buffer
- * no longer do. A `Promise`, an `Error`, a `WeakMap`, a `WeakSet`, a `DataView`
+ * so a `RegExp` starts at a `lastIndex` of 0, and the copy of a subclass
+ * doesn't get the values of the original's fields. A typed array gets memory
+ * of its own, so two that shared a buffer no longer do. A `Promise`, an `Error`, a `WeakMap`, a `WeakSet`, a `DataView`
  * and a boxed number or string are kept as they are. Another object is copied
  * with its prototype and its own keys, and a key that holds a value is
  * writable. So is another built-in, such as a boxed boolean or a
