@@ -1,9 +1,5 @@
 import { isProxyObject, proxy } from '../../vanilla.js'
-import type {
-  Unstable_BuildingBlocks as BuildingBlocks,
-  Unstable_Enhancer as Enhancer,
-  Unstable_ProxyOptions as ProxyOptions,
-} from '../../vanilla.js'
+import type { Unstable_ProxyOptions as ProxyOptions } from '../../vanilla.js'
 import {
   addEntry,
   assertProxy,
@@ -85,31 +81,8 @@ const otherSetFor = (
   return { has: (value) => byId.has(keyId(value)), values: () => byId.values() }
 }
 
-// of each proxySet made with enhancers
-const blocksOf = new WeakMap<object, BuildingBlocks>()
-
-// The objects of proxySets being created, and the blocks recorded for them.
-const pendingTargets = new WeakSet<object>()
-const recordedBlocks = new WeakMap<object, BuildingBlocks>()
-
-// First, so that its createProxy gets the final blocks for set operations.
-const keep: Enhancer = (composed) => ({
-  ...composed,
-  createProxy: (buildingBlocks, object) => {
-    if (pendingTargets.delete(object)) {
-      recordedBlocks.set(object, buildingBlocks)
-    }
-    return composed.createProxy(buildingBlocks, object)
-  },
-})
-
-// A proxySet's new set reuses its blocks, so that the enhancers don't run
-// again. Through a proxy made of a proxySet, it gets the default blocks, and
-// on a snapshot it is a plain Set.
 const newSetFor = <V>(self: InternalProxySet<any>): Set<V> =>
-  isProxyObject(self)
-    ? createProxySet<V>(undefined, undefined, blocksOf.get(self))
-    : new Set<V>()
+  isProxyObject(self) ? proxySet<V>() : new Set<V>()
 
 type ProxySet<T> = InternalProxySet<T> & {
   $$valtioSnapshot: Omit<InternalProxySet<T>, 'set' | 'delete' | 'clear'>
@@ -122,11 +95,12 @@ type ProxySet<T> = InternalProxySet<T> & {
  * A member is stored as `proxy` stores a value, and an object member is found
  * by the object, by its proxy and by its snapshots. It has the set methods,
  * such as `union` and `isSubsetOf`, and those that return a set return a new
- * `proxySet`, or a plain `Set` on a snapshot. A snapshot reads as a `Set`, and its `add`, `delete` and `clear`
- * throw.
+ * `proxySet`, or a plain `Set` on a snapshot. A snapshot reads as a `Set`,
+ * and its `add`, `delete` and `clear` throw.
  *
  * `options.unstable_enhancers` is an unstable API, as for `proxy`: the
- * enhancers of the collection and of the objects in it.
+ * enhancers of the collection and of the objects in it. A set that a set
+ * method returns is made without them.
  *
  * @example
  * import { proxySet } from 'valtio/utils'
@@ -136,15 +110,6 @@ type ProxySet<T> = InternalProxySet<T> & {
 export function proxySet<T>(
   initialValues?: Iterable<T> | null,
   options?: ProxyOptions,
-): ProxySet<T> {
-  return createProxySet(initialValues, options?.unstable_enhancers)
-}
-
-function createProxySet<T>(
-  initialValues: Iterable<T> | null | undefined,
-  enhancers: readonly Enhancer[] | undefined,
-  // the blocks that a set operation passes on
-  buildingBlocks?: BuildingBlocks,
 ): ProxySet<T> {
   const target: InternalProxySet<T> = {
     data: [],
@@ -272,28 +237,6 @@ function createProxySet<T>(
     }
   }
 
-  hideInternals(target)
-  let blocks = buildingBlocks
-  let proxySetObject: typeof target
-  if (blocks) {
-    // as proxy() does for an object that has no proxy yet
-    proxySetObject = blocks.createProxy(blocks, target) as typeof target
-  } else if (enhancers?.length) {
-    pendingTargets.add(target)
-    try {
-      // concat, not a spread, keeps the holes that proxy() skips
-      proxySetObject = proxy(target, {
-        unstable_enhancers: [keep].concat(enhancers),
-      })
-    } finally {
-      pendingTargets.delete(target)
-    }
-    blocks = recordedBlocks.get(target)
-  } else {
-    proxySetObject = proxy(target)
-  }
-  if (blocks) {
-    blocksOf.set(proxySetObject, blocks)
-  }
+  const proxySetObject = proxy(hideInternals(target), options)
   return Object.seal(proxySetObject) as ProxySet<T>
 }

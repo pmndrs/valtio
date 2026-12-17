@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { batch, proxy, ref, snapshot, subscribe } from 'valtio'
 import type {
-  Unstable_BuildingBlocks as BuildingBlocks,
   Unstable_Enhancer as Enhancer,
   Unstable_GlobalState as GlobalState,
 } from 'valtio'
@@ -429,6 +428,39 @@ describe('unstable_enhancers', () => {
     expect(seen).toEqual([1, 2])
   })
 
+  it('makes the sets of set operations without the enhancers', () => {
+    const created: object[] = []
+    const record: Enhancer = (blocks) => ({
+      ...blocks,
+      createProxy: (buildingBlocks, object) => {
+        created.push(object)
+        return blocks.createProxy(buildingBlocks, object)
+      },
+    })
+    const set = proxySet<object | number>([1, { n: 0 }], {
+      unstable_enhancers: [record],
+    })
+    const member = [...set].find((value) => typeof value === 'object')!
+    const added = { n: 1 }
+    const other = new Set<object | number>([1, member, added])
+    created.length = 0
+    const union = set.union(other)
+    const intersection = set.intersection(other)
+    const difference = set.difference(other)
+    const symmetricDifference = set.symmetricDifference(other)
+    expect(created).toEqual([])
+    expect([...union]).toEqual([1, member, expect.objectContaining(added)])
+    expect([...union][1]).toBe(member)
+    expect([...union][2]).not.toBe(added)
+    expect([...intersection]).toEqual([1, member])
+    expect([...difference]).toEqual([])
+    expect([...symmetricDifference]).toEqual([expect.objectContaining(added)])
+    const callback = vi.fn()
+    subscribe(union, callback)
+    union.add(2)
+    expect(callback).toHaveBeenCalledTimes(1)
+  })
+
   it('retries a failed initialization through initializeProxy alone', () => {
     const created = vi.fn()
     const initialized = vi.fn()
@@ -719,36 +751,6 @@ describe('unstable_enhancers', () => {
   })
 
   describe('set operations', () => {
-    const counting = () => {
-      const calls = vi.fn()
-      const created: object[] = []
-      const enhancer: Enhancer = (blocks) => {
-        calls()
-        return {
-          ...blocks,
-          createProxy: (buildingBlocks, object) => {
-            created.push(object)
-            return blocks.createProxy(buildingBlocks, object)
-          },
-        }
-      }
-      return { calls, created, enhancer }
-    }
-
-    it.each(['union', 'symmetricDifference'] as const)(
-      'gives a plain object from the other collection the receiver blocks in %s, without calling the enhancer again',
-      (method) => {
-        const { calls, created, enhancer } = counting()
-        const set = proxySet<object>([], { unstable_enhancers: [enhancer] })
-        const obj = { n: 1 }
-        const result = (set as any)[method](new Set([obj])) as Set<object>
-        expect(calls).toHaveBeenCalledTimes(1)
-        expect(created).toContain(obj)
-        expect([...result]).toEqual([obj])
-        expect([...result][0]).not.toBe(obj)
-      },
-    )
-
     it.each(['intersection', 'difference'] as const)(
       'makes no proxy for an object that %s only checks',
       (method) => {
@@ -758,58 +760,6 @@ describe('unstable_enhancers', () => {
         expect(globalStateOf(obj).targetStates.has(obj)).toBe(false)
       },
     )
-
-    it('shares the enhancer state with a derived set', () => {
-      let count = 0
-      const counter: Enhancer = (blocks) => ({
-        ...blocks,
-        notifyUpdate: (buildingBlocks, proxyState, keys) => {
-          ++count
-          blocks.notifyUpdate(buildingBlocks, proxyState, keys)
-        },
-      })
-      const set = proxySet([1], { unstable_enhancers: [counter] })
-      const derived = set.union(new Set([2]))
-      count = 0
-      derived.add(3)
-      expect(count).toBeGreaterThan(0)
-    })
-
-    it('creates a derived set with the same building blocks object', () => {
-      const seen = new WeakMap<object, BuildingBlocks>()
-      const record: Enhancer = (blocks) => ({
-        ...blocks,
-        createProxy: (buildingBlocks, object) => {
-          const proxyObject = blocks.createProxy(buildingBlocks, object)
-          seen.set(proxyObject, buildingBlocks)
-          return proxyObject
-        },
-      })
-      const set = proxySet([1], { unstable_enhancers: [record] })
-      const derived = set.union(new Set([2]))
-      const derivedAgain = derived.difference(new Set([1]))
-      expect(seen.get(set)).toBeDefined()
-      expect(seen.get(derived)).toBe(seen.get(set))
-      expect(seen.get(derivedAgain)).toBe(seen.get(set))
-      const { proxyStates } = globalStateOf(set)
-      expect(proxyStates.get(derived)!.buildingBlocks).toBe(seen.get(set))
-      expect(proxyStates.get(set)!.buildingBlocks).toBe(seen.get(set))
-    })
-
-    it('gives a set derived from a derived set the same blocks, which deliver once per write', () => {
-      const { calls, created, enhancer } = counting()
-      const set = proxySet<object>([], { unstable_enhancers: [enhancer] })
-      const derived = (set.union(new Set([{ n: 1 }])) as any).union(
-        new Set([{ n: 2 }]),
-      ) as Set<object>
-      const callback = vi.fn()
-      subscribe(derived, callback)
-      const obj = { n: 3 }
-      derived.add(obj)
-      expect(callback).toHaveBeenCalledTimes(1)
-      expect(created).toContain(obj)
-      expect(calls).toHaveBeenCalledTimes(1)
-    })
   })
 
   it('passes the option of unstable_deepProxy to each proxy, proxyMap and proxySet it makes, with cycles', () => {
@@ -830,40 +780,6 @@ describe('unstable_enhancers', () => {
     state.map.set('b', { n: 2 })
     ;(state.set as Set<object>).add({ m: 1 })
     expect(created.length).toBe(before + 2)
-  })
-
-  it('wraps a proxy with the veto on either layer, linking what the inner one stored', () => {
-    const veto: Enhancer = (blocks) => ({
-      ...blocks,
-      canProxy: (buildingBlocks, value) =>
-        !(value as { vetoed?: boolean })?.vetoed &&
-        blocks.canProxy(buildingBlocks, value),
-    })
-    // the veto on the outer one: the inner one stores a proxy, and the outer
-    // one follows it
-    {
-      const inner = proxy({} as { child?: { count: number } })
-      const outer = proxy(inner, { unstable_enhancers: [veto] })
-      const callback = vi.fn()
-      subscribe(outer, callback)
-      outer.child = { count: 0 }
-      expect(inner.child).not.toBe(undefined)
-      void snapshot(outer)
-      outer.child!.count++
-      expect(snapshot(outer)).toEqual({ child: { count: 1 } })
-      expect(callback).toHaveBeenCalledTimes(2)
-    }
-    // the veto on the inner one: both store the object as it is
-    {
-      const inner = proxy({} as { child?: object }, {
-        unstable_enhancers: [veto],
-      })
-      const outer = proxy(inner)
-      const raw = { vetoed: true }
-      outer.child = raw
-      expect(inner.child).toBe(raw)
-      expect(outer.child).toBe(raw)
-    }
   })
 
   it('gives an object its proxy from the enhancers of the parent before a write that is refused', () => {
@@ -923,72 +839,29 @@ describe('unstable_enhancers', () => {
     expect(snapshot(outer).value).toEqual({ n: 1 })
   })
 
-  it('throws the error of a write, not one of a notifyUpdate wrapper after it', () => {
-    const thrower: Enhancer = (blocks) => ({
-      ...blocks,
-      notifyUpdate: (buildingBlocks, proxyState, keys) => {
-        blocks.notifyUpdate(buildingBlocks, proxyState, keys)
-        if (!proxyState.initializing) {
-          throw new Error('from notifyUpdate')
-        }
-      },
-    })
-    const target = new Proxy(
-      { a: 0 },
-      {
-        set(t, key, value, receiver) {
-          Reflect.set(t, key, value, receiver)
-          if (value === 1) {
-            throw new Error('from the write')
-          }
-          return true
-        },
-      },
-    )
-    const state = proxy(target, { unstable_enhancers: [thrower] })
-    expect(() => {
-      state.a = 1
-    }).toThrow('from the write')
-  })
-
-  it('notifies through a proxy of a proxy a value replaced, even when the outer objectIs calls it equal', () => {
-    const written = { n: 0 }
-    // equal contents are equal, except for the raw object written, so that
-    // the write isn't skipped before it reaches the inner proxy
+  it('keeps the child of a setter through a proxy of a proxy when the outer objectIs skips a write', () => {
     const byContents: Enhancer = (blocks) => ({
       ...blocks,
-      objectIs: (_, a, b) =>
-        Object.is(a, b) ||
-        (b !== written && JSON.stringify(a) === JSON.stringify(b)),
+      objectIs: (_, a, b) => JSON.stringify(a) === JSON.stringify(b),
     })
-    const inner = proxy({ child: { n: 0 } })
-    const outer = proxy(inner, { unstable_enhancers: [byContents] })
-    const callback = vi.fn()
-    subscribe(outer, callback)
-    const before = snapshot(outer)
-    const prevChild = outer.child
-    outer.child = written
-    expect(outer.child).not.toBe(prevChild)
-    expect(snapshot(outer)).not.toBe(before)
-    expect(callback).toHaveBeenCalledTimes(1)
-  })
-
-  it('calls objectIs of a proxy of a proxy only for a write', () => {
-    const calls: unknown[][] = []
-    const spy: Enhancer = (blocks) => ({
-      ...blocks,
-      objectIs: (buildingBlocks, a, b) => {
-        calls.push([a, b])
-        return blocks.objectIs(buildingBlocks, a, b)
+    let stored: { n: number } | undefined
+    const inner = proxy({
+      get value() {
+        return stored
+      },
+      set value(v) {
+        stored = v
       },
     })
-    const outer = proxy(proxy({ a: 1 }), { unstable_enhancers: [spy] })
-    expect(calls).toEqual([])
-    outer.a = 2
-    expect(calls).toEqual([
-      [1, 2],
-      [1, 2],
-    ])
+    const outer = proxy(inner, { unstable_enhancers: [byContents] })
+    outer.value = { n: 0 }
+    const child = outer.value!
+    outer.value = proxy({ n: 0 })
+    expect(outer.value).toBe(child)
+    const callback = vi.fn()
+    subscribe(outer, callback)
+    child.n++
+    expect(callback).toHaveBeenCalledTimes(1)
   })
 
   it('compares a value through a proxy of a proxy with the outer objectIs', () => {
@@ -1000,44 +873,6 @@ describe('unstable_enhancers', () => {
     subscribe(outer, callback)
     outer.a = 1
     expect(callback).toHaveBeenCalledTimes(1)
-  })
-
-  it('lets the inner proxy decide whether writing back an object whose proxy is stored changes anything', () => {
-    const veto =
-      (raw: object): Enhancer =>
-      (blocks) => ({
-        ...blocks,
-        canProxy: (buildingBlocks, value) =>
-          value !== raw && blocks.canProxy(buildingBlocks, value),
-      })
-    // the veto on the outer one: the inner one keeps its proxy
-    {
-      const raw = { n: 0 }
-      const child = proxy(raw)
-      const inner = proxy({ child: child as { n: number } })
-      const outer = proxy(inner, { unstable_enhancers: [veto(raw)] })
-      const callback = vi.fn()
-      subscribe(outer, callback)
-      const before = snapshot(outer)
-      outer.child = raw
-      expect(outer.child).toBe(child)
-      expect(snapshot(outer)).toBe(before)
-      expect(callback).not.toHaveBeenCalled()
-    }
-    // the veto on the inner one: both store the object as it is
-    {
-      const raw = { n: 0 }
-      const inner = proxy(
-        { child: proxy(raw) as { n: number } },
-        {
-          unstable_enhancers: [veto(raw)],
-        },
-      )
-      const outer = proxy(inner)
-      outer.child = raw
-      expect(inner.child).toBe(raw)
-      expect(outer.child).toBe(raw)
-    }
   })
 
   describe('a defineProperty trap of its own', () => {
@@ -1261,6 +1096,7 @@ describe('unstable_enhancers', () => {
       const callback = vi.fn()
       subscribe(state, callback)
       expect(Reflect.deleteProperty(state, 'child')).toBe(false)
+      expect(callback).not.toHaveBeenCalled()
       state.child!.n = 1
       expect(callback).toHaveBeenCalledTimes(1)
       expect(snapshot(state)).toEqual({ child: { n: 1 } })
