@@ -54,14 +54,14 @@ type ProxySubscriptions = {
 }
 
 type Hook = {
-  changed?: boolean // something that the latest render read has changed
+  changed?: boolean // a read has changed since the latest snapshot was taken
   notify?: (() => void) | undefined
   rerender: () => void
   listener: () => void
   subscribe: (notify: () => void) => () => void // for useSyncExternalStore
   nodes: WeakMap<object, Node>
   root?: Node // of the latest render
-  committed?: Node // of the latest commit
+  committed?: Node | undefined // of the latest commit
   installs: number
   installed: number // the installation that the subscriptions are of, or -1
   subscriptions: Map<object, ProxySubscriptions>
@@ -145,8 +145,6 @@ const markDirty = (hook: Hook, node: Node) => {
   }
 }
 
-// Runs during render too, since tracking records a read where it is made. It
-// only adds, so a render that React repeats or discards leaves nothing wrong.
 const record = (hook: Hook, node: Node, entry: Entry) => {
   node.log.push(entry)
   markDirty(hook, node)
@@ -373,14 +371,12 @@ const uninstall = (hook: Hook) => {
   hook.subscriptions.clear()
   hook.dirty.clear()
   hook.installed = -1
+  hook.committed = undefined
 }
 
 // Marks the hook as changed if a read that no commit installed is stale.
 const checkPending = (hook: Hook) => {
-  if (
-    hook.changed ||
-    (hook.installed !== -1 && hook.root === hook.committed && !hook.dirty.size)
-  ) {
+  if (hook.changed || (hook.root === hook.committed && !hook.dirty.size)) {
     return
   }
   const seen = new Set<Node>()
@@ -439,6 +435,8 @@ const createHook = (rerender: () => void): Hook => {
 const takeSnapshot = (hook: Hook, proxyObject: object): object => {
   const snap = snapshot(proxyObject)
   const root = getNode(hook, snap, proxyObject)
+  // Tracking has to write during render, here and where a read is recorded.
+  // React can repeat or discard a render, which these writes allow for.
   hook.root = root
   hook.changed = false
   // A reused node that no commit installs now has its reads subscribed anew.
@@ -519,8 +517,8 @@ export function useSnapshot<T extends object>(proxyObject: T): Snapshot<T> {
   }
   const [, rerender] = useReducer((n: number) => n + 1, 0)
   const [hook] = useState(() => createHook(rerender))
-  // The body writes nothing to the hook, so it works when a compiler memoizes
-  // it. The snapshot is taken in the callback that React calls during render.
+  // The body writes nothing to the hook. The snapshot that it renders comes
+  // from useSyncExternalStore, whose callback takes it during render.
   let inRender = true
   const snap = useSyncExternalStore(
     hook.subscribe,
@@ -534,8 +532,8 @@ export function useSnapshot<T extends object>(proxyObject: T): Snapshot<T> {
   // Kept while Suspense hides it, so that a write can render it again.
   useEffect(() => {
     // Fast Refresh runs the cleanup after the layout effect has installed.
-    if (hook.installed === -1 && hook.committed) {
-      commit(hook, hook.committed)
+    if (hook.installed === -1) {
+      commit(hook, hook.root!)
     }
     return () => uninstall(hook)
   }, [hook])

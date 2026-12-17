@@ -571,9 +571,8 @@ describe('subscriptions', () => {
         state.items.push(1)
       })
       expect(screen.getByText('length: 101')).toBeInTheDocument()
-      // one render, in which React asks for the snapshot twice in
-      // development, and which checks that the items that it reads are the
-      // current snapshot of their proxy, which is cached
+      // one render, which takes the snapshot twice in development, and checks
+      // that the items it reads are their proxy's current snapshot, a cached one
       expect(snapshots).toBe(3)
     } finally {
       onSnapshot.current = undefined
