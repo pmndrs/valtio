@@ -1160,6 +1160,82 @@ describe('subscriptions', () => {
     expect(renders).toHaveBeenCalledTimes(1)
   })
 
+  it('should render the children for an update to the same state after a key that it does not read changed', () => {
+    const state = proxy({ count: 0, other: 0 })
+    const childRender = vi.fn()
+    const Child = () => {
+      childRender()
+      return null
+    }
+    const Component = () => {
+      const [, update] = useReducer((n: number) => n, 0)
+      const tracked = useSnapshot(state)
+      return (
+        <button onClick={update}>
+          count: {tracked.count}
+          <Child />
+        </button>
+      )
+    }
+    render(<Component />)
+    fireEvent.click(screen.getByText('count: 0'))
+    expect(childRender).toHaveBeenCalledTimes(1)
+
+    act(() => {
+      state.other = 1
+    })
+    expect(childRender).toHaveBeenCalledTimes(1)
+    // The hook returns the current snapshot, which is another object now.
+    fireEvent.click(screen.getByText('count: 0'))
+    expect(childRender).toHaveBeenCalledTimes(2)
+  })
+
+  it('should commit nothing for a write to an object that left the state, and keep the subscription of a late read to it', async () => {
+    const state = proxy({ obj: { x: 0, y: 0 } })
+    const oldObj = state.obj
+    const oldObjListeners = countListeners(oldObj)
+    const renderFn = vi.fn()
+    const commitFn = vi.fn()
+    const Component = () => {
+      const tracked = useSnapshot(state)
+      const [first] = useState(tracked)
+      renderFn()
+      useEffect(commitFn)
+      return (
+        <button
+          onClick={() => {
+            // a late read, on the snapshot of the object that left the state
+            void first.obj.y
+          }}
+        >
+          x: {tracked.obj.x}
+        </button>
+      )
+    }
+    render(<Component />)
+    act(() => {
+      state.obj = { x: 1, y: 1 }
+    })
+    expect(oldObjListeners()).toBe(0)
+    fireEvent.click(screen.getByText('x: 1'))
+    await act(() => Promise.resolve())
+    renderFn.mockClear()
+    commitFn.mockClear()
+
+    act(() => {
+      oldObj.y = 2
+    })
+    // The snapshot of the state is the same one, so React commits nothing.
+    expect(renderFn).toHaveBeenCalledTimes(1)
+    expect(commitFn).not.toHaveBeenCalled()
+    // x and y of the old object, which the next commit unsubscribes
+    expect(oldObjListeners()).toBe(2)
+    act(() => {
+      state.obj.x = 2
+    })
+    expect(oldObjListeners()).toBe(0)
+  })
+
   it('should remove the subscription of a key it stops reading, and every subscription on unmount', () => {
     const state = proxy({ count: 0, obj: { x: 0 } })
     const rootListeners = countListeners(state)
