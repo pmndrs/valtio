@@ -525,7 +525,14 @@ export function useSnapshot<T extends object>(proxyObject: T): Snapshot<T> {
   const root = startRender(hook, proxyObject)
   useLayoutEffect(() => commit(hook, root))
   // Kept while Suspense hides it, so that a write can render it again.
-  useEffect(() => () => uninstall(hook), [hook])
+  useEffect(() => {
+    // Fast Refresh runs the cleanup after the layout effect has installed.
+    if (hook.installed === -1) {
+      commit(hook, root)
+    }
+    return () => uninstall(hook)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hook])
   if (process.env.NODE_ENV !== 'production') {
     // eslint-disable-next-line react-hooks/rules-of-hooks
     useDebugValue(root, listPaths)
