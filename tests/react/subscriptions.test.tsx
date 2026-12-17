@@ -571,9 +571,10 @@ describe('subscriptions', () => {
         state.items.push(1)
       })
       expect(screen.getByText('length: 101')).toBeInTheDocument()
-      // one render, which takes one snapshot, and checks that the items
-      // that it reads are the current snapshot of their proxy, which is cached
-      expect(snapshots).toBe(2)
+      // one render, in which React asks for the snapshot twice in
+      // development, and which checks that the items that it reads are the
+      // current snapshot of their proxy, which is cached
+      expect(snapshots).toBe(3)
     } finally {
       onSnapshot.current = undefined
     }
@@ -593,8 +594,8 @@ describe('subscriptions', () => {
       }
       render(<Component />)
       expect(screen.getByText('length: 1')).toBeInTheDocument()
-      // the snapshot of state only
-      expect(snapshots).toBe(1)
+      // the snapshot of state only, which React asks for twice in development
+      expect(snapshots).toBe(2)
     } finally {
       onSnapshot.current = undefined
     }
