@@ -207,7 +207,9 @@ describe('proxySet', () => {
 
     unsupportedInputTestCases.forEach(({ name, value }) => {
       it(`throw type error when using ${name} as initial value`, () => {
-        expect(() => proxySet(value as any)).toThrow(/not iterable/)
+        expect(() => proxySet(value as any)).toThrow(
+          'proxySet() requires an iterable as its first argument.',
+        )
       })
     })
   })
@@ -376,6 +378,7 @@ describe('proxySet', () => {
       const state = proxySet()
       const snap = snapshot(state)
 
+      // @ts-expect-error - snapshot should not be able to mutate
       expect(() => snap.add('foo')).toThrow(
         'Cannot perform mutations on a snapshot',
       )
@@ -993,50 +996,95 @@ describe('proxySet', () => {
       })
     })
 
-    // The TC39 set-methods proposal defines a set-like by `size`, `has()` and
-    // `keys()`. proxySet instead takes an iterable, and never calls keys().
-    // These tests pin the current divergence from a native Set rather than
-    // asserting the proposal's semantics.
+    // A set-like is read through `size`, `has` and `keys`, as a native Set does.
     describe('set-like arguments', () => {
-      it('should accept an iterable', () => {
+      it('should accept a Set', () => {
         const set = proxySet([1, 2, 3])
         expect([...set.union(new Set([4]))]).toEqual([1, 2, 3, 4])
         expect([...set.intersection(new Set([2, 3, 4]))]).toEqual([2, 3])
         expect([...set.difference(new Set([1]))]).toEqual([2, 3])
       })
 
-      it('should reject a set-like exposing only size, has and keys', () => {
+      it('should accept a set-like exposing only size, has and keys', () => {
         const set = proxySet([1, 2, 3])
         const setLike = {
           size: 2,
           has: (v: number) => [2, 3].includes(v),
           keys: () => [2, 3][Symbol.iterator](),
         }
-        // A native Set accepts this and yields [1, 2, 3].
-        expect(() => set.union(setLike as any)).toThrow(TypeError)
+        expect([...set.union(setLike)]).toEqual([1, 2, 3])
+        expect([...set.intersection(setLike)]).toEqual([2, 3])
+        expect(set.isSupersetOf(setLike)).toBe(true)
       })
 
-      it('should consume a Map as entries rather than as its keys', () => {
+      it('should read a Map as the set of its keys, as a native Set does', () => {
+        const set = proxySet<unknown>([1, 2, 3])
         const map = new Map<number, string>([
           [2, 'a'],
           [9, 'b'],
         ])
-        // A native Set treats a Map as the set of its keys:
-        //   union        -> [1, 2, 3, 9]
-        //   intersection -> [2]
-        expect([...proxySet<unknown>([1, 2, 3]).union(map as any)]).toEqual([
-          1,
-          2,
-          3,
-          [2, 'a'],
-          [9, 'b'],
-        ])
-        expect([
-          ...proxySet<unknown>([1, 2, 3]).intersection(map as any),
-        ]).toEqual([])
+        expect([...set.union(map)]).toEqual([1, 2, 3, 9])
+        expect([...set.intersection(map)]).toEqual([2])
+        expect(set.isDisjointFrom(map)).toBe(false)
+        expect(set.isSubsetOf(map)).toBe(false)
+        expect(set.isSupersetOf(map)).toBe(false)
       })
 
-      it('should throw when the argument is not iterable', () => {
+      it('should ask has when this set is not larger, as a native Set does', () => {
+        const evens = {
+          size: Infinity,
+          has: (v: number) => v % 2 === 0,
+          keys: (): Iterator<number> => {
+            throw new Error('keys')
+          },
+        }
+        expect(proxySet([2, 4]).isSubsetOf(evens)).toBe(true)
+        expect([...proxySet([1, 2]).intersection(evens)]).toEqual([2])
+        expect([...proxySet([1, 2]).difference(evens)]).toEqual([1])
+        expect(proxySet([1, 3]).isDisjointFrom(evens)).toBe(true)
+      })
+
+      it('should ask only has for an object member of a set-like that is not a Set or a Map', () => {
+        const none = {
+          size: Infinity,
+          has: () => false,
+          keys: (): Iterator<object> => {
+            throw new Error('keys')
+          },
+        }
+        const set = proxySet([{ id: 1 }])
+        expect(set.isDisjointFrom(none)).toBe(true)
+        expect(set.isSubsetOf(none)).toBe(false)
+        expect(set.intersection(none).size).toBe(0)
+        expect(set.difference(none).size).toBe(1)
+      })
+
+      it('should read size as an integer and refuse a negative one, as a native Set does', () => {
+        const set = proxySet([1, 2])
+        const keys = () => [1, 2][Symbol.iterator]()
+        const has = (v: number) => v < 3
+        expect(set.isSupersetOf({ size: 2.5, has, keys })).toBe(true)
+        expect(() => set.union({ size: -1, has, keys })).toThrow(RangeError)
+        expect(() => set.isSubsetOf({ size: -0.5, has, keys })).not.toThrow()
+      })
+
+      it('should follow the order of a smaller other set, as a native Set does', () => {
+        const other = new Set([1, 3, 5])
+        expect([...proxySet([5, 4, 3, 2, 1]).intersection(other)]).toEqual([
+          1, 3, 5,
+        ])
+      })
+
+      it('should find an object member in another set by the object', () => {
+        const member = { id: 1 }
+        const set = proxySet([member])
+        const other = new Set([member])
+        expect(set.isSubsetOf(other)).toBe(true)
+        expect(set.isSupersetOf(other)).toBe(true)
+        expect(set.isDisjointFrom(other)).toBe(false)
+      })
+
+      it('should throw when the argument has no size, has or keys', () => {
         const set = proxySet([1, 2, 3])
         const forEachOnly = {
           size: 2,
@@ -1049,6 +1097,26 @@ describe('proxySet', () => {
         ).toThrow(TypeError)
       })
     })
+  })
+})
+
+describe('proxySet as a Set', () => {
+  it('should keep -0 as +0', () => {
+    expect(Object.is([...proxySet([-0])][0], 0)).toBe(true)
+  })
+
+  it('should call the forEach callback with thisArg', () => {
+    const context = { seen: [] as number[] }
+    proxySet([1]).forEach(function (this: typeof context, value) {
+      this.seen.push(value)
+    }, context)
+    expect(context.seen).toEqual([1])
+  })
+
+  it('should keep its internals out of its type', () => {
+    const set = proxySet<number>()
+    // @ts-expect-error - the internals aren't part of the type
+    expect(set.data).toEqual([])
   })
 })
 

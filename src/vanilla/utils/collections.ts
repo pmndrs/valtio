@@ -1,0 +1,598 @@
+import {
+  unstable_batchAsWrite as batchAsWrite,
+  unstable_getObjectId as getObjectId,
+  isProxyObject,
+  proxy,
+  ref,
+  unstable_snapshotBrand as snapshotBrand,
+} from '../../vanilla.js'
+import type { Unstable_ProxyOptions as ProxyOptions } from '../../vanilla.js'
+
+// For Symbol.iterator, since proxy() skips an object that has that key.
+const iteratorId = Symbol()
+// For the brand's key, which proxy() refuses, and a lookup's snapshot holds.
+const brandId = Symbol()
+
+// An object, its proxy and its snapshots share an id, but a snapshot marked
+// with `ref` is only itself. Other values but symbols get a string that keeps
+// types apart, with NaN and -0 as in a Map.
+const keyId = (key: unknown): string | symbol => {
+  // A hand-made object can hold any symbol under the brand, so it is escaped.
+  const id: unknown =
+    (typeof key === 'object' && key !== null) || typeof key === 'function'
+      ? getObjectId(key)
+      : key
+  if (typeof id === 'symbol') {
+    return id === Symbol.iterator
+      ? iteratorId
+      : id === snapshotBrand
+        ? brandId
+        : id
+  }
+  return `${typeof id}:${id === 0 ? 0 : id}`
+}
+
+// In the state, so that a snapshot has its own. A slot isn't reused.
+type Collection = {
+  data: unknown[]
+  lookup: { size: number; first: number; [id: string | symbol]: unknown }
+  [Symbol.toStringTag]: string
+}
+
+// A snapshot has the tag too, but isn't a proxy.
+const isProxyCollection = (obj: object, tag: string): boolean =>
+  Symbol.toStringTag in obj &&
+  obj[Symbol.toStringTag] === tag &&
+  isProxyObject(obj)
+
+// A snapshot of a collection has its methods, which may only read.
+const assertProxy = (collection: object): void => {
+  if (!isProxyObject(collection)) {
+    throw new Error('Cannot perform mutations on a snapshot')
+  }
+}
+
+const clearCollection = (collection: Collection): void => {
+  assertProxy(collection)
+  if (collection.lookup.size) {
+    batchAsWrite(() => {
+      collection.data = []
+      collection.lookup = { size: 0, first: 0 }
+    })
+  }
+}
+
+// Filled and hidden before proxy(), so that the proxy has its final keys from
+// the start.
+const createCollection = <T extends Collection, I>(
+  collection: T,
+  items: Iterable<I> | null | undefined,
+  addItem: (collection: T, item: I) => void,
+  options: ProxyOptions | undefined,
+): T => {
+  if (items) {
+    if (typeof items[Symbol.iterator] !== 'function') {
+      throw new TypeError(
+        `proxy${collection[Symbol.toStringTag]}() requires an iterable as its first argument.`,
+      )
+    }
+    for (const item of items) {
+      addItem(collection, item)
+    }
+  }
+  Object.defineProperties(collection, {
+    size: { enumerable: false },
+    data: { enumerable: false },
+    lookup: { enumerable: false },
+    toJSON: { enumerable: false },
+    // The tag tells what the collection is, so it can't be written.
+    [Symbol.toStringTag]: { writable: false },
+  })
+  return Object.seal(proxy(collection, options))
+}
+
+// A map's lookup also holds the key of each slot, passed as `keyRef`.
+const addEntry = (
+  collection: Collection,
+  id: string | symbol,
+  value: unknown,
+  keyRef?: { key: unknown },
+): void => {
+  // The internals are read in the batch too, since a get trap of an enhancer
+  // may write.
+  batchAsWrite(() => {
+    const { data, lookup } = collection
+    const slot = data.length
+    // The value is set first, because a snapshot makes it throw.
+    data[slot] = value
+    lookup[id] = slot
+    if (keyRef) {
+      lookup[slot] = keyRef
+    }
+    lookup.size++
+  })
+}
+
+// A map passes `isMap`, so that the key of the slot is deleted too.
+const deleteEntry = (
+  collection: Collection,
+  key: unknown,
+  isMap?: boolean,
+): boolean => {
+  assertProxy(collection)
+  const id = keyId(key)
+  const slot = collection.lookup[id] as number | undefined
+  if (slot === undefined) {
+    return false
+  }
+  batchAsWrite(() => {
+    const { data, lookup } = collection
+    delete data[slot]
+    delete lookup[id]
+    if (isMap) {
+      delete lookup[slot]
+    }
+    lookup.size--
+    // Only forward, so that each slot is passed once.
+    if (slot === lookup.first) {
+      let first = slot + 1
+      while (first < data.length && !(first in data)) {
+        first++
+      }
+      lookup.first = first
+    }
+  })
+  return true
+}
+
+// As in a Map, an entry added during the iteration is visited, and one deleted
+// before its turn isn't. Unlike a Map, one added after a clear isn't.
+function* slotsOf(collection: Collection): Generator<number> {
+  const data = collection.data
+  // so that reading only the first entry doesn't list the others
+  const first = collection.lookup.first
+  if (first in data) {
+    yield first
+  }
+  const end = data.length
+  for (const index of Reflect.ownKeys(data)) {
+    // the indices come first, in order, and then `length`
+    if (index === 'length') {
+      break
+    }
+    // clear() replaces `data`
+    if (collection.data !== data) {
+      return
+    }
+    const slot = Number(index)
+    if (slot > first && slot in data) {
+      yield slot
+    }
+  }
+  // the entries added during the iteration
+  for (let slot = end; slot < data.length; slot++) {
+    if (collection.data !== data) {
+      return
+    }
+    if (slot in data) {
+      yield slot
+    }
+  }
+}
+
+// proxyMap
+
+type MapLookup<K> = {
+  size: number
+  first: number
+  [slot: number]: { key: K }
+  [id: string | symbol]: unknown
+}
+
+type InternalProxyMap<K, V> = Map<K, V> & {
+  data: Array<V>
+  lookup: MapLookup<K>
+  toJSON: () => Map<K, V>
+}
+
+const setEntry = <K, V>(
+  map: InternalProxyMap<K, V>,
+  key: K,
+  value: V,
+): void => {
+  const id = keyId(key)
+  const slot = map.lookup[id] as number | undefined
+  if (slot === undefined) {
+    // -0 is kept as +0, as in a Map.
+    addEntry(map, id, value, ref({ key: (key === 0 ? 0 : key) as K }))
+  } else {
+    map.data[slot] = value
+  }
+}
+
+type ProxyMap<K, V> = Map<K, V> & {
+  $$valtioSnapshot: Omit<Map<K, V>, 'set' | 'delete' | 'clear'>
+}
+
+/**
+ * Returns whether `obj` is a `proxyMap`. A snapshot of one isn't.
+ */
+export function isProxyMap(obj: object): boolean {
+  return isProxyCollection(obj, 'Map')
+}
+
+/**
+ * Creates a proxy that works as a `Map` with `entries`, and whose changes are
+ * tracked as those of `proxy`.
+ *
+ * A key is stored as it is, and an object key is found by the object, by its
+ * proxy and by its snapshots. A value is stored as `proxy` stores it. A
+ * snapshot reads as a `Map`, and its `set`, `delete` and `clear` throw.
+ *
+ * `options.unstable_enhancers` is an unstable API, as for `proxy`: the
+ * enhancers of the collection and of the objects in it.
+ *
+ * @example
+ * import { proxyMap } from 'valtio/utils'
+ * const state = proxy({ map: proxyMap([['key', 'value']]) })
+ * state.map.set('key', 'new value')
+ */
+export function proxyMap<K, V>(
+  entries?: Iterable<[K, V]> | undefined | null,
+  options?: ProxyOptions,
+): ProxyMap<K, V> {
+  const target: InternalProxyMap<K, V> = {
+    data: [],
+    lookup: { size: 0, first: 0 },
+    get size() {
+      return this.lookup.size
+    },
+    get(key: K) {
+      const slot = this.lookup[keyId(key)] as number | undefined
+      return slot === undefined ? undefined : this.data[slot]
+    },
+    has(key: K) {
+      return this.lookup[keyId(key)] !== undefined
+    },
+    set(key: K, value: V) {
+      assertProxy(this)
+      setEntry(this, key, value)
+      return this
+    },
+    delete(key: K) {
+      return deleteEntry(this, key, true)
+    },
+    clear() {
+      clearCollection(this)
+    },
+    forEach(cb: (value: V, key: K, map: Map<K, V>) => void, thisArg?: unknown) {
+      for (const [key, value] of this.entries()) {
+        cb.call(thisArg, value, key, this)
+      }
+    },
+    *entries(): ReturnType<Map<K, V>['entries']> {
+      for (const slot of slotsOf(this)) {
+        yield [this.lookup[slot]!.key, this.data[slot]!]
+      }
+    },
+    *keys(): ReturnType<Map<K, V>['keys']> {
+      for (const slot of slotsOf(this)) {
+        yield this.lookup[slot]!.key
+      }
+    },
+    *values(): ReturnType<Map<K, V>['values']> {
+      for (const slot of slotsOf(this)) {
+        yield this.data[slot]!
+      }
+    },
+    [Symbol.iterator]() {
+      return this.entries()
+    },
+    [Symbol.toStringTag]: 'Map',
+    toJSON(): Map<K, V> {
+      return new Map(this.entries())
+    },
+    // [ONLY-TS-5.9.3] [ONLY-TS-5.8.3] [ONLY-TS-5.7.3] [ONLY-TS-5.6.3] [ONLY-TS-5.5.4] @ts-expect-error ignore
+    getOrInsert() {
+      throw new Error('not implemented')
+    },
+    getOrInsertComputed() {
+      throw new Error('not implemented')
+    },
+  }
+
+  return createCollection(
+    target,
+    entries,
+    (map, [key, value]) => setEntry(map, key, value),
+    options,
+  ) as unknown as ProxyMap<K, V>
+}
+
+// proxySet
+
+type SetLookup = {
+  size: number
+  first: number
+  [id: string | symbol]: number
+}
+
+type RSetLike<T> = {
+  readonly size: number
+  has(value: T): boolean
+  keys(): Iterator<T>
+}
+
+type SetWithMethods<T> = Set<T> & {
+  intersection<U>(other: RSetLike<U>): Set<T & U>
+  intersection(other: Set<T>): Set<T>
+  union<U>(other: RSetLike<U>): Set<T | U>
+  union(other: Set<T>): Set<T>
+  difference<U>(other: RSetLike<U>): Set<T>
+  difference(other: Set<T>): Set<T>
+  symmetricDifference<U>(other: RSetLike<U>): Set<T | U>
+  symmetricDifference(other: Set<T>): Set<T>
+  isSubsetOf(other: RSetLike<unknown>): boolean
+  isSupersetOf(other: RSetLike<unknown>): boolean
+  isDisjointFrom(other: RSetLike<unknown>): boolean
+}
+
+type InternalProxySet<T> = SetWithMethods<T> & {
+  data: T[]
+  lookup: SetLookup
+  toJSON: () => object
+}
+
+/**
+ * Returns whether `obj` is a `proxySet`. A snapshot of one isn't.
+ */
+export function isProxySet(obj: object): boolean {
+  return isProxyCollection(obj, 'Set')
+}
+
+const addMember = <T>(set: InternalProxySet<T>, value: T): void => {
+  const id = keyId(value)
+  if (set.lookup[id] === undefined) {
+    // -0 is kept as +0, as in a Set.
+    addEntry(set, id, (value === 0 ? 0 : value) as T)
+  }
+}
+
+type OtherSet = {
+  size: number
+  has(value: unknown): boolean
+  keys(): Iterable<unknown>
+}
+
+// Reads `other` as the native methods read a set-like. A native Set or Map
+// finds an object member only by the object, so when its `has` misses an
+// object, its keys are read once, to find it by id.
+const otherSetFor = (
+  self: InternalProxySet<any>,
+  other: RSetLike<unknown>,
+): OtherSet => {
+  const message = 'Expected a set-like object with size, has and keys'
+  const size = Math.trunc(+other.size)
+  if (Number.isNaN(size)) {
+    throw new TypeError(message)
+  }
+  if (size < 0) {
+    throw new RangeError('Expected a set-like object with a size of 0 or more')
+  }
+  const { has, keys } = other
+  if (typeof has !== 'function' || typeof keys !== 'function') {
+    throw new TypeError(message)
+  }
+  const findsByObject = other instanceof Set || other instanceof Map
+  const otherKeys = { [Symbol.iterator]: () => keys.call(other) }
+  let ids: Set<string | symbol> | undefined
+  return {
+    size,
+    has: (value) =>
+      !!has.call(other, value) ||
+      (findsByObject &&
+        typeof value === 'object' &&
+        value !== null &&
+        (ids ||= new Set(Array.from(otherKeys, keyId))).has(keyId(value))),
+    // Its own member, so that no proxy is made of the object in `other`.
+    *keys() {
+      for (const value of otherKeys) {
+        const slot = self.lookup[keyId(value)]
+        yield slot === undefined ? value : self.data[slot]
+      }
+    },
+  }
+}
+
+const newSetFor = <V>(self: InternalProxySet<any>): Set<V> =>
+  isProxyObject(self) ? proxySet<V>() : new Set<V>()
+
+type ProxySet<T> = SetWithMethods<T> & {
+  $$valtioSnapshot: Omit<SetWithMethods<T>, 'add' | 'delete' | 'clear'>
+}
+
+/**
+ * Creates a proxy that works as a `Set` with `initialValues`, and whose
+ * changes are tracked as those of `proxy`.
+ *
+ * A member is stored as `proxy` stores a value, and an object member is found
+ * by the object, by its proxy and by its snapshots. It has the set methods,
+ * such as `union` and `isSubsetOf`, which take a set-like as those of a `Set`
+ * do, and those that return a set return a new `proxySet`, or a plain `Set`
+ * on a snapshot. A snapshot reads as a `Set`, and its `add`, `delete` and
+ * `clear` throw.
+ *
+ * `options.unstable_enhancers` is an unstable API, as for `proxy`: the
+ * enhancers of the collection and of the objects in it. A set that a set
+ * method returns is made without them.
+ *
+ * @example
+ * import { proxySet } from 'valtio/utils'
+ * const state = proxy({ tags: proxySet(['a', 'b']) })
+ * state.tags.add('c')
+ */
+export function proxySet<T>(
+  initialValues?: Iterable<T> | null,
+  options?: ProxyOptions,
+): ProxySet<T> {
+  const target: InternalProxySet<T> = {
+    data: [],
+    lookup: { size: 0, first: 0 },
+    get size() {
+      return this.lookup.size
+    },
+    has(value: T) {
+      return this.lookup[keyId(value)] !== undefined
+    },
+    add(value: T) {
+      assertProxy(this)
+      addMember(this, value)
+      return this
+    },
+    delete(value: T) {
+      return deleteEntry(this, value)
+    },
+    clear() {
+      clearCollection(this)
+    },
+    forEach(
+      cb: (value: T, valueAgain: T, set: Set<T>) => void,
+      thisArg?: unknown,
+    ) {
+      for (const value of this.values()) {
+        cb.call(thisArg, value, value, this)
+      }
+    },
+    *values(): ReturnType<Set<T>['values']> {
+      for (const slot of slotsOf(this)) {
+        yield this.data[slot]!
+      }
+    },
+    keys(): ReturnType<Set<T>['keys']> {
+      return this.values()
+    },
+    *entries(): ReturnType<Set<T>['entries']> {
+      for (const value of this.values()) {
+        yield [value, value]
+      }
+    },
+    toJSON(): Set<T> {
+      return new Set(this.values())
+    },
+    [Symbol.iterator]() {
+      return this.values()
+    },
+    [Symbol.toStringTag]: 'Set',
+    intersection(other: RSetLike<unknown>): Set<any> {
+      const otherSet = otherSetFor(this, other)
+      const result = newSetFor<any>(this)
+      if (this.size <= otherSet.size) {
+        for (const value of this.values()) {
+          if (otherSet.has(value)) {
+            result.add(value)
+          }
+        }
+      } else {
+        for (const value of otherSet.keys()) {
+          if (this.has(value as T)) {
+            result.add(value)
+          }
+        }
+      }
+      return result
+    },
+    union(other: RSetLike<unknown>): Set<any> {
+      const otherSet = otherSetFor(this, other)
+      const result = newSetFor<any>(this)
+      for (const value of this.values()) {
+        result.add(value)
+      }
+      for (const value of otherSet.keys()) {
+        result.add(value)
+      }
+      return result
+    },
+    difference(other: RSetLike<unknown>): Set<T> {
+      const otherSet = otherSetFor(this, other)
+      const result = newSetFor<T>(this)
+      for (const value of this.values()) {
+        result.add(value)
+      }
+      if (this.size <= otherSet.size) {
+        for (const value of this.values()) {
+          if (otherSet.has(value)) {
+            result.delete(value)
+          }
+        }
+      } else {
+        for (const value of otherSet.keys()) {
+          result.delete(value as T)
+        }
+      }
+      return result
+    },
+    symmetricDifference(other: RSetLike<unknown>): Set<any> {
+      const otherSet = otherSetFor(this, other)
+      const result = newSetFor<any>(this)
+      for (const value of this.values()) {
+        result.add(value)
+      }
+      for (const value of otherSet.keys()) {
+        if (this.has(value as T)) {
+          result.delete(value)
+        } else {
+          result.add(value)
+        }
+      }
+      return result
+    },
+    isSubsetOf(other: RSetLike<unknown>) {
+      const otherSet = otherSetFor(this, other)
+      if (this.size > otherSet.size) {
+        return false
+      }
+      for (const value of this.values()) {
+        if (!otherSet.has(value)) {
+          return false
+        }
+      }
+      return true
+    },
+    isSupersetOf(other: RSetLike<unknown>) {
+      const otherSet = otherSetFor(this, other)
+      if (this.size < otherSet.size) {
+        return false
+      }
+      for (const value of otherSet.keys()) {
+        if (!this.has(value as T)) {
+          return false
+        }
+      }
+      return true
+    },
+    isDisjointFrom(other: RSetLike<unknown>) {
+      const otherSet = otherSetFor(this, other)
+      if (this.size <= otherSet.size) {
+        for (const value of this.values()) {
+          if (otherSet.has(value)) {
+            return false
+          }
+        }
+      } else {
+        for (const value of otherSet.keys()) {
+          if (this.has(value as T)) {
+            return false
+          }
+        }
+      }
+      return true
+    },
+  }
+
+  return createCollection(
+    target,
+    initialValues,
+    addMember,
+    options,
+  ) as unknown as ProxySet<T>
+}

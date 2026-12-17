@@ -446,7 +446,7 @@ describe('proxyMap', () => {
 
   it('should throw TypeError when initial entries is not iterable', () => {
     expect(() => proxyMap(123 as any)).toThrow(
-      'proxyMap:\n\tinitial state must be iterable\n\t\ttip: structure should be [[key, value]]',
+      'proxyMap() requires an iterable as its first argument.',
     )
   })
 
@@ -1034,6 +1034,20 @@ describe('proxyMap', () => {
         ).toBeInTheDocument()
       })
     })
+  })
+})
+
+describe('proxyMap as a Map', () => {
+  it('should keep a -0 key as +0', () => {
+    expect(Object.is([...proxyMap([[-0, 'a']]).keys()][0], 0)).toBe(true)
+  })
+
+  it('should call the forEach callback with thisArg', () => {
+    const context = { seen: [] as string[] }
+    proxyMap([[1, 'a']]).forEach(function (this: typeof context, value) {
+      this.seen.push(value)
+    }, context)
+    expect(context.seen).toEqual(['a'])
   })
 })
 
