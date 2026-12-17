@@ -17,7 +17,7 @@ Native `Maps` store their data in internal slots which are not observable. This 
 
 ## Use a js Map with Valtio
 
-This utility creates a proxy which mimics the native Map behavior. The API is the same as the Map API.
+This utility creates a proxy which mimics the native Map behavior. The API is the same as the Map API, except that `getOrInsert` and `getOrInsertComputed` aren't implemented, and throw.
 
 ```js
 import { proxyMap } from 'valtio/utils'

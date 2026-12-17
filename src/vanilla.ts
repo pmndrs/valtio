@@ -20,6 +20,10 @@ type SnapshotIgnore =
  * The type of a snapshot of `T`: readonly, deeply. Built-in objects such as a
  * `Map` or a `Date`, and functions, stay as they are, and a type that has
  * `$$valtioSnapshot` gives its own snapshot type, as `ref` and `proxyMap` do.
+ *
+ * @example
+ * const state = proxy({ user: { name: 'Ann' } })
+ * const snap: Snapshot<typeof state> = snapshot(state)
  */
 export type Snapshot<T> = T extends { $$valtioSnapshot: infer S }
   ? S
@@ -167,12 +171,29 @@ type BuildingBlocks = Readonly<{
 /**
  * Returns new building blocks, without changing those it gets. More blocks
  * may be added in later versions.
+ *
+ * @example
+ * const logChanges: Unstable_Enhancer = (blocks) => ({
+ *   ...blocks,
+ *   notifyUpdate: (buildingBlocks, proxyState, keys) => {
+ *     console.log('changed', keys)
+ *     blocks.notifyUpdate(buildingBlocks, proxyState, keys)
+ *   },
+ * })
  */
 type Enhancer = (
   buildingBlocks: BuildingBlocks,
   globalState: GlobalState,
 ) => BuildingBlocks
 
+/**
+ * The options of `proxy`, `proxyMap` and `proxySet`. `unstable_enhancers` is
+ * an unstable API: see `proxy`.
+ *
+ * @example
+ * const options: Unstable_ProxyOptions = { unstable_enhancers: [enhancer] }
+ * const state = proxy({ count: 0 }, options)
+ */
 type ProxyOptions = { unstable_enhancers?: readonly Enhancer[] }
 
 export type {
@@ -928,6 +949,10 @@ export function proxy<T extends object>(
 /**
  * Returns whether `x` is a proxy that `proxy` created, also when it is marked
  * with `ref`. A snapshot isn't one.
+ *
+ * @example
+ * isProxyObject(state) // true
+ * isProxyObject(snapshot(state)) // false
  */
 export function isProxyObject(x: unknown): boolean {
   return proxyStates.has(x as object)
@@ -1074,6 +1099,9 @@ export function ref<T extends object>(obj: T) {
 
 /**
  * Returns whether `x` is marked with `ref`.
+ *
+ * @example
+ * unstable_isRef(ref({})) // true
  */
 export function unstable_isRef(x: unknown): boolean {
   return refSet.has(x as object)
@@ -1084,6 +1112,12 @@ export function unstable_isRef(x: unknown): boolean {
  * callbacks throw as a single write does: in a microtask, or from an outer
  * `batch`. Code whose writes act as one write, such as a method of
  * `proxyMap`, uses it, so that it throws only the error of `fn`.
+ *
+ * @example
+ * unstable_batchAsWrite(() => {
+ *   state.items.length = 0
+ *   state.total = 0
+ * })
  */
 export function unstable_batchAsWrite<T>(fn: () => T): T {
   return runBatch(fn, false)
@@ -1096,6 +1130,9 @@ export function unstable_batchAsWrite<T>(fn: () => T): T {
  * snapshot not marked with `ref` the id of the object that it was taken
  * from. An object made by hand that holds a symbol under the brand is taken
  * as a snapshot. Any other object gives its own id, the same each time.
+ *
+ * @example
+ * unstable_getObjectId(snapshot(state)) === unstable_getObjectId(state) // true
  */
 export function unstable_getObjectId(x: object): symbol {
   const proxyState = proxyStates.get(x)
@@ -1119,5 +1156,8 @@ export function unstable_getObjectId(x: object): symbol {
  * the id of the object that the snapshot was taken from, which
  * `unstable_getObjectId` gives for a snapshot not marked with `ref`. Copying
  * a snapshot's own enumerable keys, such as with a spread, leaves it out.
+ *
+ * @example
+ * Object.hasOwn(snapshot(state), unstable_snapshotBrand) // true
  */
 export const unstable_snapshotBrand: typeof snapshotBrand = snapshotBrand

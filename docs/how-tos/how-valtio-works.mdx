@@ -175,5 +175,4 @@ some notes about the implementation:
 some notes about promise handling:
 
 1. proxy can have a promise but does nothing
-2. when creating a snapshot, it will store the resolved value
-3. if it's not resolved, a special object will throw a promise/error
+2. a snapshot holds the same promise, which React's `use` can suspend on

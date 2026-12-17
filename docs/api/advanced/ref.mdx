@@ -13,10 +13,7 @@ A `ref` is useful in the rare instances you need to nest an object in a `proxy` 
 
 ```js
 const store = proxy({
-    users: [
-        { id: 1, name: 'Juho', uploads: ref([]) },
-    ]
-  })
+  users: [{ id: 1, name: 'Juho', uploads: ref([]) }],
 })
 ```
 

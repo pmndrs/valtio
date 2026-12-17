@@ -71,12 +71,12 @@ See [#327](https://github.com/pmndrs/valtio/issues/327) for more information.
 Internally, `useSnapshot` calls `snapshot` in valtio/vanilla,
 and wraps the snapshot object with another proxy to detect property access.
 We call this a tracked snapshot and name it `tracked`, reserving `snap` for the vanilla `snapshot()` result.
-This feature is based on [proxy-compare](https://github.com/dai-shi/proxy-compare).
+It records which keys the component reads, and the component re-renders only when one of them changes.
 
 Two kinds of proxies are used for different purposes:
 
 - `proxy()` from `valtio/vanilla` is for mutation tracking or write tracking.
-- `createProxy()` from `proxy-compare` is for usage tracking or read tracking.
+- The tracked snapshot from `useSnapshot()` is for usage tracking or read tracking.
 </details>
 
 <details>
@@ -94,7 +94,7 @@ const state = proxy({
 })
 state.inc() // `this` points to `state` and it works fine
 const tracked = useSnapshot(state)
-tracked.inc() // `this` points to `tracked` and it doesn't work because snapshot is frozen
+tracked.inc() // `this` points to `tracked` and it doesn't work because the snapshot is read-only
 ```
 
 To avoid this pitfall, the recommended pattern is not to use `this` and prefer arrow function.
@@ -262,7 +262,7 @@ const state = proxy({ count: 0, text: 'hello' })
 
 subscribe(state, () => {
   console.log('state is mutated')
-  const obj = snapshot(state) // A snapshot is an immutable object
+  const obj = snapshot(state) // A snapshot is a read-only object
 })
 ```
 
@@ -270,7 +270,7 @@ subscribe(state, () => {
 
 While the separation of proxy state and its snapshot is important,
 it's confusing for beginners.
-We have a convenient util to improve developer experience. useProxy returns shallow proxy state and its snapshot, meaning you can only mutate on root level.
+We have a convenient util to improve developer experience. useProxy returns an object that reads from the snapshot during render, and from the proxy state elsewhere, so in callbacks you can mutate the state through it, at any depth.
 
 ```js
 import { useProxy } from 'valtio/utils'
@@ -345,7 +345,7 @@ state.forEach((value, key) => console.log(key, value)) // ---> "key", "value", "
 
 #### Compatibility
 
-Valtio v2 works with React 18 and up.
+Valtio v3 works with React 18 and up.
 It only depends on `react` and works with any
 renderers such as `react-dom`, `react-native`, `react-three-fiber`, and so on.
 
@@ -362,7 +362,7 @@ Valtio also works without React. See [vanilla](#use-it-vanilla).
 Valtio is unopinionated about best practices.
 The community is working on recipes.
 
-- [How to organize actions](https://github.com/pmndrs/valtio/blob/main/docs/how-tos/how-to-organize-actions.mdx)
-- [How to persist states](https://github.com/pmndrs/valtio/blob/main/docs/how-tos/how-to-persist-states.mdx)
-- [How to use with context](https://github.com/pmndrs/valtio/blob/main/docs/how-tos/how-to-use-with-context.mdx)
-- [How to split and compose states](https://github.com/pmndrs/valtio/blob/main/docs/how-tos/how-to-split-and-compose-states.mdx)
+- [How to organize actions](./docs/how-tos/how-to-organize-actions.mdx)
+- [How to persist states](./docs/how-tos/how-to-persist-states.mdx)
+- [How to use with context](./docs/how-tos/how-to-use-with-context.mdx)
+- [How to split and compose states](./docs/how-tos/how-to-split-and-compose-states.mdx)

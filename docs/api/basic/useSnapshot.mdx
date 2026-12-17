@@ -119,11 +119,11 @@ function AuthorView() {
 }
 ```
 
-There should be no performance difference between these two approaches.
+The two approaches differ in what re-renders. In the first, a change to a book re-renders only that book's component. In the second, what `Book` reads from `trackedBook` is recorded for `AuthorView`, so a change to a book re-renders `AuthorView` and every `Book`, or only the changed `Book` if `Book` is wrapped in `memo`.
 
 ### Read only what you need
 
-Every object inside your proxy also becomes a proxy (if you don't use <a href="/docs/advanced/ref">`ref()`</a>). So you can also use them to create
+Every object inside your proxy also becomes a proxy (if you don't use [`ref()`](../advanced/ref)). So you can also use them to create
 a local snapshot.
 
 ```jsx

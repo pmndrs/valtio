@@ -149,83 +149,6 @@ subscribe(state.subscribeData, async () => {
 })
 ```
 
-## Issue with `array` `proxy`
-
-The following use case can occur unexpected results on `arr` subscription:
-
-```javascript
-const byId = {}
-arr.forEach((item) => {
-  byId[item.id] = item
-})
-arr.splice(0, arr.length)
-arr.push(newValue())
-someUpdateFunc(byId)
-Object.keys(byId).forEach((key) => arr.push(byId[key]))
-```
-
-[Issues](https://github.com/pmndrs/valtio/issues/712) may arise when handling the array proxy reference in the subsequent steps:
-
-<ol type="a">
-  <li>Subscribe array proxy</li>
-  <li>Use the proxy as snapshot</li>
-  <li>Assign temp variable for updating</li>
-  <li>Remove proxy from the array</li>
-  <li>Update temp</li>
-  <li>Push temp in the original array</li>
-</ol>
-
-**Example issue case:**
-
-```javascript
-const a = proxy([
-  {
-    nested: {
-      nested: {
-        test: 'apple',
-      },
-    },
-  },
-])
-
-const sa = snapshot(a) // b.
-
-// a.
-subscribe(a, () => {
-  const updated = snapshot(a)
-  console.log('this is updated proxy. test is Banana', a)
-  console.log('however, for the snapshot of a, test is still apple', updated)
-})
-
-function handle() {
-  const temp = a[0] // c.
-  a.splice(0, 1) // d.
-  temp.nested.nested.test = 'Banana' // e.
-  a.push(temp) // f.
-  console.log(Object.is(temp, a[0])) // this will be true
-}
-```
-
-**To work around this, swap d and e:**
-
-```javascript
-// ...
-
-function handle() {
-  const temp = a[0]
-  temp.nested.nested.test = 'Banana' // Update first remove from array
-  a.splice(0, 1)
-  a.push(temp)
-}
-// ...
-```
-
-If the workaround is not applied and you are using react with [devtools()](https://valtio.pmnd.rs/docs/api/utils/devtools), the redux devtools will notify a value update, but the snapshot will remain the same within the devtools' subscription.
-
-As a result, the devtools will not display any state change.
-
-Additionally, this issue involved not only updating devtools, but also triggering `re-render`.
-
 ## Change state by assignment and `delete` on the proxy
 
 Valtio tracks assignment and `delete` on a proxy. Other ways of changing it aren't tracked, and can leave subscribers and snapshots behind.
@@ -253,7 +176,7 @@ import { proxy, snapshot, subscribe } from 'valtio'
 you can import directly from the framework-agnostic `vanilla` submodule:
 
 ```ts
-import { proxy, snapshot, subsribe } from 'valtio/vanilla'
+import { proxy, snapshot, subscribe } from 'valtio/vanilla'
 // this also applies for the utils
 import { proxyMap, deepClone } from 'valtio/vanilla/utils'
 ```
