@@ -31,33 +31,38 @@ const isObject = (x: unknown): x is object =>
 const hasOwn = (obj: object, key: string | symbol): boolean =>
   Object.prototype.hasOwnProperty.call(obj, key)
 
-// The methods of all typed arrays. Their slice copies the memory of a Buffer
-// too, and their tag is the name of a typed array, also of another realm, and
-// undefined for any other object.
-const typedArrayProto = Object.getPrototypeOf(Uint8Array.prototype)
-const sliceTypedArray: (this: object) => object = typedArrayProto.slice
+// The name of a typed array, also of another realm, or undefined otherwise.
 const typedArrayTag: (this: object) => string | undefined =
-  Reflect.getOwnPropertyDescriptor(typedArrayProto, Symbol.toStringTag)!.get!
+  Reflect.getOwnPropertyDescriptor(
+    Object.getPrototypeOf(Uint8Array.prototype),
+    Symbol.toStringTag,
+  )!.get!
 
-// Not the getTime of a subclass, which may change the time that it returns.
 const getTime = Date.prototype.getTime
+const forEachOfMap = Map.prototype.forEach
+const forEachOfSet = Set.prototype.forEach
 
-// A copy of a built-in keeps the prototype, so that a subclass stays one, also
-// where `slice` makes an instance of another class.
+// Set after copying with the base class, so that no method of a subclass runs.
 const withProto = <T extends object>(copy: T, x: object): T =>
   Object.setPrototypeOf(copy, Object.getPrototypeOf(x))
 
+const typedArrays = globalThis as unknown as Record<
+  string,
+  new (x: object) => object
+>
+
 // A built-in can't be copied key by key. A Map and a Set are left to the
 // caller, which visits what they hold.
-export const copyBuiltIn = (x: object): object | undefined =>
-  x instanceof Date
+export const copyBuiltIn = (x: object): object | undefined => {
+  const typedArray = typedArrayTag.call(x)
+  return x instanceof Date
     ? withProto(new Date(getTime.call(x)), x)
     : x instanceof RegExp
       ? withProto(new RegExp(x), x)
       : x instanceof ArrayBuffer
-        ? withProto(x.slice(0), x)
-        : typedArrayTag.call(x)
-          ? withProto(sliceTypedArray.call(x), x)
+        ? withProto(new Uint8Array(new Uint8Array(x)).buffer, x)
+        : typedArray
+          ? withProto(new typedArrays[typedArray]!(x), x)
           : x instanceof WeakMap ||
               x instanceof WeakSet ||
               x instanceof Error ||
@@ -67,6 +72,7 @@ export const copyBuiltIn = (x: object): object | undefined =>
               x instanceof Promise
             ? x
             : undefined
+}
 
 /**
  * Copies `obj` deeply. A copy of a snapshot isn't a snapshot, so it can be
@@ -125,17 +131,16 @@ export function deepClone<T>(
       copies.set(value, builtIn)
       return builtIn
     }
-    // The prototype is set after, so that no method of a subclass runs.
     if (value instanceof Map) {
       const map = new Map()
       copies.set(value, map)
-      value.forEach((v, k) => map.set(k, visit(v)))
+      forEachOfMap.call(value, (v, k) => map.set(k, visit(v)))
       return withProto(map, value)
     }
     if (value instanceof Set) {
       const set = new Set()
       copies.set(value, set)
-      value.forEach((v) => set.add(visit(v)))
+      forEachOfSet.call(value, (v) => set.add(visit(v)))
       return withProto(set, value)
     }
     const copy: object = Array.isArray(value)
