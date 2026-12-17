@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vitest'
 import { proxy, ref, snapshot, unstable_isRef } from 'valtio'
 import { deepClone } from 'valtio/utils'
@@ -285,6 +286,15 @@ describe('deepClone', () => {
     const clonedSet = cloned.get('set') as Set<unknown>
     expect(clonedSet).not.toBe(set)
     expect(clonedSet.has(cloned)).toBe(true)
+  })
+
+  it('should copy a typed array of another realm', () => {
+    const bytes = runInNewContext('new Uint8Array([1, 2])') as Uint8Array
+    const cloned = deepClone({ bytes })
+
+    cloned.bytes[0] = 9
+    expect([...bytes]).toEqual([1, 2])
+    expect([...cloned.bytes]).toEqual([9, 2])
   })
 
   it('should keep a DataView, which a proxy stores as it is', () => {

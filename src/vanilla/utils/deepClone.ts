@@ -31,10 +31,13 @@ const isObject = (x: unknown): x is object =>
 const hasOwn = (obj: object, key: string | symbol): boolean =>
   Object.prototype.hasOwnProperty.call(obj, key)
 
-// The class of typed arrays, whose slice copies the memory of a Buffer too.
-const TypedArray = Object.getPrototypeOf(Uint8Array)
-const sliceTypedArray: (this: ArrayBufferView) => object =
-  TypedArray.prototype.slice
+// The methods of all typed arrays. Their slice copies the memory of a Buffer
+// too, and their tag is the name of a typed array, also of another realm, and
+// undefined for any other object.
+const typedArrayProto = Object.getPrototypeOf(Uint8Array.prototype)
+const sliceTypedArray: (this: object) => object = typedArrayProto.slice
+const typedArrayTag: (this: object) => string | undefined =
+  Reflect.getOwnPropertyDescriptor(typedArrayProto, Symbol.toStringTag)!.get!
 
 // A copy of a built-in keeps the prototype, so that a subclass stays one. The
 // slice of an ArrayBuffer and of a typed array keeps it already.
@@ -50,8 +53,8 @@ export const copyBuiltIn = (x: object): object | undefined =>
       ? withProto(new RegExp(x), x)
       : x instanceof ArrayBuffer
         ? x.slice(0)
-        : x instanceof TypedArray
-          ? sliceTypedArray.call(x as ArrayBufferView)
+        : typedArrayTag.call(x)
+          ? sliceTypedArray.call(x)
           : x instanceof WeakMap ||
               x instanceof WeakSet ||
               x instanceof Error ||
@@ -72,9 +75,10 @@ export const copyBuiltIn = (x: object): object | undefined =>
  * `RegExp`, an `ArrayBuffer`, a typed array, a `Map` and a `Set` are copied
  * into new ones with the same prototype, so a subclass stays one, with the
  * keys of a `Map` kept as they are, and without their other own properties,
- * such as the fields of a subclass, so a `RegExp` starts at a `lastIndex` of
- * 0. A typed array gets memory of its own, so two that shared a buffer no
- * longer do. A `Promise`, an `Error`, a `WeakMap`, a `WeakSet`, a `DataView`
+ * so a `RegExp` starts at a `lastIndex` of 0. The copy of a subclass of a
+ * `Date`, a `RegExp`, a `Map` or a `Set` has none of its fields, and that of
+ * an `ArrayBuffer` or a typed array is made by its constructor. A typed array
+ * gets memory of its own, so two that shared a buffer no longer do. A `Promise`, an `Error`, a `WeakMap`, a `WeakSet`, a `DataView`
  * and a boxed number or string are kept as they are. Another object is copied
  * with its prototype and its own keys, and a key that holds a value is
  * writable. So is another built-in, such as a boxed boolean or a
