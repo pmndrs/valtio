@@ -267,7 +267,7 @@ export function proxyMap<K, V>(
     },
     forEach(cb: (value: V, key: K, map: Map<K, V>) => void, thisArg?: unknown) {
       for (const [key, value] of this.entries()) {
-        cb.call(thisArg, value, key, this)
+        Reflect.apply(cb, thisArg, [value, key, this])
       }
     },
     *entries(): ReturnType<Map<K, V>['entries']> {
@@ -501,7 +501,7 @@ export function proxySet<T>(
       thisArg?: unknown,
     ) {
       for (const value of this.values()) {
-        cb.call(thisArg, value, value, this)
+        Reflect.apply(cb, thisArg, [value, value, this])
       }
     },
     *values(): ReturnType<Set<T>['values']> {

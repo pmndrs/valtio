@@ -1268,12 +1268,18 @@ describe('proxySet as a Set', () => {
     expect(Object.is([...proxySet([-0])][0], 0)).toBe(true)
   })
 
-  it('should call the forEach callback with thisArg', () => {
+  it('should call the forEach callback with thisArg, also one with no call of its own', () => {
     const context = { seen: [] as number[] }
     proxySet([1]).forEach(function (this: typeof context, value) {
       this.seen.push(value)
     }, context)
     expect(context.seen).toEqual([1])
+    const seen: number[] = []
+    const bare = Object.setPrototypeOf((value: number) => {
+      seen.push(value)
+    }, null)
+    proxySet([2]).forEach(bare)
+    expect(seen).toEqual([2])
   })
 
   it('should keep its internals out of its type', () => {

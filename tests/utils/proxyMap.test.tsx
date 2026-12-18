@@ -1042,12 +1042,18 @@ describe('proxyMap as a Map', () => {
     expect(Object.is([...proxyMap([[-0, 'a']]).keys()][0], 0)).toBe(true)
   })
 
-  it('should call the forEach callback with thisArg', () => {
+  it('should call the forEach callback with thisArg, also one with no call of its own', () => {
     const context = { seen: [] as string[] }
     proxyMap([[1, 'a']]).forEach(function (this: typeof context, value) {
       this.seen.push(value)
     }, context)
     expect(context.seen).toEqual(['a'])
+    const seen: string[] = []
+    const bare = Object.setPrototypeOf((value: string) => {
+      seen.push(value)
+    }, null)
+    proxyMap([[2, 'b']]).forEach(bare)
+    expect(seen).toEqual(['b'])
   })
 })
 
