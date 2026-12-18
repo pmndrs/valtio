@@ -383,12 +383,16 @@ const nativeSizes = [Set.prototype, Map.prototype].map(
 
 // Reads `other` as the native methods read a set-like. A native Set or Map
 // finds an object member only by the object, so when its `has` misses an
-// object, its keys are read once, to find it by id.
+// object, its keys are read once, to find the object's original, proxy or
+// snapshot by id. Its `has` still decides for the object itself.
 const otherSetFor = (
   self: InternalProxySet<any>,
   other: RSetLike<unknown>,
 ): OtherSet => {
   const message = 'Expected a set-like object with size, has and keys'
+  if (Object(other) !== other) {
+    throw new TypeError(message)
+  }
   const size = Math.trunc(+other.size)
   if (Number.isNaN(size)) {
     throw new TypeError(message)
@@ -412,7 +416,22 @@ const otherSetFor = (
       return false
     }
   })
-  let ids: Set<string | symbol> | undefined
+  // The key of each id, or the map itself once two keys share the id
+  let ids: Map<string | symbol, unknown> | undefined
+  // Whether a key is another form of `value`, as its `has` decides for `value`
+  const hasOtherForm = (value: unknown): boolean => {
+    if (!ids) {
+      ids = new Map()
+      for (const key of {
+        [Symbol.iterator]: () => Reflect.apply(keys, other, []),
+      }) {
+        const id = keyId(key)
+        ids.set(id, ids.has(id) ? ids : key)
+      }
+    }
+    const id = keyId(value)
+    return ids.has(id) && ids.get(id) !== value
+  }
   // The functions of `other` are called with `Reflect.apply`, as the spec
   // calls them, since one may have no `call` of its own.
   return {
@@ -420,15 +439,7 @@ const otherSetFor = (
     isNative,
     has: (value) =>
       !!Reflect.apply(has, other, [value]) ||
-      (isNative &&
-        typeof value === 'object' &&
-        value !== null &&
-        (ids ||= new Set(
-          Array.from(
-            { [Symbol.iterator]: () => Reflect.apply(keys, other, []) },
-            keyId,
-          ),
-        )).has(keyId(value))),
+      (isNative && Object(value) === value && hasOtherForm(value)),
     // Its own member, so that no proxy is made of the object in `other`. The
     // iterator and its `next` are got at once, as the spec gets them.
     keys() {
@@ -569,22 +580,17 @@ export function proxySet<T>(
     },
     difference(other: RSetLike<unknown>): Set<T> {
       const otherSet = otherSetFor(this, other)
-      const result = newSetFor<T>(this)
       // As in the spec, the members are checked as they were, even if `has`
-      // changes this set.
+      // changes this set. Only those left are added.
       const values = Array.from(this.values())
-      for (const value of values) {
-        result.add(value)
+      let removed: Set<unknown> | undefined
+      if (values.length > otherSet.size) {
+        removed = new Set(otherSet.keys())
       }
-      if (values.length <= otherSet.size) {
-        for (const value of values) {
-          if (otherSet.has(value)) {
-            result.delete(value)
-          }
-        }
-      } else {
-        for (const value of otherSet.keys()) {
-          result.delete(value as T)
+      const result = newSetFor<T>(this)
+      for (const value of values) {
+        if (!(removed ? removed.has(value) : otherSet.has(value))) {
+          result.add(value)
         }
       }
       return result

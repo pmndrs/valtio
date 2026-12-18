@@ -2,7 +2,16 @@ import { StrictMode } from 'react'
 import { runInNewContext } from 'node:vm'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { batch, proxy, ref, snapshot, subscribe, useSnapshot } from 'valtio'
+import {
+  batch,
+  proxy,
+  ref,
+  snapshot,
+  subscribe,
+  unstable_getObjectId,
+  unstable_snapshotBrand,
+  useSnapshot,
+} from 'valtio'
 import { isProxySet, proxySet } from 'valtio/utils'
 
 // used to initialize proxySet during tests
@@ -1244,6 +1253,53 @@ describe('proxySet', () => {
           expect(set.difference(other).size).toBe(0)
           expect(set.intersection(other).size).toBe(1)
           expect(set.union(other).size).toBe(1)
+        }
+      })
+
+      it('should let the has of a Set decide for the object itself', () => {
+        const obj = ref({})
+        const other = new Set([obj])
+        other.has = () => false
+        const set = proxySet([obj])
+        expect(set.isSubsetOf(other)).toBe(false)
+        expect(set.isDisjointFrom(other)).toBe(true)
+        expect(set.intersection(other).size).toBe(0)
+        expect(set.difference(other).size).toBe(1)
+      })
+
+      it('should find a function by id in a Set, as an object', () => {
+        const fn = () => {}
+        const alias = Object.defineProperty({}, unstable_snapshotBrand, {
+          value: unstable_getObjectId(fn),
+        })
+        const set = proxySet<object>([fn])
+        const other = new Set([alias])
+        expect(set.isSupersetOf(other)).toBe(true)
+        expect(set.isSubsetOf(other)).toBe(true)
+        expect(set.intersection(other).size).toBe(1)
+      })
+
+      it('should refuse a primitive before it reads size, as a native Set does', () => {
+        const descriptors = {
+          size: { value: 1, configurable: true },
+          has: { value: () => true, configurable: true },
+          keys: { value: () => [1][Symbol.iterator](), configurable: true },
+        }
+        Object.defineProperties(Number.prototype, descriptors)
+        try {
+          expect(() => proxySet([1]).isSubsetOf(5 as any)).toThrow(TypeError)
+          expect(() => new Set([1]).isSubsetOf(5 as any)).toThrow(TypeError)
+        } finally {
+          for (const key of Object.keys(descriptors)) {
+            delete (Number.prototype as any)[key]
+          }
+        }
+      })
+
+      it('should add only the members left in difference', () => {
+        const set = proxySet([1, 2, 3])
+        for (const other of [new Set([2]), new Set([2, 4, 5, 6])]) {
+          expect((set.difference(other) as any).data).toEqual([1, 3])
         }
       })
 
