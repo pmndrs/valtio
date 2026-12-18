@@ -1222,6 +1222,39 @@ describe('proxySet', () => {
         expect(set.isDisjointFrom(otherMap)).toBe(false)
       })
 
+      it('should take an object, its proxy and its snapshot in a Set or a Map as one member', () => {
+        const obj = { id: 1 }
+        const set = proxySet([obj])
+        const member = [...set][0]!
+        const snapMember = [...snapshot(set)][0]!
+        const others = [
+          new Set([obj, member, snapMember]),
+          new Map([
+            [obj, 1],
+            [member, 2],
+            [snapMember, 3],
+          ]),
+        ]
+        for (const other of others) {
+          expect(other.size).toBe(3)
+          expect(set.isSupersetOf(other)).toBe(true)
+          expect(set.isSubsetOf(other)).toBe(true)
+          expect(set.isDisjointFrom(other)).toBe(false)
+          expect(set.symmetricDifference(other).size).toBe(0)
+          expect(set.difference(other).size).toBe(0)
+          expect(set.intersection(other).size).toBe(1)
+          expect(set.union(other).size).toBe(1)
+        }
+      })
+
+      it('should answer isSupersetOf of a larger set-like by its size, as a native Set does', () => {
+        const keys = vi.fn(() => [1][Symbol.iterator]())
+        const other = { size: 2, has: () => true, keys }
+        expect(proxySet([1]).isSupersetOf(other)).toBe(false)
+        expect(new Set([1]).isSupersetOf(other)).toBe(false)
+        expect(keys).not.toHaveBeenCalled()
+      })
+
       it('should read size as an integer and refuse a negative one, as a native Set does', () => {
         const set = proxySet([1, 2])
         const keys = () => [1, 2][Symbol.iterator]()
@@ -1280,6 +1313,11 @@ describe('proxySet as a Set', () => {
     }, null)
     proxySet([2]).forEach(bare)
     expect(seen).toEqual([2])
+  })
+
+  it('should refuse a forEach callback that is not a function, also when empty', () => {
+    expect(() => proxySet().forEach(1 as any)).toThrow(TypeError)
+    expect(() => new Set().forEach(1 as any)).toThrow(TypeError)
   })
 
   it('should keep its internals out of its type', () => {

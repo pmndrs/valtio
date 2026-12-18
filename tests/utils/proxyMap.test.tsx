@@ -1055,6 +1055,11 @@ describe('proxyMap as a Map', () => {
     proxyMap([[2, 'b']]).forEach(bare)
     expect(seen).toEqual(['b'])
   })
+
+  it('should refuse a forEach callback that is not a function, also when empty', () => {
+    expect(() => proxyMap().forEach(1 as any)).toThrow(TypeError)
+    expect(() => new Map().forEach(1 as any)).toThrow(TypeError)
+  })
 })
 
 describe('proxyMap notifications', () => {

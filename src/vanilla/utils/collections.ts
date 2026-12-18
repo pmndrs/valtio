@@ -45,6 +45,13 @@ const isProxyCollection = (obj: object, tag: string): boolean =>
   obj[Symbol.toStringTag] === tag &&
   isProxyObject(obj)
 
+// As in a Map and a Set, also when there is nothing to call it with.
+const assertCallable = (cb: unknown): void => {
+  if (typeof cb !== 'function') {
+    throw new TypeError('The callback of forEach must be a function')
+  }
+}
+
 // A snapshot of a collection has its methods, which may only read.
 const assertProxy = (collection: object): void => {
   if (!isProxyObject(collection)) {
@@ -266,6 +273,7 @@ export function proxyMap<K, V>(
       clearCollection(this)
     },
     forEach(cb: (value: V, key: K, map: Map<K, V>) => void, thisArg?: unknown) {
+      assertCallable(cb)
       for (const [key, value] of this.entries()) {
         Reflect.apply(cb, thisArg, [value, key, this])
       }
@@ -360,6 +368,8 @@ const addMember = <T>(set: InternalProxySet<T>, value: T): void => {
 
 type OtherSet = {
   size: number
+  // A native Set or Map, which may hold an object with its proxy or snapshots
+  isNative: boolean
   has(value: unknown): boolean
   keys(): IterableIterator<unknown>
 }
@@ -394,7 +404,7 @@ const otherSetFor = (
   if (typeof keys !== 'function') {
     throw new TypeError(message)
   }
-  const findsByObject = nativeSizes.some((getSize) => {
+  const isNative = nativeSizes.some((getSize) => {
     try {
       getSize.call(other)
       return true
@@ -407,9 +417,10 @@ const otherSetFor = (
   // calls them, since one may have no `call` of its own.
   return {
     size,
+    isNative,
     has: (value) =>
       !!Reflect.apply(has, other, [value]) ||
-      (findsByObject &&
+      (isNative &&
         typeof value === 'object' &&
         value !== null &&
         (ids ||= new Set(
@@ -500,6 +511,7 @@ export function proxySet<T>(
       cb: (value: T, valueAgain: T, set: Set<T>) => void,
       thisArg?: unknown,
     ) {
+      assertCallable(cb)
       for (const value of this.values()) {
         Reflect.apply(cb, thisArg, [value, value, this])
       }
@@ -607,7 +619,9 @@ export function proxySet<T>(
     },
     isSupersetOf(other: RSetLike<unknown>) {
       const otherSet = otherSetFor(this, other)
-      if (this.size < otherSet.size) {
+      // An object, its proxy and its snapshots are one member here, but may be
+      // several in a native Set or Map, which so may be larger.
+      if (this.size < otherSet.size && !otherSet.isNative) {
         return false
       }
       for (const value of otherSet.keys()) {
