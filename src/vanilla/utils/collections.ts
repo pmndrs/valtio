@@ -388,6 +388,11 @@ type OtherSet = {
 // The `size` getters of Set and Map take a Set or a Map of any realm and
 // throw for anything else, a collection of Valtio included, without running
 // its code. So do their own `has` and `keys`.
+// A `has` of Set or Map built into any realm, but not a bound function or a
+// proxy, whose source reads without the name. None runs code of others.
+const builtInHas = /^function has\(\) \{\s*\[native code\]\s*\}$/
+const functionToString = Function.prototype.toString
+
 const natives = [Set.prototype, Map.prototype].map((proto) => ({
   size: Object.getOwnPropertyDescriptor(proto, 'size')!.get!,
   has: proto.has,
@@ -435,9 +440,9 @@ const otherSetFor = (
   const hasOtherForm = (value: unknown): boolean => {
     const id = keyId(value)
     const otherKeys = { [Symbol.iterator]: () => native!.keys.call(other) }
-    // The native `has` runs no code of others, so `other` stays as it is
-    // during the call, and its ids are read once.
-    if (has === native!.has) {
+    // A built-in `has` keeps `other` as it is during the call, so its ids are
+    // read once.
+    if (builtInHas.test(functionToString.call(has))) {
       return (ids ||= new Set(Array.from(otherKeys, keyId))).has(id)
     }
     // Another `has` may change `other`, so its keys are read each time.

@@ -1345,21 +1345,39 @@ describe('proxySet', () => {
         const filler = {}
         const set = proxySet([a, b])
         const [, proxyOfB] = [...set]
-        const run = (method: 'isSubsetOf' | 'intersection' | 'difference') => {
+        const run = (
+          method: 'isSubsetOf' | 'intersection' | 'difference',
+          bound = false,
+        ) => {
           const other = new Set<object>([a, filler])
-          other.has = (value) => {
+          const has = (value: object) => {
             if (value === proxyOfB) {
               other.delete(filler)
               other.add(b)
             }
             return Set.prototype.has.call(other, value)
           }
+          // a bound function reads as built-in code, but has no name
+          other.has = bound ? has.bind(null) : has
           const result = set[method](other)
           return typeof result === 'boolean' ? result : result.size
         }
-        expect(run('isSubsetOf')).toBe(true)
-        expect(run('intersection')).toBe(2)
-        expect(run('difference')).toBe(0)
+        for (const bound of [false, true]) {
+          expect(run('isSubsetOf', bound)).toBe(true)
+          expect(run('intersection', bound)).toBe(2)
+          expect(run('difference', bound)).toBe(0)
+        }
+      })
+
+      it('should read the keys of a Set of another realm in linear time', () => {
+        // reading every key again for each member would time out
+        const members = Array.from({ length: 20_000 }, () => ({}))
+        const other = runInNewContext('new Set(members)', {
+          members,
+        }) as Set<object>
+        const set = proxySet(members)
+        expect(set.isSubsetOf(other)).toBe(true)
+        expect(set.intersection(other).size).toBe(20_000)
       })
 
       it('should read the keys of a Set with many forms of one object in linear time', () => {
