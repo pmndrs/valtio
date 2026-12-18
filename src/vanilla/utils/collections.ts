@@ -40,12 +40,17 @@ type Collection = {
 }
 
 // The id of `key` in `collection`. An object whose id can't be read, such as
-// a revoked proxy, is found as itself among the keys, as in a Map, or else
-// gets an id of its own.
-const idIn = (collection: Collection, key: unknown): string | symbol => {
+// a revoked proxy, is found as itself among the stored keys, as in a Map.
+// Another one matches none, and can't be stored, as its id could be read
+// later.
+const idIn = (
+  collection: Collection,
+  key: unknown,
+  isWrite?: boolean,
+): string | symbol => {
   try {
     return keyId(key)
-  } catch {
+  } catch (error) {
     const { data, lookup } = collection
     for (const id of Reflect.ownKeys(lookup)) {
       const slot = lookup[id]
@@ -59,6 +64,9 @@ const idIn = (collection: Collection, key: unknown): string | symbol => {
       ) {
         return id
       }
+    }
+    if (isWrite) {
+      throw error
     }
     return Symbol()
   }
@@ -232,7 +240,7 @@ const setEntry = <K, V>(
   key: K,
   value: V,
 ): void => {
-  const id = idIn(map, key)
+  const id = idIn(map, key, true)
   const slot = map.lookup[id] as number | undefined
   if (slot === undefined) {
     // -0 is kept as +0, as in a Map.
@@ -395,7 +403,7 @@ export function isProxySet(obj: object): boolean {
 }
 
 const addMember = <T>(set: InternalProxySet<T>, value: T): void => {
-  const id = idIn(set, value)
+  const id = idIn(set, value, true)
   if (set.lookup[id] === undefined) {
     // -0 is kept as +0, as in a Set.
     addEntry(set, id, (value === 0 ? 0 : value) as T)
