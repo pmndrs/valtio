@@ -1339,6 +1339,29 @@ describe('proxySet', () => {
         expect(run('difference')).toBe(0)
       })
 
+      it('should match a form of an object that has replaced another key of a Set', () => {
+        const a = {}
+        const b = {}
+        const filler = {}
+        const set = proxySet([a, b])
+        const [, proxyOfB] = [...set]
+        const run = (method: 'isSubsetOf' | 'intersection' | 'difference') => {
+          const other = new Set<object>([a, filler])
+          other.has = (value) => {
+            if (value === proxyOfB) {
+              other.delete(filler)
+              other.add(b)
+            }
+            return Set.prototype.has.call(other, value)
+          }
+          const result = set[method](other)
+          return typeof result === 'boolean' ? result : result.size
+        }
+        expect(run('isSubsetOf')).toBe(true)
+        expect(run('intersection')).toBe(2)
+        expect(run('difference')).toBe(0)
+      })
+
       it('should read the keys of a Set with many forms of one object in linear time', () => {
         // copying the forms of an id again for each key would time out
         const state = proxy({ count: 0 })
@@ -1438,6 +1461,18 @@ describe('proxySet as a Set', () => {
     }, null)
     proxySet([2]).forEach(bare)
     expect(seen).toEqual([2])
+  })
+
+  it('should pass the snapshot to the forEach callback of a snapshot, typed as one', () => {
+    const snap = snapshot(proxySet([1]))
+    let calls = 0
+    snap.forEach((_value, _valueAgain, set) => {
+      calls++
+      expect(set).toBe(snap)
+      // @ts-expect-error - a snapshot has no add
+      expect(() => set.add(2)).toThrow()
+    })
+    expect(calls).toBe(1)
   })
 
   it('should refuse a forEach callback that is not a function, also when empty', () => {

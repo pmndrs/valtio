@@ -1056,6 +1056,18 @@ describe('proxyMap as a Map', () => {
     expect(seen).toEqual(['b'])
   })
 
+  it('should pass the snapshot to the forEach callback of a snapshot, typed as one', () => {
+    const snap = snapshot(proxyMap([[1, 'a']]))
+    let calls = 0
+    snap.forEach((_value, _key, map) => {
+      calls++
+      expect(map).toBe(snap)
+      // @ts-expect-error - a snapshot has no set
+      expect(() => map.set(2, 'b')).toThrow()
+    })
+    expect(calls).toBe(1)
+  })
+
   it('should refuse a forEach callback that is not a function, also when empty', () => {
     expect(() => proxyMap().forEach(1 as any)).toThrow(TypeError)
     expect(() => new Map().forEach(1 as any)).toThrow(TypeError)

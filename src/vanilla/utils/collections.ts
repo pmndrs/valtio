@@ -217,8 +217,19 @@ const setEntry = <K, V>(
   }
 }
 
+// The map that `forEach` passes is the snapshot too.
+type MapSnapshot<K, V> = Omit<
+  Map<K, V>,
+  'set' | 'delete' | 'clear' | 'forEach'
+> & {
+  forEach(
+    cb: (value: V, key: K, map: MapSnapshot<K, V>) => void,
+    thisArg?: unknown,
+  ): void
+}
+
 type ProxyMap<K, V> = Map<K, V> & {
-  $$valtioSnapshot: Omit<Map<K, V>, 'set' | 'delete' | 'clear'>
+  $$valtioSnapshot: MapSnapshot<K, V>
 }
 
 /**
@@ -376,10 +387,11 @@ type OtherSet = {
 
 // The `size` getters of Set and Map take a Set or a Map of any realm and
 // throw for anything else, a collection of Valtio included, without running
-// its code. So do their own `has`.
+// its code. So do their own `has` and `keys`.
 const natives = [Set.prototype, Map.prototype].map((proto) => ({
   size: Object.getOwnPropertyDescriptor(proto, 'size')!.get!,
   has: proto.has,
+  keys: proto.keys,
 }))
 
 // Reads `other` as the native methods read a set-like. A native Set or Map
@@ -417,33 +429,24 @@ const otherSetFor = (
       return false
     }
   })
-  // The keys of each id, read again when the size of `other` changes. A key
-  // counts while `other` still has it, so only a delete and an add in one
-  // call, which keep the size, can go unseen.
-  let ids: Map<string | symbol, unknown[]> | undefined
-  let idsSize: number | undefined
-  // Whether a key still in `other` is another form of `value`, as its `has`
-  // decides for `value` itself
+  let ids: Set<string | symbol> | undefined
+  // Whether a key of `other` is another form of `value`, as its `has` decides
+  // for `value` itself. The keys are read with the native `keys`.
   const hasOtherForm = (value: unknown): boolean => {
-    const currentSize = native!.size.call(other)
-    if (idsSize !== currentSize) {
-      idsSize = currentSize
-      ids = new Map()
-      for (const key of {
-        [Symbol.iterator]: () => Reflect.apply(keys, other, []),
-      }) {
-        const id = keyId(key)
-        const forms = ids.get(id)
-        if (forms) {
-          forms.push(key)
-        } else {
-          ids.set(id, [key])
-        }
+    const id = keyId(value)
+    const otherKeys = { [Symbol.iterator]: () => native!.keys.call(other) }
+    // The native `has` runs no code of others, so `other` stays as it is
+    // during the call, and its ids are read once.
+    if (has === native!.has) {
+      return (ids ||= new Set(Array.from(otherKeys, keyId))).has(id)
+    }
+    // Another `has` may change `other`, so its keys are read each time.
+    for (const key of otherKeys) {
+      if (key !== value && keyId(key) === id) {
+        return true
       }
     }
-    return !!ids!
-      .get(keyId(value))
-      ?.some((key) => key !== value && native!.has.call(other, key))
+    return false
   }
   // The functions of `other` are called with `Reflect.apply`, as the spec
   // calls them, since one may have no `call` of its own.
@@ -483,8 +486,19 @@ const otherSetFor = (
 const newSetFor = <V>(self: InternalProxySet<any>): Set<V> =>
   isProxyObject(self) ? proxySet<V>() : new Set<V>()
 
+// The set that `forEach` passes is the snapshot too.
+type SetSnapshot<T> = Omit<
+  SetWithMethods<T>,
+  'add' | 'delete' | 'clear' | 'forEach'
+> & {
+  forEach(
+    cb: (value: T, valueAgain: T, set: SetSnapshot<T>) => void,
+    thisArg?: unknown,
+  ): void
+}
+
 type ProxySet<T> = SetWithMethods<T> & {
-  $$valtioSnapshot: Omit<SetWithMethods<T>, 'add' | 'delete' | 'clear'>
+  $$valtioSnapshot: SetSnapshot<T>
 }
 
 /**
