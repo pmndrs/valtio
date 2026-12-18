@@ -425,6 +425,10 @@ const nativeSizes = [Set.prototype, Map.prototype].map(
   (proto) => Object.getOwnPropertyDescriptor(proto, 'size')!.get!,
 )
 
+// An object, or a symbol, which may be the id of an object
+const mayHaveForms = (value: unknown): boolean =>
+  typeof value === 'symbol' || Object(value) === value
+
 // Reads `other` as the native methods read a set-like. A native Set or Map
 // finds an object member only by the object, so when its `has` misses an
 // object, its keys are read to find the object's original, proxy or snapshot
@@ -460,9 +464,9 @@ const otherSetFor = (
       return false
     }
   })
-  // The key of each id of an object, read with its `keys`, as the methods
-  // that walk them read them, or the map itself once two keys have the id. A
-  // key whose id can't be read has no other form, so it is left out.
+  // The key of each id of an object or a symbol, read with its `keys`, as the
+  // methods that walk them read them, or the map itself once two keys have
+  // the id. A key whose id can't be read has no other form, so it is left out.
   const readIds = () => {
     const map = new Map<string | symbol, unknown>()
     for (const key of {
@@ -470,7 +474,7 @@ const otherSetFor = (
     }) {
       let id: string | symbol | undefined
       try {
-        id = Object(key) === key ? keyId(key) : undefined
+        id = mayHaveForms(key) ? keyId(key) : undefined
       } catch {
         // left out
       }
@@ -504,7 +508,7 @@ const otherSetFor = (
     isNative: !!nativeSize && size === Reflect.apply(nativeSize, other, []),
     has: (value) =>
       !!Reflect.apply(has, other, [value]) ||
-      (!!nativeSize && Object(value) === value && hasOtherForm(value)),
+      (!!nativeSize && mayHaveForms(value) && hasOtherForm(value)),
     // Its own member, so that no proxy is made of the object in `other`. The
     // iterator and its `next` are got at once, as the spec gets them.
     keys() {

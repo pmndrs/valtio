@@ -1256,6 +1256,23 @@ describe('proxySet', () => {
         }
       })
 
+      it('should take an object and its id in a Set as one member, as this set does', () => {
+        const obj = {}
+        const id = unstable_getObjectId(obj)
+        for (const [members, other] of [
+          [[obj], new Set([id])],
+          [[id], new Set([obj])],
+        ] as const) {
+          const set = proxySet<unknown>(members)
+          expect(set.isSubsetOf(other)).toBe(true)
+          expect(set.isSupersetOf(other)).toBe(true)
+          expect(set.isDisjointFrom(other)).toBe(false)
+          expect(set.intersection(other).size).toBe(1)
+          expect(set.difference(other).size).toBe(0)
+          expect(set.symmetricDifference(other).size).toBe(0)
+        }
+      })
+
       it('should let the has of a Set decide for the object itself', () => {
         const obj = ref({})
         const other = new Set([obj])
