@@ -432,27 +432,29 @@ const otherSetFor = (
       return false
     }
   })
-  let ids: Set<string | symbol> | undefined
+  // The key of each id, read with its `keys`, as the methods that walk them
+  // read them, or the map itself once two keys have the id
+  const readIds = () => {
+    const map = new Map<string | symbol, unknown>()
+    for (const key of {
+      [Symbol.iterator]: () => Reflect.apply(keys, other, []),
+    }) {
+      const id = keyId(key)
+      map.set(id, map.has(id) && map.get(id) !== key ? map : key)
+    }
+    return map
+  }
+  let ids: Map<string | symbol, unknown> | undefined
   // Whether a key of `other` is another form of `value`, as its `has` decides
-  // for `value` itself. The keys are read with its `keys`, as in the methods
-  // that walk them.
+  // for `value` itself. A built-in `has` keeps `other` as it is during the
+  // call, so its ids are read once. Another may change it, so they are read
+  // each time.
   const hasOtherForm = (value: unknown): boolean => {
     const id = keyId(value)
-    const otherKeys = {
-      [Symbol.iterator]: () => Reflect.apply(keys, other, []),
-    }
-    // A built-in `has` keeps `other` as it is during the call, so its ids are
-    // read once.
-    if (builtInHas.test(functionToString.call(has))) {
-      return (ids ||= new Set(Array.from(otherKeys, keyId))).has(id)
-    }
-    // Another `has` may change `other`, so its keys are read each time.
-    for (const key of otherKeys) {
-      if (key !== value && keyId(key) === id) {
-        return true
-      }
-    }
-    return false
+    const found = builtInHas.test(functionToString.call(has))
+      ? (ids ||= readIds())
+      : readIds()
+    return found.has(id) && found.get(id) !== value
   }
   // The functions of `other` are called with `Reflect.apply`, as the spec
   // calls them, since one may have no `call` of its own.

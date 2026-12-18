@@ -1369,6 +1369,16 @@ describe('proxySet', () => {
         }
       })
 
+      it('should let the has of a Set decide for the object itself, also when its keys list it', () => {
+        const obj = ref({})
+        const set = proxySet([obj])
+        const other = new Set<unknown>([0])
+        other.keys = () => [obj][Symbol.iterator]()
+        expect(set.isSubsetOf(other)).toBe(false)
+        expect(set.intersection(other).size).toBe(0)
+        expect(set.difference(other).size).toBe(1)
+      })
+
       it('should find other forms of an object through the keys the other methods read', () => {
         const raw = {}
         const set = proxySet([raw])
