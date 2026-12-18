@@ -1,8 +1,7 @@
 import { isProxyObject, proxy, unstable_isRef } from '../../vanilla.js'
 import type { Unstable_Enhancer as Enhancer } from '../../vanilla.js'
+import { isProxyMap, isProxySet, proxyMap, proxySet } from './collections.js'
 import { copyBuiltIn } from './deepClone.js'
-import { isProxyMap, proxyMap } from './proxyMap.js'
-import { isProxySet, proxySet } from './proxySet.js'
 
 const isObject = (x: unknown): x is object =>
   typeof x === 'object' && x !== null

@@ -1,7 +1,17 @@
 import { StrictMode } from 'react'
+import { runInNewContext } from 'node:vm'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { batch, proxy, ref, snapshot, subscribe, useSnapshot } from 'valtio'
+import {
+  batch,
+  proxy,
+  ref,
+  snapshot,
+  subscribe,
+  unstable_getObjectId,
+  unstable_snapshotBrand,
+  useSnapshot,
+} from 'valtio'
 import { isProxySet, proxySet } from 'valtio/utils'
 
 // used to initialize proxySet during tests
@@ -207,7 +217,9 @@ describe('proxySet', () => {
 
     unsupportedInputTestCases.forEach(({ name, value }) => {
       it(`throw type error when using ${name} as initial value`, () => {
-        expect(() => proxySet(value as any)).toThrow(/not iterable/)
+        expect(() => proxySet(value as any)).toThrow(
+          'proxySet() requires an iterable as its first argument.',
+        )
       })
     })
   })
@@ -376,6 +388,7 @@ describe('proxySet', () => {
       const state = proxySet()
       const snap = snapshot(state)
 
+      // @ts-expect-error - snapshot should not be able to mutate
       expect(() => snap.add('foo')).toThrow(
         'Cannot perform mutations on a snapshot',
       )
@@ -993,50 +1006,550 @@ describe('proxySet', () => {
       })
     })
 
-    // The TC39 set-methods proposal defines a set-like by `size`, `has()` and
-    // `keys()`. proxySet instead takes an iterable, and never calls keys().
-    // These tests pin the current divergence from a native Set rather than
-    // asserting the proposal's semantics.
+    // A set-like is read through `size`, `has` and `keys`, as a native Set does.
     describe('set-like arguments', () => {
-      it('should accept an iterable', () => {
+      it('should accept a Set', () => {
         const set = proxySet([1, 2, 3])
         expect([...set.union(new Set([4]))]).toEqual([1, 2, 3, 4])
         expect([...set.intersection(new Set([2, 3, 4]))]).toEqual([2, 3])
         expect([...set.difference(new Set([1]))]).toEqual([2, 3])
       })
 
-      it('should reject a set-like exposing only size, has and keys', () => {
+      it('should accept a set-like exposing only size, has and keys', () => {
         const set = proxySet([1, 2, 3])
         const setLike = {
           size: 2,
           has: (v: number) => [2, 3].includes(v),
           keys: () => [2, 3][Symbol.iterator](),
         }
-        // A native Set accepts this and yields [1, 2, 3].
-        expect(() => set.union(setLike as any)).toThrow(TypeError)
+        expect([...set.union(setLike)]).toEqual([1, 2, 3])
+        expect([...set.intersection(setLike)]).toEqual([2, 3])
+        expect(set.isSupersetOf(setLike)).toBe(true)
       })
 
-      it('should consume a Map as entries rather than as its keys', () => {
+      it('should read a Map as the set of its keys, as a native Set does', () => {
+        const set = proxySet<unknown>([1, 2, 3])
         const map = new Map<number, string>([
           [2, 'a'],
           [9, 'b'],
         ])
-        // A native Set treats a Map as the set of its keys:
-        //   union        -> [1, 2, 3, 9]
-        //   intersection -> [2]
-        expect([...proxySet<unknown>([1, 2, 3]).union(map as any)]).toEqual([
-          1,
-          2,
-          3,
-          [2, 'a'],
-          [9, 'b'],
-        ])
-        expect([
-          ...proxySet<unknown>([1, 2, 3]).intersection(map as any),
-        ]).toEqual([])
+        expect([...set.union(map)]).toEqual([1, 2, 3, 9])
+        expect([...set.intersection(map)]).toEqual([2])
+        expect(set.isDisjointFrom(map)).toBe(false)
+        expect(set.isSubsetOf(map)).toBe(false)
+        expect(set.isSupersetOf(map)).toBe(false)
       })
 
-      it('should throw when the argument is not iterable', () => {
+      it('should ask has when this set is not larger, as a native Set does', () => {
+        const evens = {
+          size: Infinity,
+          has: (v: number) => v % 2 === 0,
+          keys: (): Iterator<number> => {
+            throw new Error('keys')
+          },
+        }
+        expect(proxySet([2, 4]).isSubsetOf(evens)).toBe(true)
+        expect([...proxySet([1, 2]).intersection(evens)]).toEqual([2])
+        expect([...proxySet([1, 2]).difference(evens)]).toEqual([1])
+        expect(proxySet([1, 3]).isDisjointFrom(evens)).toBe(true)
+      })
+
+      it('should ask only has for an object member of a set-like that is not a Set or a Map', () => {
+        const none = {
+          size: Infinity,
+          has: () => false,
+          keys: (): Iterator<object> => {
+            throw new Error('keys')
+          },
+        }
+        const set = proxySet([{ id: 1 }])
+        expect(set.isDisjointFrom(none)).toBe(true)
+        expect(set.isSubsetOf(none)).toBe(false)
+        expect(set.intersection(none).size).toBe(0)
+        expect(set.difference(none).size).toBe(1)
+      })
+
+      it('should check the members as they were in difference, as the spec does', () => {
+        const run = (set: Set<number>) => {
+          const deleting = {
+            size: 2,
+            has: (v: number) => {
+              set.delete(2)
+              return v === 2
+            },
+            keys: () => [2][Symbol.iterator](),
+          }
+          return [...set.difference(deleting)]
+        }
+        // Node 26 gives [1] too, and Node 22 gives [1, 2].
+        expect(run(proxySet([1, 2]))).toEqual([1])
+      })
+
+      // The spec gets the iterator and its `next` before it copies this set.
+      // Node 22's native union copies first and gives [1].
+      it('should get the iterator of the other set and its next before it copies this set in union and symmetricDifference, as the spec does', () => {
+        const run = (
+          set: Set<number>,
+          method: 'union' | 'symmetricDifference',
+          adding: 'keys' | 'next',
+        ) => {
+          let nextReads = 0
+          const other = {
+            size: 0,
+            has: () => false,
+            keys: () => {
+              if (adding === 'keys') {
+                set.add(2)
+              }
+              const values = [3][Symbol.iterator]()
+              return {
+                get next() {
+                  if (adding === 'next') {
+                    set.add(2)
+                  }
+                  nextReads++
+                  return () => values.next()
+                },
+              }
+            },
+          }
+          return [[...set[method](other as any)], nextReads]
+        }
+        for (const adding of ['keys', 'next'] as const) {
+          expect(run(proxySet([1]), 'union', adding)).toEqual([[1, 2, 3], 1])
+          expect(run(proxySet([1]), 'symmetricDifference', adding)).toEqual([
+            [1, 2, 3],
+            1,
+          ])
+        }
+      })
+
+      it('should close the iterator of the other set when it stops early, as a native Set does', () => {
+        const run = (
+          set: Set<number>,
+          method: 'isSupersetOf' | 'isDisjointFrom',
+          result: object | number = {},
+        ) => {
+          let closed = 0
+          const other = {
+            size: 3,
+            has: () => false,
+            keys: () => {
+              const values = [1, 2, 3][Symbol.iterator]()
+              return {
+                next: () => values.next(),
+                return: () => {
+                  closed++
+                  return result
+                },
+              }
+            },
+          }
+          try {
+            return [set[method](other as any), closed]
+          } catch (e) {
+            return [(e as Error).constructor, closed]
+          }
+        }
+        // isSupersetOf stops at 2, and isDisjointFrom at 1.
+        for (const method of ['isSupersetOf', 'isDisjointFrom'] as const) {
+          expect(run(proxySet([1, 5, 6, 7]), method)).toEqual([false, 1])
+          expect(run(proxySet([1, 5, 6, 7]), method, 0)).toEqual([TypeError, 1])
+          expect(run(new Set([1, 5, 6, 7]), method)).toEqual([false, 1])
+          expect(run(new Set([1, 5, 6, 7]), method, 0)).toEqual([TypeError, 1])
+        }
+      })
+
+      it('should call the functions of a set-like that have no call of their own, as a native Set does', () => {
+        const bare = <F extends (...args: never[]) => unknown>(f: F): F =>
+          Object.setPrototypeOf(f, null)
+        let closed = 0
+        const other = {
+          size: 2,
+          has: bare(() => false),
+          keys: bare(() => {
+            const values = [1, 2][Symbol.iterator]()
+            return {
+              next: bare(() => values.next()),
+              return: bare(() => {
+                closed++
+                return { done: true as const, value: undefined }
+              }),
+            }
+          }),
+        }
+        const set = proxySet([1, 5, 6])
+        expect([...set.union(other)]).toEqual([1, 5, 6, 2])
+        expect(set.isSubsetOf(other)).toBe(false)
+        expect(set.isSupersetOf(other)).toBe(false)
+        expect(closed).toBe(1)
+      })
+
+      it('should refuse keys that return no object, as a native Set does', () => {
+        const other = { size: 0, has: () => false, keys: () => 1 }
+        expect(() => proxySet([1]).union(other as any)).toThrow(TypeError)
+        expect(() => new Set([1]).union(other as any)).toThrow(TypeError)
+      })
+
+      it('should not read the tag of a set-like', () => {
+        const other = {
+          size: 1,
+          has: (value: unknown) => value === 1,
+          keys: () => [1][Symbol.iterator](),
+          get [Symbol.toStringTag](): string {
+            throw new Error('tag')
+          },
+        }
+        expect(proxySet([1]).isSubsetOf(other)).toBe(true)
+        expect(proxySet([{}]).isSubsetOf(other)).toBe(false)
+      })
+
+      it('should check has before it reads keys, as a native Set does', () => {
+        const invalid = {
+          size: 0,
+          has: 0,
+          get keys(): () => Iterator<number> {
+            throw new Error('keys')
+          },
+        }
+        expect(() => proxySet([1]).union(invalid as any)).toThrow(TypeError)
+      })
+
+      it('should find an object member in a Set or a Map of another realm by the object', () => {
+        const member = { id: 1 }
+        const other = runInNewContext('new Set([member])', { member }) as Set<
+          typeof member
+        >
+        const set = proxySet([member])
+        expect(set.intersection(other).size).toBe(1)
+        expect(set.difference(other).size).toBe(0)
+        expect(set.isSubsetOf(other)).toBe(true)
+        const otherMap = runInNewContext('new Map([[member, 1]])', {
+          member,
+        }) as Map<typeof member, number>
+        expect(set.isSubsetOf(otherMap)).toBe(true)
+        expect(set.isDisjointFrom(otherMap)).toBe(false)
+      })
+
+      it('should take an object, its proxy and its snapshot in a Set or a Map as one member', () => {
+        const obj = { id: 1 }
+        const set = proxySet([obj])
+        const member = [...set][0]!
+        const snapMember = [...snapshot(set)][0]!
+        const others = [
+          new Set([obj, member, snapMember]),
+          new Map([
+            [obj, 1],
+            [member, 2],
+            [snapMember, 3],
+          ]),
+        ]
+        for (const other of others) {
+          expect(other.size).toBe(3)
+          expect(set.isSupersetOf(other)).toBe(true)
+          expect(set.isSubsetOf(other)).toBe(true)
+          expect(set.isDisjointFrom(other)).toBe(false)
+          expect(set.symmetricDifference(other).size).toBe(0)
+          expect(set.difference(other).size).toBe(0)
+          expect(set.intersection(other).size).toBe(1)
+          expect(set.union(other).size).toBe(1)
+        }
+      })
+
+      it('should take an object and its id in a Set as one member, as this set does', () => {
+        const obj = {}
+        const id = unstable_getObjectId(obj)
+        for (const [members, other] of [
+          [[obj], new Set([id])],
+          [[id], new Set([obj])],
+        ] as const) {
+          const set = proxySet<unknown>(members)
+          expect(set.isSubsetOf(other)).toBe(true)
+          expect(set.isSupersetOf(other)).toBe(true)
+          expect(set.isDisjointFrom(other)).toBe(false)
+          expect(set.intersection(other).size).toBe(1)
+          expect(set.difference(other).size).toBe(0)
+          expect(set.symmetricDifference(other).size).toBe(0)
+        }
+      })
+
+      it('should let the has of a Set decide for the object itself', () => {
+        const obj = ref({})
+        const other = new Set([obj])
+        other.has = () => false
+        const set = proxySet([obj])
+        expect(set.isSubsetOf(other)).toBe(false)
+        expect(set.isDisjointFrom(other)).toBe(true)
+        expect(set.intersection(other).size).toBe(0)
+        expect(set.difference(other).size).toBe(1)
+      })
+
+      it('should find a function by id in a Set, as an object', () => {
+        const fn = () => {}
+        const alias = Object.defineProperty({}, unstable_snapshotBrand, {
+          value: unstable_getObjectId(fn),
+        })
+        const set = proxySet<object>([fn])
+        const other = new Set([alias])
+        expect(set.isSupersetOf(other)).toBe(true)
+        expect(set.isSubsetOf(other)).toBe(true)
+        expect(set.intersection(other).size).toBe(1)
+      })
+
+      it('should refuse a primitive before it reads size, as a native Set does', () => {
+        const descriptors = {
+          size: { value: 1, configurable: true },
+          has: { value: () => true, configurable: true },
+          keys: { value: () => [1][Symbol.iterator](), configurable: true },
+        }
+        Object.defineProperties(Number.prototype, descriptors)
+        try {
+          expect(() => proxySet([1]).isSubsetOf(5 as any)).toThrow(TypeError)
+          expect(() => new Set([1]).isSubsetOf(5 as any)).toThrow(TypeError)
+        } finally {
+          for (const key of Object.keys(descriptors)) {
+            delete (Number.prototype as any)[key]
+          }
+        }
+      })
+
+      it('should not match a form of an object that has left a Set', () => {
+        const a = {}
+        const b = {}
+        const set = proxySet([a, b])
+        const [, proxyOfB] = [...set]
+        const run = (method: 'isSubsetOf' | 'intersection' | 'difference') => {
+          const other = new Set<object>([a, b])
+          other.has = (value) => {
+            if (value === proxyOfB) {
+              other.delete(b)
+            }
+            return Set.prototype.has.call(other, value)
+          }
+          const result = set[method](other)
+          return typeof result === 'boolean' ? result : result.size
+        }
+        // only `a` is still in the Set when it is asked
+        expect(run('isSubsetOf')).toBe(false)
+        expect(run('intersection')).toBe(1)
+        expect(run('difference')).toBe(1)
+      })
+
+      it('should match a form of an object that has joined a Set', () => {
+        const a = {}
+        const b = {}
+        const set = proxySet([a, b])
+        const [, proxyOfB] = [...set]
+        const run = (method: 'isSubsetOf' | 'intersection' | 'difference') => {
+          const other = new Set<object>([a, {}])
+          other.has = (value) => {
+            if (value === proxyOfB) {
+              other.add(b)
+            }
+            return Set.prototype.has.call(other, value)
+          }
+          const result = set[method](other)
+          return typeof result === 'boolean' ? result : result.size
+        }
+        expect(run('isSubsetOf')).toBe(true)
+        expect(run('intersection')).toBe(2)
+        expect(run('difference')).toBe(0)
+      })
+
+      it('should read the keys of a Set again only when its size has changed', () => {
+        const a = {}
+        const b = {}
+        const set = proxySet([a, b])
+        for (const method of [
+          'isSubsetOf',
+          'isDisjointFrom',
+          'intersection',
+          'difference',
+        ] as const) {
+          const other = new Set<object>([a, b])
+          other.has = (value) => Set.prototype.has.call(other, value)
+          const keys = vi.spyOn(other, 'keys')
+          set[method](other)
+          expect(keys).toHaveBeenCalledTimes(1)
+        }
+      })
+
+      it('should match no member with a key whose id cannot be read, as a native Set does', () => {
+        const { proxy: revoked, revoke } = Proxy.revocable({}, {})
+        revoke()
+        const set = proxySet<unknown>([{}])
+        // asking has
+        const other = new Set<object>([revoked, {}])
+        expect(set.isSubsetOf(other)).toBe(false)
+        expect(set.isDisjointFrom(other)).toBe(true)
+        expect(set.intersection(other).size).toBe(0)
+        expect(set.difference(other).size).toBe(1)
+        // reading keys
+        const larger = proxySet<unknown>([1, 2, 3])
+        const only = new Set([revoked])
+        expect(larger.isDisjointFrom(only)).toBe(true)
+        expect(larger.isSupersetOf(only)).toBe(false)
+        expect(larger.intersection(only).size).toBe(0)
+        expect(larger.difference(only).size).toBe(3)
+        expect(set.has(revoked)).toBe(false)
+        expect(set.delete(revoked)).toBe(false)
+      })
+
+      it('should find a member kept as itself whose id cannot be read any more, as a native Set does', () => {
+        // a proxy of a Set is kept as itself, as it has an iterator
+        const run = (
+          method: (set: Set<unknown>, member: object) => unknown,
+        ) => {
+          const { proxy: member, revoke } = Proxy.revocable(new Set(), {})
+          const set = proxySet<unknown>([member, 1])
+          revoke()
+          return method(set, member)
+        }
+        expect(run((set, member) => set.has(member))).toBe(true)
+        expect(run((set, member) => set.isSupersetOf(new Set([member])))).toBe(
+          true,
+        )
+        expect(
+          run((set, member) => set.difference(new Set([member, 2, 3])).size),
+        ).toBe(1)
+        expect(
+          run((set, member) => set.isSubsetOf(new Set([member, 1, 2]))),
+        ).toBe(true)
+        expect(run((set, member) => set.delete(member) && set.size)).toBe(1)
+        // taken out, so never stored in the result
+        expect(
+          run((set, member) => set.symmetricDifference(new Set([member])).size),
+        ).toBe(1)
+        // also when `keys` takes it out of this set first
+        expect(
+          run((set, member) => [
+            ...set.difference({
+              size: 0,
+              has: () => false,
+              keys() {
+                set.delete(member)
+                return [member].values()
+              },
+            }),
+          ]),
+        ).toEqual([1])
+      })
+
+      it('should answer isSupersetOf by the size that a Set gives, as a native Set does', () => {
+        class LargerSet<T> extends Set<T> {
+          override get size() {
+            return 5
+          }
+        }
+        expect(proxySet([1]).isSupersetOf(new LargerSet([1]))).toBe(false)
+      })
+
+      it('should let the has of a Set decide for the object itself, also when its keys list it', () => {
+        const obj = ref({})
+        const set = proxySet([obj])
+        const other = new Set<unknown>([0])
+        other.keys = () => [obj][Symbol.iterator]()
+        expect(set.isSubsetOf(other)).toBe(false)
+        expect(set.intersection(other).size).toBe(0)
+        expect(set.difference(other).size).toBe(1)
+      })
+
+      it('should find other forms of an object through the keys the other methods read', () => {
+        const raw = {}
+        const set = proxySet([raw])
+        const other = new Set([raw])
+        other.keys = () => [][Symbol.iterator]()
+        expect(set.difference(other).size).toBe(1)
+        expect(set.symmetricDifference(other).size).toBe(1)
+        expect(set.isSubsetOf(other)).toBe(false)
+        expect(set.isSupersetOf(other)).toBe(true)
+      })
+
+      it('should read the keys of a Set of another realm or with its own has in linear time', () => {
+        // reading every key again for each member would time out
+        class OwnHasSet<T> extends Set<T> {
+          override has(value: T) {
+            return super.has(value)
+          }
+        }
+        const members = Array.from({ length: 20_000 }, () => ({}))
+        const set = proxySet(members)
+        for (const other of [
+          runInNewContext('new Set(members)', { members }) as Set<object>,
+          new OwnHasSet(members),
+        ]) {
+          expect(set.isSubsetOf(other)).toBe(true)
+          expect(set.intersection(other).size).toBe(20_000)
+        }
+      })
+
+      it('should read the keys of a Set with many forms of one object in linear time', () => {
+        // copying the forms of an id again for each key would time out
+        const state = proxy({ count: 0 })
+        const snapshots = new Set<object>()
+        for (let i = 0; i < 50_000; i++) {
+          state.count = i
+          snapshots.add(snapshot(state))
+        }
+        expect(proxySet([{}]).intersection(snapshots).size).toBe(0)
+        expect(proxySet([state]).isSubsetOf(snapshots)).toBe(true)
+      })
+
+      it('should remove by id in difference, also a member that keys takes out', () => {
+        const obj = {}
+        const set = proxySet<unknown>([obj, 1])
+        const other = {
+          size: 1,
+          has: () => false,
+          keys: () => {
+            set.delete(obj)
+            return [obj][Symbol.iterator]()
+          },
+        }
+        expect([...set.difference(other)]).toEqual([1])
+      })
+
+      it('should add only the members left in difference', () => {
+        const set = proxySet([1, 2, 3])
+        for (const other of [new Set([2]), new Set([2, 4, 5, 6])]) {
+          expect((set.difference(other) as any).data).toEqual([1, 3])
+        }
+      })
+
+      it('should answer isSupersetOf of a larger set-like by its size, as a native Set does', () => {
+        const keys = vi.fn(() => [1][Symbol.iterator]())
+        const other = { size: 2, has: () => true, keys }
+        expect(proxySet([1]).isSupersetOf(other)).toBe(false)
+        expect(new Set([1]).isSupersetOf(other)).toBe(false)
+        expect(keys).not.toHaveBeenCalled()
+      })
+
+      it('should read size as an integer and refuse a negative one, as a native Set does', () => {
+        const set = proxySet([1, 2])
+        const keys = () => [1, 2][Symbol.iterator]()
+        const has = (v: number) => v < 3
+        expect(set.isSupersetOf({ size: 2.5, has, keys })).toBe(true)
+        expect(() => set.union({ size: -1, has, keys })).toThrow(RangeError)
+        expect(() => set.isSubsetOf({ size: -0.5, has, keys })).not.toThrow()
+      })
+
+      it('should follow the order of a smaller other set, as a native Set does', () => {
+        const other = new Set([1, 3, 5])
+        expect([...proxySet([5, 4, 3, 2, 1]).intersection(other)]).toEqual([
+          1, 3, 5,
+        ])
+      })
+
+      it('should find an object member in another set by the object', () => {
+        const member = { id: 1 }
+        const set = proxySet([member])
+        const other = new Set([member])
+        expect(set.isSubsetOf(other)).toBe(true)
+        expect(set.isSupersetOf(other)).toBe(true)
+        expect(set.isDisjointFrom(other)).toBe(false)
+      })
+
+      it('should throw when the argument has no size, has or keys', () => {
         const set = proxySet([1, 2, 3])
         const forEachOnly = {
           size: 2,
@@ -1049,6 +1562,80 @@ describe('proxySet', () => {
         ).toThrow(TypeError)
       })
     })
+  })
+})
+
+describe('proxySet as a Set', () => {
+  it('should keep -0 as +0', () => {
+    expect(Object.is([...proxySet([-0])][0], 0)).toBe(true)
+  })
+
+  it('should read its own members when its methods are replaced, as a Set does', () => {
+    const set = proxySet([1, 2])
+    const none = () => [][Symbol.iterator]()
+    Object.assign(set, {
+      has: () => false,
+      values: none,
+      keys: none,
+      entries: none,
+    })
+    const other = new Set([1])
+    expect([...set.intersection(other)]).toEqual([1])
+    expect(set.isDisjointFrom(other)).toBe(false)
+    expect(set.isSupersetOf(other)).toBe(true)
+    expect([...set.symmetricDifference(other)]).toEqual([2])
+    expect([...set.difference(other)]).toEqual([2])
+    expect([...set.union(other)]).toEqual([1, 2])
+    expect(set.isSubsetOf(new Set([1, 2, 3]))).toBe(true)
+    expect([...set]).toEqual([1, 2])
+    const seen: number[] = []
+    set.forEach((value) => seen.push(value))
+    expect(seen).toEqual([1, 2])
+    // its own size too, which a snapshot lets be redefined
+    const snap = snapshot(proxySet([1, 2, 3]))
+    Object.defineProperty(snap, 'size', { get: () => 0 })
+    const one = { size: 1, has: () => true, keys: () => [1].values() }
+    expect(snap.isSubsetOf(one)).toBe(false)
+    const small = snapshot(proxySet([1]))
+    Object.defineProperty(small, 'size', { get: () => 100 })
+    expect(small.isSupersetOf({ ...one, size: 5 })).toBe(false)
+  })
+
+  it('should call the forEach callback with thisArg, also one with no call of its own', () => {
+    const context = { seen: [] as number[] }
+    proxySet([1]).forEach(function (this: typeof context, value) {
+      this.seen.push(value)
+    }, context)
+    expect(context.seen).toEqual([1])
+    const seen: number[] = []
+    const bare = Object.setPrototypeOf((value: number) => {
+      seen.push(value)
+    }, null)
+    proxySet([2]).forEach(bare)
+    expect(seen).toEqual([2])
+  })
+
+  it('should pass the snapshot to the forEach callback of a snapshot, typed as one', () => {
+    const snap = snapshot(proxySet([1]))
+    let calls = 0
+    snap.forEach((_value, _valueAgain, set) => {
+      calls++
+      expect(set).toBe(snap)
+      // @ts-expect-error - a snapshot has no add
+      expect(() => set.add(2)).toThrow()
+    })
+    expect(calls).toBe(1)
+  })
+
+  it('should refuse a forEach callback that is not a function, also when empty', () => {
+    expect(() => proxySet().forEach(1 as any)).toThrow(TypeError)
+    expect(() => new Set().forEach(1 as any)).toThrow(TypeError)
+  })
+
+  it('should keep its internals out of its type', () => {
+    const set = proxySet<number>()
+    // @ts-expect-error - the internals aren't part of the type
+    expect(set.data).toEqual([])
   })
 })
 
@@ -1228,6 +1815,12 @@ describe('proxySet index in state', () => {
     const [first, second] = [...snap]
 
     expect([...snap.symmetricDifference(new Set([first]))]).toEqual([second])
+    expect([...snap.symmetricDifference(new Set([one]))]).toEqual([second])
+    // a plain Set, which keeps the forms of an object apart, in both
+    const other = {}
+    const forms = new Set([other, proxy(other)])
+    expect(snap.union(forms).size).toBe(4)
+    expect(snap.symmetricDifference(forms).size).toBe(4)
     expect([...snap.difference(new Set([one]))]).toEqual([second])
     expect([...snap.intersection(new Set([...state]))]).toEqual([first, second])
     expect([...snap.union(new Set([one]))]).toEqual([first, second])
