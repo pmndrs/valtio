@@ -1296,77 +1296,33 @@ describe('proxySet', () => {
         }
       })
 
-      it('should not match a form of an object that has left a Set', () => {
+      it('should read the keys of a Set once in a call, at the first miss of an object', () => {
         const a = {}
         const b = {}
         const set = proxySet([a, b])
-        const [, proxyOfB] = [...set]
-        const run = (method: 'isSubsetOf' | 'intersection' | 'difference') => {
+        for (const method of [
+          'isSubsetOf',
+          'isDisjointFrom',
+          'intersection',
+          'difference',
+        ] as const) {
           const other = new Set<object>([a, b])
-          other.has = (value) => {
-            if (value === proxyOfB) {
-              other.delete(b)
-            }
-            return Set.prototype.has.call(other, value)
-          }
-          const result = set[method](other)
-          return typeof result === 'boolean' ? result : result.size
+          other.has = (value) => Set.prototype.has.call(other, value)
+          const keys = vi.spyOn(other, 'keys')
+          set[method](other)
+          expect(keys).toHaveBeenCalledTimes(1)
         }
-        // only `a` is still in the Set when it is asked
-        expect(run('isSubsetOf')).toBe(false)
-        expect(run('intersection')).toBe(1)
-        expect(run('difference')).toBe(1)
       })
 
-      it('should match a form of an object that has joined a Set', () => {
-        const a = {}
-        const b = {}
-        const set = proxySet([a, b])
-        const [, proxyOfB] = [...set]
-        const run = (method: 'isSubsetOf' | 'intersection' | 'difference') => {
-          const other = new Set<object>([a, {}])
-          other.has = (value) => {
-            if (value === proxyOfB) {
-              other.add(b)
-            }
-            return Set.prototype.has.call(other, value)
-          }
-          const result = set[method](other)
-          return typeof result === 'boolean' ? result : result.size
-        }
-        expect(run('isSubsetOf')).toBe(true)
-        expect(run('intersection')).toBe(2)
-        expect(run('difference')).toBe(0)
-      })
-
-      it('should match a form of an object that has replaced another key of a Set', () => {
-        const a = {}
-        const b = {}
-        const filler = {}
-        const set = proxySet([a, b])
-        const [, proxyOfB] = [...set]
-        const run = (
-          method: 'isSubsetOf' | 'intersection' | 'difference',
-          bound = false,
-        ) => {
-          const other = new Set<object>([a, filler])
-          const has = (value: object) => {
-            if (value === proxyOfB) {
-              other.delete(filler)
-              other.add(b)
-            }
-            return Set.prototype.has.call(other, value)
-          }
-          // a bound function reads as built-in code, but has no name
-          other.has = bound ? has.bind(null) : has
-          const result = set[method](other)
-          return typeof result === 'boolean' ? result : result.size
-        }
-        for (const bound of [false, true]) {
-          expect(run('isSubsetOf', bound)).toBe(true)
-          expect(run('intersection', bound)).toBe(2)
-          expect(run('difference', bound)).toBe(0)
-        }
+      it('should skip a key of a Set whose id cannot be read', () => {
+        const { proxy: revoked, revoke } = Proxy.revocable({}, {})
+        revoke()
+        const set = proxySet([{}])
+        const other = new Set<object>([revoked, {}])
+        expect(set.isSubsetOf(other)).toBe(false)
+        expect(set.isDisjointFrom(other)).toBe(true)
+        expect(set.intersection(other).size).toBe(0)
+        expect(set.difference(other).size).toBe(1)
       })
 
       it('should let the has of a Set decide for the object itself, also when its keys list it', () => {
@@ -1390,15 +1346,22 @@ describe('proxySet', () => {
         expect(set.isSupersetOf(other)).toBe(true)
       })
 
-      it('should read the keys of a Set of another realm in linear time', () => {
+      it('should read the keys of a Set of another realm or with its own has in linear time', () => {
         // reading every key again for each member would time out
+        class OwnHasSet<T> extends Set<T> {
+          override has(value: T) {
+            return super.has(value)
+          }
+        }
         const members = Array.from({ length: 20_000 }, () => ({}))
-        const other = runInNewContext('new Set(members)', {
-          members,
-        }) as Set<object>
         const set = proxySet(members)
-        expect(set.isSubsetOf(other)).toBe(true)
-        expect(set.intersection(other).size).toBe(20_000)
+        for (const other of [
+          runInNewContext('new Set(members)', { members }) as Set<object>,
+          new OwnHasSet(members),
+        ]) {
+          expect(set.isSubsetOf(other)).toBe(true)
+          expect(set.intersection(other).size).toBe(20_000)
+        }
       })
 
       it('should read the keys of a Set with many forms of one object in linear time', () => {

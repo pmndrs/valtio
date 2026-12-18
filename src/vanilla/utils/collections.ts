@@ -392,15 +392,10 @@ const nativeSizes = [Set.prototype, Map.prototype].map(
   (proto) => Object.getOwnPropertyDescriptor(proto, 'size')!.get!,
 )
 
-// A `has` of Set or Map built into any realm, but not a bound function or a
-// proxy, whose source reads without the name. None runs code of others.
-const builtInHas = /^function has\(\) \{\s*\[native code\]\s*\}$/
-const functionToString = Function.prototype.toString
-
 // Reads `other` as the native methods read a set-like. A native Set or Map
 // finds an object member only by the object, so when its `has` misses an
-// object, its keys are read once, to find the object's original, proxy or
-// snapshot by id. Its `has` still decides for the object itself.
+// object, its keys are read, once in a call, to find the object's original,
+// proxy or snapshot by id. Its `has` still decides for the object itself.
 const otherSetFor = (
   self: InternalProxySet<any>,
   other: RSetLike<unknown>,
@@ -432,28 +427,34 @@ const otherSetFor = (
       return false
     }
   })
-  // The key of each id, read with its `keys`, as the methods that walk them
-  // read them, or the map itself once two keys have the id
+  // The key of each id of an object, read with its `keys`, as the methods
+  // that walk them read them, or the map itself once two keys have the id. A
+  // key whose id can't be read, such as a revoked proxy, is no other form.
   const readIds = () => {
     const map = new Map<string | symbol, unknown>()
     for (const key of {
       [Symbol.iterator]: () => Reflect.apply(keys, other, []),
     }) {
-      const id = keyId(key)
-      map.set(id, map.has(id) && map.get(id) !== key ? map : key)
+      let id: string | symbol | undefined
+      try {
+        id = Object(key) === key ? keyId(key) : undefined
+      } catch {
+        // skipped
+      }
+      if (id !== undefined) {
+        map.set(id, map.has(id) && map.get(id) !== key ? map : key)
+      }
     }
     return map
   }
   let ids: Map<string | symbol, unknown> | undefined
   // Whether a key of `other` is another form of `value`, as its `has` decides
-  // for `value` itself. A built-in `has` keeps `other` as it is during the
-  // call, so its ids are read once. Another may change it, so they are read
-  // each time.
+  // for `value` itself. The keys are read at the first miss, so a change that
+  // the code of `other` makes later in the call reaches its `has`, but not
+  // this lookup, which stays linear.
   const hasOtherForm = (value: unknown): boolean => {
+    const found = (ids ||= readIds())
     const id = keyId(value)
-    const found = builtInHas.test(functionToString.call(has))
-      ? (ids ||= readIds())
-      : readIds()
     return found.has(id) && found.get(id) !== value
   }
   // The functions of `other` are called with `Reflect.apply`, as the spec
