@@ -645,7 +645,7 @@ export function proxySet<T>(
     intersection(other: RSetLike<unknown>): Set<any> {
       const otherSet = otherSetFor(this, other)
       const result = newSetFor<any>(this)
-      if (this.size <= otherSet.size) {
+      if (this.lookup.size <= otherSet.size) {
         for (const value of membersOf(this)) {
           if (otherSet.has(value)) {
             result.add(value)
@@ -678,34 +678,49 @@ export function proxySet<T>(
       // As in the spec, the members are checked as they were, even if `has`
       // changes this set. Only those left are added.
       const values = Array.from(membersOf(this))
-      // by id, since `keys` may have taken a member out of this set
-      let removed: Set<string | symbol> | undefined
+      const ids = values.map((value) => idIn(this, value))
+      // by id, since `keys` may have taken a member out of this set, and a key
+      // whose id can't be read by itself among the members as they were
+      let removed: Set<unknown> | undefined
       if (values.length > otherSet.size) {
-        removed = new Set(Array.from(otherSet.keys(), (key) => idIn(this, key)))
-      }
-      const result = newSetFor<T>(this)
-      for (const value of values) {
-        if (!(removed ? removed.has(idIn(this, value)) : otherSet.has(value))) {
-          result.add(value)
+        removed = new Set()
+        for (const key of otherSet.keys()) {
+          let id: unknown
+          try {
+            id = keyId(key)
+          } catch {
+            id = ids[values.indexOf(key as T)]
+          }
+          removed.add(id)
         }
       }
+      const result = newSetFor<T>(this)
+      values.forEach((value, index) => {
+        if (!(removed ? removed.has(ids[index]) : otherSet.has(value))) {
+          result.add(value)
+        }
+      })
       return result
     },
     symmetricDifference(other: RSetLike<unknown>): Set<any> {
       const otherSet = otherSetFor(this, other)
       const otherKeys = otherSet.keys()
-      // As in the spec, on a copy of this set, kept by id until the end, so
-      // that a member taken out is never stored
-      const kept = new Map<string | symbol, unknown>()
+      // As in the spec, on a copy of this set, kept until the end, so that a
+      // member taken out is never stored. A snapshot returns a plain Set,
+      // which keeps the forms of an object apart, as in `union`.
+      const keyOf = isProxyObject(this)
+        ? (value: unknown) => idIn(this, value)
+        : (value: unknown) => value
+      const kept = new Map<unknown, unknown>()
       for (const value of membersOf(this)) {
-        kept.set(idIn(this, value), value)
+        kept.set(keyOf(value), value)
       }
       for (const value of otherKeys) {
-        const id = idIn(this, value)
-        if (this.lookup[id] !== undefined) {
-          kept.delete(id)
-        } else if (!kept.has(id)) {
-          kept.set(id, value)
+        const key = keyOf(value)
+        if (hasMember(this, value)) {
+          kept.delete(key)
+        } else if (!kept.has(key)) {
+          kept.set(key, value)
         }
       }
       const result = newSetFor<any>(this)
@@ -716,7 +731,7 @@ export function proxySet<T>(
     },
     isSubsetOf(other: RSetLike<unknown>) {
       const otherSet = otherSetFor(this, other)
-      if (this.size > otherSet.size) {
+      if (this.lookup.size > otherSet.size) {
         return false
       }
       for (const value of membersOf(this)) {
@@ -730,7 +745,7 @@ export function proxySet<T>(
       const otherSet = otherSetFor(this, other)
       // An object, its proxy and its snapshots are one member here, but may be
       // several in a native Set or Map, which so may be larger.
-      if (this.size < otherSet.size && !otherSet.isNative) {
+      if (this.lookup.size < otherSet.size && !otherSet.isNative) {
         return false
       }
       for (const value of otherSet.keys()) {
@@ -742,7 +757,7 @@ export function proxySet<T>(
     },
     isDisjointFrom(other: RSetLike<unknown>) {
       const otherSet = otherSetFor(this, other)
-      if (this.size <= otherSet.size) {
+      if (this.lookup.size <= otherSet.size) {
         for (const value of membersOf(this)) {
           if (otherSet.has(value)) {
             return false

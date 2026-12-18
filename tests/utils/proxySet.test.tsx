@@ -1420,6 +1420,19 @@ describe('proxySet', () => {
         expect(
           run((set, member) => set.symmetricDifference(new Set([member])).size),
         ).toBe(1)
+        // also when `keys` takes it out of this set first
+        expect(
+          run((set, member) => [
+            ...set.difference({
+              size: 0,
+              has: () => false,
+              keys() {
+                set.delete(member)
+                return [member].values()
+              },
+            }),
+          ]),
+        ).toEqual([1])
       })
 
       it('should answer isSupersetOf by the size that a Set gives, as a native Set does', () => {
@@ -1578,6 +1591,14 @@ describe('proxySet as a Set', () => {
     const seen: number[] = []
     set.forEach((value) => seen.push(value))
     expect(seen).toEqual([1, 2])
+    // its own size too, which a snapshot lets be redefined
+    const snap = snapshot(proxySet([1, 2, 3]))
+    Object.defineProperty(snap, 'size', { get: () => 0 })
+    const one = { size: 1, has: () => true, keys: () => [1].values() }
+    expect(snap.isSubsetOf(one)).toBe(false)
+    const small = snapshot(proxySet([1]))
+    Object.defineProperty(small, 'size', { get: () => 100 })
+    expect(small.isSupersetOf({ ...one, size: 5 })).toBe(false)
   })
 
   it('should call the forEach callback with thisArg, also one with no call of its own', () => {
@@ -1795,6 +1816,11 @@ describe('proxySet index in state', () => {
 
     expect([...snap.symmetricDifference(new Set([first]))]).toEqual([second])
     expect([...snap.symmetricDifference(new Set([one]))]).toEqual([second])
+    // a plain Set, which keeps the forms of an object apart, in both
+    const other = {}
+    const forms = new Set([other, proxy(other)])
+    expect(snap.union(forms).size).toBe(4)
+    expect(snap.symmetricDifference(forms).size).toBe(4)
     expect([...snap.difference(new Set([one]))]).toEqual([second])
     expect([...snap.intersection(new Set([...state]))]).toEqual([first, second])
     expect([...snap.union(new Set([one]))]).toEqual([first, second])
