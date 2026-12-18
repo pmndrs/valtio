@@ -1416,6 +1416,10 @@ describe('proxySet', () => {
           run((set, member) => set.isSubsetOf(new Set([member, 1, 2]))),
         ).toBe(true)
         expect(run((set, member) => set.delete(member) && set.size)).toBe(1)
+        // taken out, so never stored in the result
+        expect(
+          run((set, member) => set.symmetricDifference(new Set([member])).size),
+        ).toBe(1)
       })
 
       it('should answer isSupersetOf by the size that a Set gives, as a native Set does', () => {
@@ -1551,6 +1555,29 @@ describe('proxySet', () => {
 describe('proxySet as a Set', () => {
   it('should keep -0 as +0', () => {
     expect(Object.is([...proxySet([-0])][0], 0)).toBe(true)
+  })
+
+  it('should read its own members when its methods are replaced, as a Set does', () => {
+    const set = proxySet([1, 2])
+    const none = () => [][Symbol.iterator]()
+    Object.assign(set, {
+      has: () => false,
+      values: none,
+      keys: none,
+      entries: none,
+    })
+    const other = new Set([1])
+    expect([...set.intersection(other)]).toEqual([1])
+    expect(set.isDisjointFrom(other)).toBe(false)
+    expect(set.isSupersetOf(other)).toBe(true)
+    expect([...set.symmetricDifference(other)]).toEqual([2])
+    expect([...set.difference(other)]).toEqual([2])
+    expect([...set.union(other)]).toEqual([1, 2])
+    expect(set.isSubsetOf(new Set([1, 2, 3]))).toBe(true)
+    expect([...set]).toEqual([1, 2])
+    const seen: number[] = []
+    set.forEach((value) => seen.push(value))
+    expect(seen).toEqual([1, 2])
   })
 
   it('should call the forEach callback with thisArg, also one with no call of its own', () => {
@@ -1767,6 +1794,7 @@ describe('proxySet index in state', () => {
     const [first, second] = [...snap]
 
     expect([...snap.symmetricDifference(new Set([first]))]).toEqual([second])
+    expect([...snap.symmetricDifference(new Set([one]))]).toEqual([second])
     expect([...snap.difference(new Set([one]))]).toEqual([second])
     expect([...snap.intersection(new Set([...state]))]).toEqual([first, second])
     expect([...snap.union(new Set([one]))]).toEqual([first, second])

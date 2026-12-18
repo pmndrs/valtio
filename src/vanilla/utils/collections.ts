@@ -222,6 +222,14 @@ function* slotsOf(collection: Collection): Generator<number> {
 
 // proxyMap
 
+// The entries as the data of a map holds them, also when its methods are
+// replaced, as the native methods read a Map
+function* entriesOf<K, V>(map: InternalProxyMap<K, V>): Generator<[K, V]> {
+  for (const slot of slotsOf(map)) {
+    yield [map.lookup[slot]!.key, map.data[slot]!]
+  }
+}
+
 type MapLookup<K> = {
   size: number
   first: number
@@ -318,14 +326,12 @@ export function proxyMap<K, V>(
     },
     forEach(cb: (value: V, key: K, map: Map<K, V>) => void, thisArg?: unknown) {
       assertCallable(cb)
-      for (const [key, value] of this.entries()) {
+      for (const [key, value] of entriesOf(this)) {
         Reflect.apply(cb, thisArg, [value, key, this])
       }
     },
     *entries(): ReturnType<Map<K, V>['entries']> {
-      for (const slot of slotsOf(this)) {
-        yield [this.lookup[slot]!.key, this.data[slot]!]
-      }
+      yield* entriesOf(this)
     },
     *keys(): ReturnType<Map<K, V>['keys']> {
       for (const slot of slotsOf(this)) {
@@ -337,12 +343,12 @@ export function proxyMap<K, V>(
         yield this.data[slot]!
       }
     },
-    [Symbol.iterator]() {
-      return this.entries()
+    *[Symbol.iterator](): ReturnType<Map<K, V>['entries']> {
+      yield* entriesOf(this)
     },
     [Symbol.toStringTag]: 'Map',
     toJSON(): Map<K, V> {
-      return new Map(this.entries())
+      return new Map(entriesOf(this))
     },
     // [ONLY-TS-5.9.3] [ONLY-TS-5.8.3] [ONLY-TS-5.7.3] [ONLY-TS-5.6.3] [ONLY-TS-5.5.4] @ts-expect-error ignore
     getOrInsert() {
@@ -401,6 +407,17 @@ type InternalProxySet<T> = SetWithMethods<T> & {
 export function isProxySet(obj: object): boolean {
   return isProxyCollection(obj, 'Set')
 }
+
+// The members as the data of a set holds them, also when its methods are
+// replaced, as the native methods read a Set
+function* membersOf<T>(set: InternalProxySet<T>): Generator<T> {
+  for (const slot of slotsOf(set)) {
+    yield set.data[slot]!
+  }
+}
+
+const hasMember = (set: InternalProxySet<unknown>, value: unknown): boolean =>
+  set.lookup[idIn(set, value)] !== undefined
 
 const addMember = <T>(set: InternalProxySet<T>, value: T): void => {
   const id = idIn(set, value, true)
@@ -585,7 +602,7 @@ export function proxySet<T>(
       return this.lookup.size
     },
     has(value: T) {
-      return this.lookup[idIn(this, value)] !== undefined
+      return hasMember(this, value)
     },
     add(value: T) {
       assertProxy(this)
@@ -603,42 +620,40 @@ export function proxySet<T>(
       thisArg?: unknown,
     ) {
       assertCallable(cb)
-      for (const value of this.values()) {
+      for (const value of membersOf(this)) {
         Reflect.apply(cb, thisArg, [value, value, this])
       }
     },
     *values(): ReturnType<Set<T>['values']> {
-      for (const slot of slotsOf(this)) {
-        yield this.data[slot]!
-      }
+      yield* membersOf(this)
     },
-    keys(): ReturnType<Set<T>['keys']> {
-      return this.values()
+    *keys(): ReturnType<Set<T>['keys']> {
+      yield* membersOf(this)
     },
     *entries(): ReturnType<Set<T>['entries']> {
-      for (const value of this.values()) {
+      for (const value of membersOf(this)) {
         yield [value, value]
       }
     },
     toJSON(): Set<T> {
-      return new Set(this.values())
+      return new Set(membersOf(this))
     },
-    [Symbol.iterator]() {
-      return this.values()
+    *[Symbol.iterator](): ReturnType<Set<T>['values']> {
+      yield* membersOf(this)
     },
     [Symbol.toStringTag]: 'Set',
     intersection(other: RSetLike<unknown>): Set<any> {
       const otherSet = otherSetFor(this, other)
       const result = newSetFor<any>(this)
       if (this.size <= otherSet.size) {
-        for (const value of this.values()) {
+        for (const value of membersOf(this)) {
           if (otherSet.has(value)) {
             result.add(value)
           }
         }
       } else {
         for (const value of otherSet.keys()) {
-          if (this.has(value as T)) {
+          if (hasMember(this, value)) {
             result.add(value)
           }
         }
@@ -650,7 +665,7 @@ export function proxySet<T>(
       // As in the spec, the iterator is got before this set is copied.
       const otherKeys = otherSet.keys()
       const result = newSetFor<any>(this)
-      for (const value of this.values()) {
+      for (const value of membersOf(this)) {
         result.add(value)
       }
       for (const value of otherKeys) {
@@ -662,7 +677,7 @@ export function proxySet<T>(
       const otherSet = otherSetFor(this, other)
       // As in the spec, the members are checked as they were, even if `has`
       // changes this set. Only those left are added.
-      const values = Array.from(this.values())
+      const values = Array.from(membersOf(this))
       // by id, since `keys` may have taken a member out of this set
       let removed: Set<string | symbol> | undefined
       if (values.length > otherSet.size) {
@@ -679,16 +694,23 @@ export function proxySet<T>(
     symmetricDifference(other: RSetLike<unknown>): Set<any> {
       const otherSet = otherSetFor(this, other)
       const otherKeys = otherSet.keys()
-      const result = newSetFor<any>(this)
-      for (const value of this.values()) {
-        result.add(value)
+      // As in the spec, on a copy of this set, kept by id until the end, so
+      // that a member taken out is never stored
+      const kept = new Map<string | symbol, unknown>()
+      for (const value of membersOf(this)) {
+        kept.set(idIn(this, value), value)
       }
       for (const value of otherKeys) {
-        if (this.has(value as T)) {
-          result.delete(value)
-        } else {
-          result.add(value)
+        const id = idIn(this, value)
+        if (this.lookup[id] !== undefined) {
+          kept.delete(id)
+        } else if (!kept.has(id)) {
+          kept.set(id, value)
         }
+      }
+      const result = newSetFor<any>(this)
+      for (const value of kept.values()) {
+        result.add(value)
       }
       return result
     },
@@ -697,7 +719,7 @@ export function proxySet<T>(
       if (this.size > otherSet.size) {
         return false
       }
-      for (const value of this.values()) {
+      for (const value of membersOf(this)) {
         if (!otherSet.has(value)) {
           return false
         }
@@ -712,7 +734,7 @@ export function proxySet<T>(
         return false
       }
       for (const value of otherSet.keys()) {
-        if (!this.has(value as T)) {
+        if (!hasMember(this, value)) {
           return false
         }
       }
@@ -721,14 +743,14 @@ export function proxySet<T>(
     isDisjointFrom(other: RSetLike<unknown>) {
       const otherSet = otherSetFor(this, other)
       if (this.size <= otherSet.size) {
-        for (const value of this.values()) {
+        for (const value of membersOf(this)) {
           if (otherSet.has(value)) {
             return false
           }
         }
       } else {
         for (const value of otherSet.keys()) {
-          if (this.has(value as T)) {
+          if (hasMember(this, value)) {
             return false
           }
         }

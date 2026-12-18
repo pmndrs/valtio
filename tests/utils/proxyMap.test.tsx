@@ -1042,6 +1042,16 @@ describe('proxyMap as a Map', () => {
     expect(Object.is([...proxyMap([[-0, 'a']]).keys()][0], 0)).toBe(true)
   })
 
+  it('should read its own entries when its methods are replaced, as a Map does', () => {
+    const map = proxyMap([[1, 'a']])
+    const none = () => [][Symbol.iterator]()
+    Object.assign(map, { entries: none, keys: none, values: none })
+    const seen: [number, string][] = []
+    map.forEach((value, key) => seen.push([key, value]))
+    expect(seen).toEqual([[1, 'a']])
+    expect([...map]).toEqual([[1, 'a']])
+  })
+
   it('should find a stored key whose id cannot be read any more as itself, as a Map does', () => {
     const { proxy: revoked, revoke } = Proxy.revocable({}, {})
     revoke()
