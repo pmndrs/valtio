@@ -376,10 +376,11 @@ type OtherSet = {
 
 // The `size` getters of Set and Map take a Set or a Map of any realm and
 // throw for anything else, a collection of Valtio included, without running
-// its code.
-const nativeSizes = [Set.prototype, Map.prototype].map(
-  (proto) => Object.getOwnPropertyDescriptor(proto, 'size')!.get!,
-)
+// its code. So do their own `has`.
+const natives = [Set.prototype, Map.prototype].map((proto) => ({
+  size: Object.getOwnPropertyDescriptor(proto, 'size')!.get!,
+  has: proto.has,
+}))
 
 // Reads `other` as the native methods read a set-like. A native Set or Map
 // finds an object member only by the object, so when its `has` misses an
@@ -408,17 +409,18 @@ const otherSetFor = (
   if (typeof keys !== 'function') {
     throw new TypeError(message)
   }
-  const isNative = nativeSizes.some((getSize) => {
+  const native = natives.find((candidate) => {
     try {
-      getSize.call(other)
+      candidate.size.call(other)
       return true
     } catch {
       return false
     }
   })
-  // The key of each id, or the map itself once two keys share the id
-  let ids: Map<string | symbol, unknown> | undefined
-  // Whether a key is another form of `value`, as its `has` decides for `value`
+  // The keys of each id, read once
+  let ids: Map<string | symbol, unknown[]> | undefined
+  // Whether a key still in `other` is another form of `value`, as its `has`
+  // decides for `value` itself
   const hasOtherForm = (value: unknown): boolean => {
     if (!ids) {
       ids = new Map()
@@ -426,20 +428,21 @@ const otherSetFor = (
         [Symbol.iterator]: () => Reflect.apply(keys, other, []),
       }) {
         const id = keyId(key)
-        ids.set(id, ids.has(id) ? ids : key)
+        ids.set(id, [...(ids.get(id) || []), key])
       }
     }
-    const id = keyId(value)
-    return ids.has(id) && ids.get(id) !== value
+    return !!ids
+      .get(keyId(value))
+      ?.some((key) => key !== value && native!.has.call(other, key))
   }
   // The functions of `other` are called with `Reflect.apply`, as the spec
   // calls them, since one may have no `call` of its own.
   return {
     size,
-    isNative,
+    isNative: !!native,
     has: (value) =>
       !!Reflect.apply(has, other, [value]) ||
-      (isNative && Object(value) === value && hasOtherForm(value)),
+      (!!native && Object(value) === value && hasOtherForm(value)),
     // Its own member, so that no proxy is made of the object in `other`. The
     // iterator and its `next` are got at once, as the spec gets them.
     keys() {
@@ -583,13 +586,14 @@ export function proxySet<T>(
       // As in the spec, the members are checked as they were, even if `has`
       // changes this set. Only those left are added.
       const values = Array.from(this.values())
-      let removed: Set<unknown> | undefined
+      // by id, since `keys` may have taken a member out of this set
+      let removed: Set<string | symbol> | undefined
       if (values.length > otherSet.size) {
-        removed = new Set(otherSet.keys())
+        removed = new Set(Array.from(otherSet.keys(), keyId))
       }
       const result = newSetFor<T>(this)
       for (const value of values) {
-        if (!(removed ? removed.has(value) : otherSet.has(value))) {
+        if (!(removed ? removed.has(keyId(value)) : otherSet.has(value))) {
           result.add(value)
         }
       }

@@ -1296,6 +1296,42 @@ describe('proxySet', () => {
         }
       })
 
+      it('should not match a form of an object that has left a Set', () => {
+        const a = {}
+        const b = {}
+        const set = proxySet([a, b])
+        const [, proxyOfB] = [...set]
+        const run = (method: 'isSubsetOf' | 'intersection' | 'difference') => {
+          const other = new Set<object>([a, b])
+          other.has = (value) => {
+            if (value === proxyOfB) {
+              other.delete(b)
+            }
+            return Set.prototype.has.call(other, value)
+          }
+          const result = set[method](other)
+          return typeof result === 'boolean' ? result : result.size
+        }
+        // only `a` is still in the Set when it is asked
+        expect(run('isSubsetOf')).toBe(false)
+        expect(run('intersection')).toBe(1)
+        expect(run('difference')).toBe(1)
+      })
+
+      it('should remove by id in difference, also a member that keys takes out', () => {
+        const obj = {}
+        const set = proxySet<unknown>([obj, 1])
+        const other = {
+          size: 1,
+          has: () => false,
+          keys: () => {
+            set.delete(obj)
+            return [obj][Symbol.iterator]()
+          },
+        }
+        expect([...set.difference(other)]).toEqual([1])
+      })
+
       it('should add only the members left in difference', () => {
         const set = proxySet([1, 2, 3])
         for (const other of [new Set([2]), new Set([2, 4, 5, 6])]) {
