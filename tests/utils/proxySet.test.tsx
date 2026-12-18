@@ -1076,23 +1076,81 @@ describe('proxySet', () => {
         expect(run(proxySet([1, 2]))).toEqual([1])
       })
 
-      it('should get the iterator of the other set first in union and symmetricDifference, as a native Set does', () => {
+      // The spec gets the iterator and its `next` before it copies this set.
+      // Node 22's native union copies first and gives [1].
+      it('should get the iterator of the other set and its next before it copies this set in union and symmetricDifference, as the spec does', () => {
         const run = (
           set: Set<number>,
           method: 'union' | 'symmetricDifference',
+          adding: 'keys' | 'next',
         ) => {
-          const adding = {
+          const other = {
             size: 0,
             has: () => false,
             keys: () => {
-              set.add(2)
-              return [][Symbol.iterator]()
+              if (adding === 'keys') {
+                set.add(2)
+              }
+              return {
+                get next() {
+                  if (adding === 'next') {
+                    set.add(2)
+                  }
+                  return () => ({ done: true, value: undefined })
+                },
+              }
             },
           }
-          return [...set[method](adding)]
+          return [...set[method](other as any)]
         }
-        expect(run(proxySet([1]), 'union')).toEqual([1, 2])
-        expect(run(proxySet([1]), 'symmetricDifference')).toEqual([1, 2])
+        for (const adding of ['keys', 'next'] as const) {
+          expect(run(proxySet([1]), 'union', adding)).toEqual([1, 2])
+          expect(run(proxySet([1]), 'symmetricDifference', adding)).toEqual([
+            1, 2,
+          ])
+        }
+      })
+
+      it('should close the iterator of the other set when it stops early, as a native Set does', () => {
+        const run = (set: Set<number>) => {
+          let closed = 0
+          const other = {
+            size: 3,
+            has: () => false,
+            keys: () => {
+              const values = [1, 2, 3][Symbol.iterator]()
+              return {
+                next: () => values.next(),
+                return: () => {
+                  closed++
+                  return { done: true as const, value: undefined }
+                },
+              }
+            },
+          }
+          return [set.isSupersetOf(other), closed]
+        }
+        expect(run(proxySet([1, 5, 6]))).toEqual(run(new Set([1, 5, 6])))
+        expect(run(proxySet([1, 5, 6]))).toEqual([false, 1])
+      })
+
+      it('should refuse keys that return no object, as a native Set does', () => {
+        const other = { size: 0, has: () => false, keys: () => 1 }
+        expect(() => proxySet([1]).union(other as any)).toThrow(TypeError)
+        expect(() => new Set([1]).union(other as any)).toThrow(TypeError)
+      })
+
+      it('should not read the tag of a set-like', () => {
+        const other = {
+          size: 1,
+          has: (value: unknown) => value === 1,
+          keys: () => [1][Symbol.iterator](),
+          get [Symbol.toStringTag](): string {
+            throw new Error('tag')
+          },
+        }
+        expect(proxySet([1]).isSubsetOf(other)).toBe(true)
+        expect(proxySet([{}]).isSubsetOf(other)).toBe(false)
       })
 
       it('should check has before it reads keys, as a native Set does', () => {

@@ -364,6 +364,13 @@ type OtherSet = {
   keys(): IterableIterator<unknown>
 }
 
+// The `size` getters of Set and Map take a Set or a Map of any realm and
+// throw for anything else, a collection of Valtio included, without running
+// its code.
+const nativeSizes = [Set.prototype, Map.prototype].map(
+  (proto) => Object.getOwnPropertyDescriptor(proto, 'size')!.get!,
+)
+
 // Reads `other` as the native methods read a set-like. A native Set or Map
 // finds an object member only by the object, so when its `has` misses an
 // object, its keys are read once, to find it by id.
@@ -387,12 +394,14 @@ const otherSetFor = (
   if (typeof keys !== 'function') {
     throw new TypeError(message)
   }
-  // A Set or a Map, also of another realm, but not a collection of Valtio,
-  // whose tag is its own.
-  const tag = Object.prototype.toString.call(other)
-  const findsByObject =
-    (tag === '[object Set]' || tag === '[object Map]') &&
-    !Object.prototype.hasOwnProperty.call(other, Symbol.toStringTag)
+  const findsByObject = nativeSizes.some((getSize) => {
+    try {
+      getSize.call(other)
+      return true
+    } catch {
+      return false
+    }
+  })
   const otherKeys = { [Symbol.iterator]: () => keys.call(other) }
   let ids: Set<string | symbol> | undefined
   return {
@@ -404,11 +413,21 @@ const otherSetFor = (
         value !== null &&
         (ids ||= new Set(Array.from(otherKeys, keyId))).has(keyId(value))),
     // Its own member, so that no proxy is made of the object in `other`. The
-    // iterator is got at once, as the native methods get it.
+    // iterator and its `next` are got at once, as the spec gets them.
     keys() {
       const iterator: Iterator<unknown> = keys.call(other)
+      if (Object(iterator) !== iterator) {
+        throw new TypeError(message)
+      }
+      const next = iterator.next
+      const steps = {
+        next: () => next.call(iterator),
+        get return() {
+          return iterator.return?.bind(iterator)
+        },
+      }
       return (function* () {
-        for (const value of { [Symbol.iterator]: () => iterator }) {
+        for (const value of { [Symbol.iterator]: () => steps }) {
           const slot = self.lookup[keyId(value)]
           yield slot === undefined ? value : self.data[slot]
         }
@@ -516,6 +535,7 @@ export function proxySet<T>(
     },
     union(other: RSetLike<unknown>): Set<any> {
       const otherSet = otherSetFor(this, other)
+      // As in the spec, the iterator is got before this set is copied.
       const otherKeys = otherSet.keys()
       const result = newSetFor<any>(this)
       for (const value of this.values()) {
