@@ -394,8 +394,8 @@ const nativeSizes = [Set.prototype, Map.prototype].map(
 
 // Reads `other` as the native methods read a set-like. A native Set or Map
 // finds an object member only by the object, so when its `has` misses an
-// object, its keys are read, once in a call, to find the object's original,
-// proxy or snapshot by id. Its `has` still decides for the object itself.
+// object, its keys are read to find the object's original, proxy or snapshot
+// by id. Its `has` still decides for the object itself.
 const otherSetFor = (
   self: InternalProxySet<any>,
   other: RSetLike<unknown>,
@@ -419,7 +419,7 @@ const otherSetFor = (
   if (typeof keys !== 'function') {
     throw new TypeError(message)
   }
-  const isNative = nativeSizes.some((getSize) => {
+  const nativeSize = nativeSizes.find((getSize) => {
     try {
       getSize.call(other)
       return true
@@ -448,23 +448,29 @@ const otherSetFor = (
     return map
   }
   let ids: Map<string | symbol, unknown> | undefined
+  let idsSize: number | undefined
   // Whether a key of `other` is another form of `value`, as its `has` decides
-  // for `value` itself. The keys are read at the first miss, so a change that
-  // the code of `other` makes later in the call reaches its `has`, but not
-  // this lookup, which stays linear.
+  // for `value` itself. The keys are read at the first miss, and again when
+  // its size has changed since, which only its own code can do in the call.
+  // Reading them at each miss would see a change that keeps the size too, but
+  // would take quadratic time when its `has` is its own.
   const hasOtherForm = (value: unknown): boolean => {
-    const found = (ids ||= readIds())
+    const currentSize = Reflect.apply(nativeSize!, other, [])
+    if (currentSize !== idsSize) {
+      idsSize = currentSize
+      ids = readIds()
+    }
     const id = keyId(value)
-    return found.has(id) && found.get(id) !== value
+    return ids!.has(id) && ids!.get(id) !== value
   }
   // The functions of `other` are called with `Reflect.apply`, as the spec
   // calls them, since one may have no `call` of its own.
   return {
     size,
-    isNative,
+    isNative: !!nativeSize,
     has: (value) =>
       !!Reflect.apply(has, other, [value]) ||
-      (isNative && Object(value) === value && hasOtherForm(value)),
+      (!!nativeSize && Object(value) === value && hasOtherForm(value)),
     // Its own member, so that no proxy is made of the object in `other`. The
     // iterator and its `next` are got at once, as the spec gets them.
     keys() {

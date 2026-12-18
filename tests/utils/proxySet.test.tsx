@@ -1296,7 +1296,50 @@ describe('proxySet', () => {
         }
       })
 
-      it('should read the keys of a Set once in a call, at the first miss of an object', () => {
+      it('should not match a form of an object that has left a Set', () => {
+        const a = {}
+        const b = {}
+        const set = proxySet([a, b])
+        const [, proxyOfB] = [...set]
+        const run = (method: 'isSubsetOf' | 'intersection' | 'difference') => {
+          const other = new Set<object>([a, b])
+          other.has = (value) => {
+            if (value === proxyOfB) {
+              other.delete(b)
+            }
+            return Set.prototype.has.call(other, value)
+          }
+          const result = set[method](other)
+          return typeof result === 'boolean' ? result : result.size
+        }
+        // only `a` is still in the Set when it is asked
+        expect(run('isSubsetOf')).toBe(false)
+        expect(run('intersection')).toBe(1)
+        expect(run('difference')).toBe(1)
+      })
+
+      it('should match a form of an object that has joined a Set', () => {
+        const a = {}
+        const b = {}
+        const set = proxySet([a, b])
+        const [, proxyOfB] = [...set]
+        const run = (method: 'isSubsetOf' | 'intersection' | 'difference') => {
+          const other = new Set<object>([a, {}])
+          other.has = (value) => {
+            if (value === proxyOfB) {
+              other.add(b)
+            }
+            return Set.prototype.has.call(other, value)
+          }
+          const result = set[method](other)
+          return typeof result === 'boolean' ? result : result.size
+        }
+        expect(run('isSubsetOf')).toBe(true)
+        expect(run('intersection')).toBe(2)
+        expect(run('difference')).toBe(0)
+      })
+
+      it('should read the keys of a Set again only when its size has changed', () => {
         const a = {}
         const b = {}
         const set = proxySet([a, b])
