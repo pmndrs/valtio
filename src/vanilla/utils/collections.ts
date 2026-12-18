@@ -387,17 +387,15 @@ type OtherSet = {
 
 // The `size` getters of Set and Map take a Set or a Map of any realm and
 // throw for anything else, a collection of Valtio included, without running
-// its code. So do their own `has` and `keys`.
+// its code.
+const nativeSizes = [Set.prototype, Map.prototype].map(
+  (proto) => Object.getOwnPropertyDescriptor(proto, 'size')!.get!,
+)
+
 // A `has` of Set or Map built into any realm, but not a bound function or a
 // proxy, whose source reads without the name. None runs code of others.
 const builtInHas = /^function has\(\) \{\s*\[native code\]\s*\}$/
 const functionToString = Function.prototype.toString
-
-const natives = [Set.prototype, Map.prototype].map((proto) => ({
-  size: Object.getOwnPropertyDescriptor(proto, 'size')!.get!,
-  has: proto.has,
-  keys: proto.keys,
-}))
 
 // Reads `other` as the native methods read a set-like. A native Set or Map
 // finds an object member only by the object, so when its `has` misses an
@@ -426,9 +424,9 @@ const otherSetFor = (
   if (typeof keys !== 'function') {
     throw new TypeError(message)
   }
-  const native = natives.find((candidate) => {
+  const isNative = nativeSizes.some((getSize) => {
     try {
-      candidate.size.call(other)
+      getSize.call(other)
       return true
     } catch {
       return false
@@ -436,10 +434,13 @@ const otherSetFor = (
   })
   let ids: Set<string | symbol> | undefined
   // Whether a key of `other` is another form of `value`, as its `has` decides
-  // for `value` itself. The keys are read with the native `keys`.
+  // for `value` itself. The keys are read with its `keys`, as in the methods
+  // that walk them.
   const hasOtherForm = (value: unknown): boolean => {
     const id = keyId(value)
-    const otherKeys = { [Symbol.iterator]: () => native!.keys.call(other) }
+    const otherKeys = {
+      [Symbol.iterator]: () => Reflect.apply(keys, other, []),
+    }
     // A built-in `has` keeps `other` as it is during the call, so its ids are
     // read once.
     if (builtInHas.test(functionToString.call(has))) {
@@ -457,10 +458,10 @@ const otherSetFor = (
   // calls them, since one may have no `call` of its own.
   return {
     size,
-    isNative: !!native,
+    isNative,
     has: (value) =>
       !!Reflect.apply(has, other, [value]) ||
-      (!!native && Object(value) === value && hasOtherForm(value)),
+      (isNative && Object(value) === value && hasOtherForm(value)),
     // Its own member, so that no proxy is made of the object in `other`. The
     // iterator and its `next` are got at once, as the spec gets them.
     keys() {

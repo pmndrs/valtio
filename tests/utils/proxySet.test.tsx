@@ -1369,6 +1369,17 @@ describe('proxySet', () => {
         }
       })
 
+      it('should find other forms of an object through the keys the other methods read', () => {
+        const raw = {}
+        const set = proxySet([raw])
+        const other = new Set([raw])
+        other.keys = () => [][Symbol.iterator]()
+        expect(set.difference(other).size).toBe(1)
+        expect(set.symmetricDifference(other).size).toBe(1)
+        expect(set.isSubsetOf(other)).toBe(false)
+        expect(set.isSupersetOf(other)).toBe(true)
+      })
+
       it('should read the keys of a Set of another realm in linear time', () => {
         // reading every key again for each member would time out
         const members = Array.from({ length: 20_000 }, () => ({}))
