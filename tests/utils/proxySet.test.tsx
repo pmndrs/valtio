@@ -1378,6 +1378,29 @@ describe('proxySet', () => {
         expect(set.delete(revoked)).toBe(false)
       })
 
+      it('should find a member kept as itself whose id cannot be read any more, as a native Set does', () => {
+        // a proxy of a Set is kept as itself, as it has an iterator
+        const run = (
+          method: (set: Set<unknown>, member: object) => unknown,
+        ) => {
+          const { proxy: member, revoke } = Proxy.revocable(new Set(), {})
+          const set = proxySet<unknown>([member, 1])
+          revoke()
+          return method(set, member)
+        }
+        expect(run((set, member) => set.has(member))).toBe(true)
+        expect(run((set, member) => set.isSupersetOf(new Set([member])))).toBe(
+          true,
+        )
+        expect(
+          run((set, member) => set.difference(new Set([member, 2, 3])).size),
+        ).toBe(1)
+        expect(
+          run((set, member) => set.isSubsetOf(new Set([member, 1, 2]))),
+        ).toBe(true)
+        expect(run((set, member) => set.delete(member) && set.size)).toBe(1)
+      })
+
       it('should answer isSupersetOf by the size that a Set gives, as a native Set does', () => {
         class LargerSet<T> extends Set<T> {
           override get size() {

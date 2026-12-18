@@ -1042,14 +1042,24 @@ describe('proxyMap as a Map', () => {
     expect(Object.is([...proxyMap([[-0, 'a']]).keys()][0], 0)).toBe(true)
   })
 
-  it('should find no entry for a key whose id cannot be read, but refuse to set it', () => {
+  it('should find a key whose id cannot be read as itself, as a Map does', () => {
     const { proxy: revoked, revoke } = Proxy.revocable({}, {})
     revoke()
     const map = proxyMap<object, number>([[{}, 1]])
     expect(map.has(revoked)).toBe(false)
-    expect(map.get(revoked)).toBe(undefined)
-    expect(map.delete(revoked)).toBe(false)
-    expect(() => map.set(revoked, 2)).toThrow(TypeError)
+    map.set(revoked, 2)
+    map.set(revoked, 3)
+    expect(map.size).toBe(2)
+    expect(map.get(revoked)).toBe(3)
+    expect(map.delete(revoked)).toBe(true)
+    expect(map.has(revoked)).toBe(false)
+    // a key whose id could be read when it was set
+    const later = Proxy.revocable({}, {})
+    map.set(later.proxy, 4)
+    later.revoke()
+    expect(map.has(later.proxy)).toBe(true)
+    expect(map.get(later.proxy)).toBe(4)
+    expect(map.delete(later.proxy)).toBe(true)
     expect(map.size).toBe(1)
   })
 

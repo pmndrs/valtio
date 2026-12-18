@@ -32,21 +32,36 @@ const keyId = (key: unknown): string | symbol => {
   return `${typeof id}:${id === 0 ? 0 : id}`
 }
 
-// For a lookup. An object whose id can't be read, such as a revoked proxy,
-// can't have been stored, so it matches no member.
-const lookupId = (key: unknown): string | symbol => {
-  try {
-    return keyId(key)
-  } catch {
-    return Symbol()
-  }
-}
-
 // In the state, so that a snapshot has its own. A slot isn't reused.
 type Collection = {
   data: unknown[]
   lookup: { size: number; first: number; [id: string | symbol]: unknown }
   [Symbol.toStringTag]: string
+}
+
+// The id of `key` in `collection`. An object whose id can't be read, such as
+// a revoked proxy, is found as itself among the keys, as in a Map, or else
+// gets an id of its own.
+const idIn = (collection: Collection, key: unknown): string | symbol => {
+  try {
+    return keyId(key)
+  } catch {
+    const { data, lookup } = collection
+    for (const id of Reflect.ownKeys(lookup)) {
+      const slot = lookup[id]
+      if (
+        id !== 'size' &&
+        id !== 'first' &&
+        typeof slot === 'number' &&
+        (slot in lookup
+          ? (lookup[slot] as { key: unknown }).key
+          : data[slot]) === key
+      ) {
+        return id
+      }
+    }
+    return Symbol()
+  }
 }
 
 // A snapshot has the tag too, but isn't a proxy.
@@ -137,7 +152,7 @@ const deleteEntry = (
   isMap?: boolean,
 ): boolean => {
   assertProxy(collection)
-  const id = lookupId(key)
+  const id = idIn(collection, key)
   const slot = collection.lookup[id] as number | undefined
   if (slot === undefined) {
     return false
@@ -217,7 +232,7 @@ const setEntry = <K, V>(
   key: K,
   value: V,
 ): void => {
-  const id = keyId(key)
+  const id = idIn(map, key)
   const slot = map.lookup[id] as number | undefined
   if (slot === undefined) {
     // -0 is kept as +0, as in a Map.
@@ -276,11 +291,11 @@ export function proxyMap<K, V>(
       return this.lookup.size
     },
     get(key: K) {
-      const slot = this.lookup[lookupId(key)] as number | undefined
+      const slot = this.lookup[idIn(this, key)] as number | undefined
       return slot === undefined ? undefined : this.data[slot]
     },
     has(key: K) {
-      return this.lookup[lookupId(key)] !== undefined
+      return this.lookup[idIn(this, key)] !== undefined
     },
     set(key: K, value: V) {
       assertProxy(this)
@@ -380,7 +395,7 @@ export function isProxySet(obj: object): boolean {
 }
 
 const addMember = <T>(set: InternalProxySet<T>, value: T): void => {
-  const id = keyId(value)
+  const id = idIn(set, value)
   if (set.lookup[id] === undefined) {
     // -0 is kept as +0, as in a Set.
     addEntry(set, id, (value === 0 ? 0 : value) as T)
@@ -438,14 +453,20 @@ const otherSetFor = (
     }
   })
   // The key of each id of an object, read with its `keys`, as the methods
-  // that walk them read them, or the map itself once two keys have the id
+  // that walk them read them, or the map itself once two keys have the id. A
+  // key whose id can't be read has no other form, so it is left out.
   const readIds = () => {
     const map = new Map<string | symbol, unknown>()
     for (const key of {
       [Symbol.iterator]: () => Reflect.apply(keys, other, []),
     }) {
-      if (Object(key) === key) {
-        const id = lookupId(key)
+      let id: string | symbol | undefined
+      try {
+        id = Object(key) === key ? keyId(key) : undefined
+      } catch {
+        // left out
+      }
+      if (id !== undefined) {
         map.set(id, map.has(id) && map.get(id) !== key ? map : key)
       }
     }
@@ -464,7 +485,7 @@ const otherSetFor = (
       idsSize = currentSize
       ids = readIds()
     }
-    const id = keyId(value)
+    const id = idIn(self, value)
     return ids!.has(id) && ids!.get(id) !== value
   }
   // The functions of `other` are called with `Reflect.apply`, as the spec
@@ -495,7 +516,7 @@ const otherSetFor = (
       }
       return (function* () {
         for (const value of { [Symbol.iterator]: () => steps }) {
-          const slot = self.lookup[lookupId(value)]
+          const slot = self.lookup[idIn(self, value)]
           yield slot === undefined ? value : self.data[slot]
         }
       })()
@@ -552,7 +573,7 @@ export function proxySet<T>(
       return this.lookup.size
     },
     has(value: T) {
-      return this.lookup[lookupId(value)] !== undefined
+      return this.lookup[idIn(this, value)] !== undefined
     },
     add(value: T) {
       assertProxy(this)
@@ -633,11 +654,11 @@ export function proxySet<T>(
       // by id, since `keys` may have taken a member out of this set
       let removed: Set<string | symbol> | undefined
       if (values.length > otherSet.size) {
-        removed = new Set(Array.from(otherSet.keys(), lookupId))
+        removed = new Set(Array.from(otherSet.keys(), (key) => idIn(this, key)))
       }
       const result = newSetFor<T>(this)
       for (const value of values) {
-        if (!(removed ? removed.has(keyId(value)) : otherSet.has(value))) {
+        if (!(removed ? removed.has(idIn(this, value)) : otherSet.has(value))) {
           result.add(value)
         }
       }
