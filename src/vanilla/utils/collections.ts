@@ -417,21 +417,31 @@ const otherSetFor = (
       return false
     }
   })
-  // The keys of each id, read once
+  // The keys of each id, read again when the size of `other` changes. A key
+  // counts while `other` still has it, so only a delete and an add in one
+  // call, which keep the size, can go unseen.
   let ids: Map<string | symbol, unknown[]> | undefined
+  let idsSize: number | undefined
   // Whether a key still in `other` is another form of `value`, as its `has`
   // decides for `value` itself
   const hasOtherForm = (value: unknown): boolean => {
-    if (!ids) {
+    const currentSize = native!.size.call(other)
+    if (idsSize !== currentSize) {
+      idsSize = currentSize
       ids = new Map()
       for (const key of {
         [Symbol.iterator]: () => Reflect.apply(keys, other, []),
       }) {
         const id = keyId(key)
-        ids.set(id, [...(ids.get(id) || []), key])
+        const forms = ids.get(id)
+        if (forms) {
+          forms.push(key)
+        } else {
+          ids.set(id, [key])
+        }
       }
     }
-    return !!ids
+    return !!ids!
       .get(keyId(value))
       ?.some((key) => key !== value && native!.has.call(other, key))
   }

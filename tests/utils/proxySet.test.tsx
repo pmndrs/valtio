@@ -1318,6 +1318,39 @@ describe('proxySet', () => {
         expect(run('difference')).toBe(1)
       })
 
+      it('should match a form of an object that has joined a Set', () => {
+        const a = {}
+        const b = {}
+        const set = proxySet([a, b])
+        const [, proxyOfB] = [...set]
+        const run = (method: 'isSubsetOf' | 'intersection' | 'difference') => {
+          const other = new Set<object>([a, {}])
+          other.has = (value) => {
+            if (value === proxyOfB) {
+              other.add(b)
+            }
+            return Set.prototype.has.call(other, value)
+          }
+          const result = set[method](other)
+          return typeof result === 'boolean' ? result : result.size
+        }
+        expect(run('isSubsetOf')).toBe(true)
+        expect(run('intersection')).toBe(2)
+        expect(run('difference')).toBe(0)
+      })
+
+      it('should read the keys of a Set with many forms of one object in linear time', () => {
+        // copying the forms of an id again for each key would time out
+        const state = proxy({ count: 0 })
+        const snapshots = new Set<object>()
+        for (let i = 0; i < 50_000; i++) {
+          state.count = i
+          snapshots.add(snapshot(state))
+        }
+        expect(proxySet([{}]).intersection(snapshots).size).toBe(0)
+        expect(proxySet([state]).isSubsetOf(snapshots)).toBe(true)
+      })
+
       it('should remove by id in difference, also a member that keys takes out', () => {
         const obj = {}
         const set = proxySet<unknown>([obj, 1])
