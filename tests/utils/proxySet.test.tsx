@@ -1357,15 +1357,34 @@ describe('proxySet', () => {
         }
       })
 
-      it('should skip a key of a Set whose id cannot be read', () => {
+      it('should match no member with a key whose id cannot be read, as a native Set does', () => {
         const { proxy: revoked, revoke } = Proxy.revocable({}, {})
         revoke()
-        const set = proxySet([{}])
+        const set = proxySet<unknown>([{}])
+        // asking has
         const other = new Set<object>([revoked, {}])
         expect(set.isSubsetOf(other)).toBe(false)
         expect(set.isDisjointFrom(other)).toBe(true)
         expect(set.intersection(other).size).toBe(0)
         expect(set.difference(other).size).toBe(1)
+        // reading keys
+        const larger = proxySet<unknown>([1, 2, 3])
+        const only = new Set([revoked])
+        expect(larger.isDisjointFrom(only)).toBe(true)
+        expect(larger.isSupersetOf(only)).toBe(false)
+        expect(larger.intersection(only).size).toBe(0)
+        expect(larger.difference(only).size).toBe(3)
+        expect(set.has(revoked)).toBe(false)
+        expect(set.delete(revoked)).toBe(false)
+      })
+
+      it('should answer isSupersetOf by the size that a Set gives, as a native Set does', () => {
+        class LargerSet<T> extends Set<T> {
+          override get size() {
+            return 5
+          }
+        }
+        expect(proxySet([1]).isSupersetOf(new LargerSet([1]))).toBe(false)
       })
 
       it('should let the has of a Set decide for the object itself, also when its keys list it', () => {

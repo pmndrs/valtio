@@ -1042,6 +1042,17 @@ describe('proxyMap as a Map', () => {
     expect(Object.is([...proxyMap([[-0, 'a']]).keys()][0], 0)).toBe(true)
   })
 
+  it('should find no entry for a key whose id cannot be read, but refuse to set it', () => {
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {})
+    revoke()
+    const map = proxyMap<object, number>([[{}, 1]])
+    expect(map.has(revoked)).toBe(false)
+    expect(map.get(revoked)).toBe(undefined)
+    expect(map.delete(revoked)).toBe(false)
+    expect(() => map.set(revoked, 2)).toThrow(TypeError)
+    expect(map.size).toBe(1)
+  })
+
   it('should call the forEach callback with thisArg, also one with no call of its own', () => {
     const context = { seen: [] as string[] }
     proxyMap([[1, 'a']]).forEach(function (this: typeof context, value) {
