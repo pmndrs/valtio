@@ -402,28 +402,37 @@ const otherSetFor = (
       return false
     }
   })
-  const otherKeys = { [Symbol.iterator]: () => keys.call(other) }
   let ids: Set<string | symbol> | undefined
+  // The functions of `other` are called with `Reflect.apply`, as the spec
+  // calls them, since one may have no `call` of its own.
   return {
     size,
     has: (value) =>
-      !!has.call(other, value) ||
+      !!Reflect.apply(has, other, [value]) ||
       (findsByObject &&
         typeof value === 'object' &&
         value !== null &&
-        (ids ||= new Set(Array.from(otherKeys, keyId))).has(keyId(value))),
+        (ids ||= new Set(
+          Array.from(
+            { [Symbol.iterator]: () => Reflect.apply(keys, other, []) },
+            keyId,
+          ),
+        )).has(keyId(value))),
     // Its own member, so that no proxy is made of the object in `other`. The
     // iterator and its `next` are got at once, as the spec gets them.
     keys() {
-      const iterator: Iterator<unknown> = keys.call(other)
+      const iterator: Iterator<unknown> = Reflect.apply(keys, other, [])
       if (Object(iterator) !== iterator) {
         throw new TypeError(message)
       }
       const next = iterator.next
       const steps = {
-        next: () => next.call(iterator),
-        get return() {
-          return iterator.return?.bind(iterator)
+        next: () => Reflect.apply(next, iterator, []),
+        return: (): IteratorResult<unknown> => {
+          const close = iterator.return
+          return close === undefined || close === null
+            ? ({} as IteratorResult<unknown>)
+            : Reflect.apply(close, iterator, [])
         },
       }
       return (function* () {

@@ -1084,6 +1084,7 @@ describe('proxySet', () => {
           method: 'union' | 'symmetricDifference',
           adding: 'keys' | 'next',
         ) => {
+          let nextReads = 0
           const other = {
             size: 0,
             has: () => false,
@@ -1091,28 +1092,35 @@ describe('proxySet', () => {
               if (adding === 'keys') {
                 set.add(2)
               }
+              const values = [3][Symbol.iterator]()
               return {
                 get next() {
                   if (adding === 'next') {
                     set.add(2)
                   }
-                  return () => ({ done: true, value: undefined })
+                  nextReads++
+                  return () => values.next()
                 },
               }
             },
           }
-          return [...set[method](other as any)]
+          return [[...set[method](other as any)], nextReads]
         }
         for (const adding of ['keys', 'next'] as const) {
-          expect(run(proxySet([1]), 'union', adding)).toEqual([1, 2])
+          expect(run(proxySet([1]), 'union', adding)).toEqual([[1, 2, 3], 1])
           expect(run(proxySet([1]), 'symmetricDifference', adding)).toEqual([
-            1, 2,
+            [1, 2, 3],
+            1,
           ])
         }
       })
 
       it('should close the iterator of the other set when it stops early, as a native Set does', () => {
-        const run = (set: Set<number>) => {
+        const run = (
+          set: Set<number>,
+          method: 'isSupersetOf' | 'isDisjointFrom',
+          result: object | number = {},
+        ) => {
           let closed = 0
           const other = {
             size: 3,
@@ -1123,15 +1131,49 @@ describe('proxySet', () => {
                 next: () => values.next(),
                 return: () => {
                   closed++
-                  return { done: true as const, value: undefined }
+                  return result
                 },
               }
             },
           }
-          return [set.isSupersetOf(other), closed]
+          try {
+            return [set[method](other as any), closed]
+          } catch (e) {
+            return [(e as Error).constructor, closed]
+          }
         }
-        expect(run(proxySet([1, 5, 6]))).toEqual(run(new Set([1, 5, 6])))
-        expect(run(proxySet([1, 5, 6]))).toEqual([false, 1])
+        // isSupersetOf stops at 2, and isDisjointFrom at 1.
+        for (const method of ['isSupersetOf', 'isDisjointFrom'] as const) {
+          expect(run(proxySet([1, 5, 6, 7]), method)).toEqual([false, 1])
+          expect(run(proxySet([1, 5, 6, 7]), method, 0)).toEqual([TypeError, 1])
+          expect(run(new Set([1, 5, 6, 7]), method)).toEqual([false, 1])
+          expect(run(new Set([1, 5, 6, 7]), method, 0)).toEqual([TypeError, 1])
+        }
+      })
+
+      it('should call the functions of a set-like that have no call of their own, as a native Set does', () => {
+        const bare = <F extends (...args: never[]) => unknown>(f: F): F =>
+          Object.setPrototypeOf(f, null)
+        let closed = 0
+        const other = {
+          size: 2,
+          has: bare(() => false),
+          keys: bare(() => {
+            const values = [1, 2][Symbol.iterator]()
+            return {
+              next: bare(() => values.next()),
+              return: bare(() => {
+                closed++
+                return { done: true as const, value: undefined }
+              }),
+            }
+          }),
+        }
+        const set = proxySet([1, 5, 6])
+        expect([...set.union(other)]).toEqual([1, 5, 6, 2])
+        expect(set.isSubsetOf(other)).toBe(false)
+        expect(set.isSupersetOf(other)).toBe(false)
+        expect(closed).toBe(1)
       })
 
       it('should refuse keys that return no object, as a native Set does', () => {
@@ -1164,7 +1206,7 @@ describe('proxySet', () => {
         expect(() => proxySet([1]).union(invalid as any)).toThrow(TypeError)
       })
 
-      it('should find an object member in a Set of another realm by the object', () => {
+      it('should find an object member in a Set or a Map of another realm by the object', () => {
         const member = { id: 1 }
         const other = runInNewContext('new Set([member])', { member }) as Set<
           typeof member
@@ -1173,6 +1215,11 @@ describe('proxySet', () => {
         expect(set.intersection(other).size).toBe(1)
         expect(set.difference(other).size).toBe(0)
         expect(set.isSubsetOf(other)).toBe(true)
+        const otherMap = runInNewContext('new Map([[member, 1]])', {
+          member,
+        }) as Map<typeof member, number>
+        expect(set.isSubsetOf(otherMap)).toBe(true)
+        expect(set.isDisjointFrom(otherMap)).toBe(false)
       })
 
       it('should read size as an integer and refuse a negative one, as a native Set does', () => {
