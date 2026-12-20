@@ -5,13 +5,18 @@ import { proxy } from 'valtio'
 
 // Compiled code imports react/compiler-runtime, which React 19 added.
 describe.skipIf(parseInt(version) < 19)(
-  'useSnapshot compiled by React Compiler',
+  'useSnapshot with React Compiler',
   () => {
     let useSnapshot: typeof import('valtio').useSnapshot
 
     beforeAll(async () => {
       // vitest.config.mts compiles this module, and fails if the compiler can't.
       ;({ useSnapshot } = await import('compiler:valtio/react' as string))
+    })
+
+    it('should be compiled', () => {
+      // Compiled code keeps what it memoizes in an array that it names $.
+      expect(String(useSnapshot)).toContain('$[0]')
     })
 
     it('should re-render for a key that it reads, and not for another', () => {
