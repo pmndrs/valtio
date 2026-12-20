@@ -536,10 +536,7 @@ export function useSnapshot<T extends object>(proxyObject: T): Snapshot<T> {
     }
     return () => uninstall(hook)
   }, [hook])
-  if (process.env.NODE_ENV !== 'production') {
-    // eslint-disable-next-line react-hooks/rules-of-hooks
-    useDebugValue(root, listPaths)
-  }
+  useDebugValue(root, listPaths)
   return root.tracked as Snapshot<T>
 }
 

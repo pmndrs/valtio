@@ -15,7 +15,7 @@ type State = {
   self?: State
 }
 
-it('[DEV-ONLY] shows the paths that a component read in React DevTools', () => {
+it('shows the paths that a component read in React DevTools', () => {
   const state = proxy<State>({
     count: 0,
     user: { name: 'Ann', tags: ['a'] },
