@@ -45,6 +45,9 @@ type Node = {
   installedLength: number
 }
 
+// What a render gets from useSyncExternalStore: the root of its snapshot.
+type Rendered = { root: Node }
+
 type ProxySubscriptions = {
   keySubscriptions: Map<Key, () => void>
   presence: [Node, Entry][] // the reads of whether keys are there
@@ -54,13 +57,13 @@ type ProxySubscriptions = {
 }
 
 type Hook = {
-  changed?: boolean // a read has changed since the latest snapshot was taken
+  changed?: boolean // a read has changed since the latest render
   notify?: (() => void) | undefined
   rerender: () => void
   listener: () => void
   subscribe: (notify: () => void) => () => void // for useSyncExternalStore
   nodes: WeakMap<object, Node>
-  root?: Node // of the latest render
+  rendered?: Rendered // of the latest render
   committed?: Node | undefined // of the latest commit
   installs: number
   installed: number // the installation that the subscriptions are of, or -1
@@ -376,7 +379,8 @@ const uninstall = (hook: Hook) => {
 
 // Marks the hook as changed if a read that no commit installed is stale.
 const checkPending = (hook: Hook) => {
-  if (hook.changed || (hook.root === hook.committed && !hook.dirty.size)) {
+  const { root } = hook.rendered!
+  if (hook.changed || (root === hook.committed && !hook.dirty.size)) {
     return
   }
   const seen = new Set<Node>()
@@ -406,7 +410,7 @@ const checkPending = (hook: Hook) => {
     }
     return false
   }
-  hook.changed = visit(hook.root!) || [...hook.dirty].some(visit)
+  hook.changed = visit(root) || [...hook.dirty].some(visit)
 }
 
 const createHook = (rerender: () => void): Hook => {
@@ -432,28 +436,31 @@ const createHook = (rerender: () => void): Hook => {
 
 // Each render takes the current snapshot, so that a key read for the first
 // time has its current value, also in a render that no change caused.
-const takeSnapshot = (hook: Hook, proxyObject: object): object => {
-  const snap = snapshot(proxyObject)
-  const root = getNode(hook, snap, proxyObject)
+const takeSnapshot = (hook: Hook, proxyObject: object): Rendered => {
+  const root = getNode(hook, snapshot(proxyObject), proxyObject)
   // Tracking has to write during render, here and where a read is recorded.
   // React can repeat or discard a render, which these writes allow for.
-  hook.root = root
-  hook.changed = false
+  if (hook.changed || hook.rendered?.root !== root) {
+    // A change that leaves the snapshot as it is also gets a new object, so
+    // that React commits, which removes the subscriptions that aren't in use.
+    hook.rendered = { root }
+    hook.changed = false
+  }
   // A reused node that no commit installs now has its reads subscribed anew.
   if (root.installedAt !== hook.installed) {
     markDirty(hook, root)
   }
-  return snap
+  return hook.rendered!
 }
 
-// What React gets outside render in place of a snapshot that has changed. It
-// only compares it, and the render that follows takes the current snapshot.
-const CHANGED = {}
+// What React gets outside render once a read has changed. It only compares
+// it, and the render that follows takes the current snapshot.
+const CHANGED = {} as Rendered
 
-// Outside render, React compares the result with the snapshot of the render.
-const getRenderedSnapshot = (hook: Hook): object => {
+// Outside render, React compares the result with what the render got.
+const getRendered = (hook: Hook): Rendered => {
   checkPending(hook)
-  return hook.changed ? CHANGED : hook.root!.snap
+  return hook.changed ? CHANGED : hook.rendered!
 }
 
 const commit = (hook: Hook, root: Node) => {
@@ -519,20 +526,18 @@ export function useSnapshot<T extends object>(proxyObject: T): Snapshot<T> {
   const [hook] = useState(() => createHook(rerender))
   // The body writes nothing to the hook, as React asks of a render.
   let inRender = true
-  const snap = useSyncExternalStore(
+  const { root } = useSyncExternalStore(
     hook.subscribe,
-    () =>
-      inRender ? takeSnapshot(hook, proxyObject) : getRenderedSnapshot(hook),
+    () => (inRender ? takeSnapshot(hook, proxyObject) : getRendered(hook)),
     () => takeSnapshot(hook, proxyObject),
   )
   inRender = false
-  const root = hook.nodes.get(snap)!
   useLayoutEffect(() => commit(hook, root))
   // Kept while Suspense hides it, so that a write can render it again.
   useEffect(() => {
     // Fast Refresh runs the cleanup after the layout effect has installed.
     if (hook.installed === -1) {
-      commit(hook, hook.root!)
+      commit(hook, hook.rendered!.root)
     }
     return () => uninstall(hook)
   }, [hook])

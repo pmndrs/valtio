@@ -1190,7 +1190,7 @@ describe('subscriptions', () => {
     expect(childRender).toHaveBeenCalledTimes(2)
   })
 
-  it('should commit nothing for a write to an object that left the state, and keep the subscription of a late read to it', async () => {
+  it('should render once for a write to an object that left the state, and remove the subscriptions of a late read to it', async () => {
     const state = proxy({ obj: { x: 0, y: 0 } })
     const oldObj = state.obj
     const oldObjListeners = countListeners(oldObj)
@@ -1219,21 +1219,23 @@ describe('subscriptions', () => {
     expect(oldObjListeners()).toBe(0)
     fireEvent.click(screen.getByText('x: 1'))
     await act(() => Promise.resolve())
+    // x and y of the old object
+    expect(oldObjListeners()).toBe(2)
     renderFn.mockClear()
     commitFn.mockClear()
 
     act(() => {
       oldObj.y = 2
     })
-    // The snapshot of the state is the same one, so React commits nothing.
+    // React commits, though the snapshot of the state is the same one.
     expect(renderFn).toHaveBeenCalledTimes(1)
-    expect(commitFn).not.toHaveBeenCalled()
-    // x and y of the old object, which the next commit unsubscribes
-    expect(oldObjListeners()).toBe(2)
-    act(() => {
-      state.obj.x = 2
-    })
+    expect(commitFn).toHaveBeenCalledTimes(1)
     expect(oldObjListeners()).toBe(0)
+
+    act(() => {
+      oldObj.y = 3
+    })
+    expect(renderFn).toHaveBeenCalledTimes(1)
   })
 
   it('should remove the subscription of a key it stops reading, and every subscription on unmount', () => {
