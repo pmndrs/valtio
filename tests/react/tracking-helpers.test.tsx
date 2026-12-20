@@ -36,6 +36,21 @@ describe('trackWhole', () => {
     expect(renderFn).toBeCalledTimes(2)
   })
 
+  it('should re-render for any change under the snapshot that useSnapshot returns', () => {
+    const state = proxy({ obj: { count: 0 } })
+    const renderFn = vi.fn()
+    const Component = () => {
+      trackWhole(useSnapshot(state))
+      renderFn()
+      return null
+    }
+    render(<Component />)
+    act(() => {
+      state.obj.count += 1
+    })
+    expect(renderFn).toBeCalledTimes(2)
+  })
+
   it('should run an effect that reads nothing under the object for any change under it', () => {
     const run = (track: boolean) => {
       const state = proxy({ items: [{ name: 'Apple' }, { name: 'Banana' }] })
