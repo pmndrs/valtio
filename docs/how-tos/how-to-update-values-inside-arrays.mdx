@@ -61,12 +61,15 @@ const state = proxy({
   ],
 })
 
+// outside the component, since React Compiler skips one that writes to a prop
+const increment = (item) => item.count++
+
 function Counter({ item }) {
   const tracked = useSnapshot(item)
   return (
     <div>
       <span>{tracked.count}</span>
-      <button onClick={() => item.count++}>+1</button>
+      <button onClick={() => increment(item)}>+1</button>
     </div>
   )
 }

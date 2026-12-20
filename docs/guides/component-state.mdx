@@ -1,30 +1,32 @@
 ---
 title: 'Component State'
 section: 'Advanced'
-description: 'Isolate component state with useRef'
+description: 'Isolate component state with useState'
 ---
 
 # Component State
 
-To isolate component state for reusability, Valtio must live in the React lifecycle. You can wrap a `proxy` in a ref, passing it with props or context.
+To isolate component state for reusability, Valtio must live in the React lifecycle. You can create a `proxy` once with `useState`, and pass it with props or context. React Compiler skips a component that writes to a proxy from props or context, so write to it in a function defined outside the component.
 
 ```jsx
-import { createContext, useContext } from 'react'
+import { createContext, useContext, useState } from 'react'
 import { proxy, useSnapshot } from 'valtio'
 
 const MyContext = createContext()
 
 const MyProvider = ({ children }) => {
-  const state = useRef(proxy({ count: 0 })).current
+  const [state] = useState(() => proxy({ count: 0 }))
   return <MyContext.Provider value={state}>{children}</MyContext.Provider>
 }
+
+const increment = (state) => ++state.count
 
 const MyCounter = () => {
   const state = useContext(MyContext)
   const tracked = useSnapshot(state)
   return (
     <>
-      {tracked.count} <button onClick={() => ++state.count}>+1</button>
+      {tracked.count} <button onClick={() => increment(state)}>+1</button>
     </>
   )
 }
@@ -36,7 +38,7 @@ https://codesandbox.io/s/valtio-component-ye5tbg?file=/src/App.tsx
 
 ## Alternatives
 
-If you are not happy with `useRef` usage, consider:
+Instead of `useState`, consider:
 
 - [use-constant](https://www.npmjs.com/package/use-constant)
 - [bunshi](https://www.bunshi.org/recipes/valtio/)

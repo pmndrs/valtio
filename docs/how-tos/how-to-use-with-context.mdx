@@ -4,27 +4,29 @@ title: 'How to use with context'
 
 # How to use with context
 
-To make a valtio state only live in React lifecycle, you can create a state in a ref, and you can pass it with props or context.
+To make a valtio state only live in React lifecycle, you can create a state once with `useState`, and pass it with props or context. React Compiler skips a component that writes to a proxy from props or context, so write to it in a function defined outside the component.
 
 ## A basic pattern with context
 
 ```jsx
-import { createContext, useContext } from 'react'
+import { createContext, useContext, useState } from 'react'
 import { proxy, useSnapshot } from 'valtio'
 
 const MyContext = createContext()
 
 const MyProvider = ({ children }) => {
-  const state = useRef(proxy({ count: 0 })).current
+  const [state] = useState(() => proxy({ count: 0 }))
   return <MyContext.Provider value={state}>{children}</MyContext.Provider>
 }
+
+const increment = (state) => ++state.count
 
 const MyCounter = () => {
   const state = useContext(MyContext)
   const tracked = useSnapshot(state)
   return (
     <>
-      {tracked.count} <button onClick={() => ++state.count}>+1</button>
+      {tracked.count} <button onClick={() => increment(state)}>+1</button>
     </>
   )
 }
@@ -32,7 +34,7 @@ const MyCounter = () => {
 
 ## Alternatives
 
-If you are not happy with `useRef` usage, consider:
+Instead of `useState`, consider:
 
 - [use-constant](https://www.npmjs.com/package/use-constant)
 - [bunshi](https://www.bunshi.org/recipes/valtio/)

@@ -224,14 +224,15 @@ const state = proxy({
   },
 })
 
+// outside the component, since React Compiler skips one that writes to a prop
+const toggle = (todo) => {
+  todo.done = !todo.done
+}
+
 function TodoItem({ todos, id }) {
   const tracked = useItem(todos, id)
-  const toggle = () => {
-    const todo = todos[id]
-    todo.done = !todo.done
-  }
   return (
-    <li onClick={toggle}>
+    <li onClick={() => toggle(todos[id])}>
       {tracked.title} {tracked.done ? '(done)' : ''}
     </li>
   )
