@@ -1,4 +1,4 @@
-import { createContext, useContext, useRef } from 'react'
+import { createContext, useContext, useState } from 'react'
 import type { ReactNode } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -19,9 +19,11 @@ describe('component state', () => {
   const MyContext = createContext<CounterState | null>(null)
 
   const MyProvider = ({ children }: { children: ReactNode }) => {
-    const state = useRef(proxy<CounterState>({ count: 0 })).current
+    const [state] = useState(() => proxy<CounterState>({ count: 0 }))
     return <MyContext.Provider value={state}>{children}</MyContext.Provider>
   }
+
+  const increment = (state: CounterState) => ++state.count
 
   const MyCounter = ({ label }: { label: string }) => {
     const state = useContext(MyContext) as CounterState
@@ -29,7 +31,7 @@ describe('component state', () => {
     return (
       <>
         <div>{`${label}: ${tracked.count}`}</div>
-        <button onClick={() => ++state.count}>{`${label} button`}</button>
+        <button onClick={() => increment(state)}>{`${label} button`}</button>
       </>
     )
   }
@@ -81,7 +83,7 @@ describe('component state', () => {
       return (
         <>
           <div>count: {tracked.count}</div>
-          <button onClick={() => ++state.count}>button</button>
+          <button onClick={() => increment(state)}>button</button>
         </>
       )
     }
