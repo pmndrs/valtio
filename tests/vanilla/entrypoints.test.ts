@@ -76,4 +76,16 @@ describe('entry points', () => {
       nested: { count: 0 },
     })
   })
+
+  it('should load valtio/utils without React', async () => {
+    vi.resetModules()
+    vi.doMock('react', () => {
+      throw new Error('valtio/utils imports React')
+    })
+    try {
+      await expect(import('valtio/utils')).resolves.toHaveProperty('proxyMap')
+    } finally {
+      vi.doUnmock('react')
+    }
+  })
 })
