@@ -47,7 +47,7 @@ const tracked = useSnapshot(state.obj)
 tracked
 ```
 
-To depend on the whole of an object that you also read from, call `trackKey(tracked.obj)` from `valtio/react`.
+To depend on the whole of an object that you also read from, call `trackWhole(tracked.obj)` from `valtio/react`.
 
 ## Using `React.memo` with object props may result in unexpected behavior (v1 only)
 

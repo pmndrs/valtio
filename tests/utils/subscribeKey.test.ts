@@ -170,6 +170,16 @@ describe('subscribeKey', () => {
     expect(handler).toHaveBeenCalledExactlyOnceWith(3)
   })
 
+  it.each([undefined, null, {}, true])(
+    'should throw for a key that is not a string, a symbol or a number: %s',
+    (key) => {
+      const state = proxy({ a: 0 })
+      expect(() => subscribeKey(state, key as never, () => {})).toThrow(
+        'subscribeKey() requires a key that is a string, a symbol or a number',
+      )
+    },
+  )
+
   it('should not link the subtree under its key', () => {
     const state = proxy({ nested: { count: 0 } })
 

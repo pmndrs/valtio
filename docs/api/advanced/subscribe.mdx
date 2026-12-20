@@ -61,7 +61,7 @@ delete state.extra // logs
 
 With options, the callback runs only for what they list, and both can be combined. Writes to other keys, or under the listed ones, cost such a subscription nothing.
 
-Keys are strings or symbols, so an array index is written as a string, such as `'0'`. An array's `length` is a key too: writing an index past the end changes it, and setting a shorter `length` deletes the indices past it.
+Keys are strings or symbols, so an array index is written as a string, such as `'0'`. Another value, such as the number `0`, throws. [`subscribeKey`](../utils/subscribeKey) is the exception: it takes an index as a number and turns it into a string. An array's `length` is a key too: writing an index past the end changes it, and setting a shorter `length` deletes the indices past it.
 
 The callback is called with no arguments.
 

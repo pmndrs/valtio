@@ -185,11 +185,45 @@ describe('subscribe with keys', () => {
     expect(childParentLinks.size).toBe(1)
   })
 
-  it.each([true, false, 'a'])('throws for keys: %s', (keys) => {
-    const state = proxy({ a: 0 })
-    expect(() => subscribe(state, () => {}, { keys: keys as never })).toThrow(
-      'keys must be an array',
-    )
+  // eslint-disable-next-line no-sparse-arrays
+  it.each([true, false, 'a', [0], ['a', null], [, 'a']])(
+    'throws for keys: %s',
+    (keys) => {
+      const state = proxy({ a: 0 })
+      expect(() => subscribe(state, () => {}, { keys: keys as never })).toThrow(
+        'subscribe() requires keys to be an array of strings and symbols',
+      )
+    },
+  )
+
+  it('listens to the keys that it checked, read once', () => {
+    const state = proxy({ a: 0, b: 0 })
+    const callback = vi.fn()
+    let reads = 0
+    const keys: string[] = []
+    Object.defineProperty(keys, 0, { get: () => (reads++ ? 'b' : 'a') })
+    subscribe(state, callback, { keys })
+    expect(reads).toBe(1)
+    state.b++
+    expect(callback).not.toBeCalled()
+    state.a++
+    expect(callback).toBeCalledTimes(1)
+  })
+
+  it('reads the keys option once', () => {
+    const state = proxy({ a: 0, b: 0 })
+    const callback = vi.fn()
+    let reads = 0
+    subscribe(state, callback, {
+      get keys() {
+        return reads++ ? ['b'] : ['a']
+      },
+    })
+    expect(reads).toBe(1)
+    state.b++
+    expect(callback).not.toBeCalled()
+    state.a++
+    expect(callback).toBeCalledTimes(1)
   })
 
   it('listens to nothing with options that list nothing', () => {

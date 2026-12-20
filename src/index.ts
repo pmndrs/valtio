@@ -19,4 +19,4 @@ export type {
   Unstable_ProxyOptions,
   Unstable_ProxyState,
 } from './vanilla.js'
-export { trackKey, useSnapshot } from './react.js'
+export { trackWhole, useSnapshot } from './react.js'

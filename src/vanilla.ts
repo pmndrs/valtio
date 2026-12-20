@@ -941,7 +941,8 @@ export function isProxyObject(x: unknown): boolean {
  * options, it runs only for what they list:
  * - `keys`: a set or delete of one of these keys on the proxy itself,
  *   including an array's `length` changed by writing an index, and the
- *   indices deleted by a shorter `length`
+ *   indices deleted by a shorter `length`. An index is a string, such as
+ *   `'0'`, and a key that isn't a string or a symbol throws.
  * - `ownKeys`: a key added to or removed from the proxy
  *
  * The callback runs synchronously, before the write returns. Use `batch` to
@@ -966,9 +967,18 @@ export function subscribe<T extends object>(
       'subscribe() no longer accepts notifyInSync. It is synchronous. Use batch() to group notifications.',
     )
   }
-  const keys = options?.keys
-  if (keys !== undefined && !Array.isArray(keys)) {
-    throw new Error('keys must be an array')
+  const optionKeys = options?.keys
+  const keys = Array.isArray(optionKeys) ? [...optionKeys] : optionKeys
+  if (
+    keys !== undefined &&
+    !(
+      Array.isArray(keys) &&
+      keys.every((key) => typeof key === 'string' || typeof key === 'symbol')
+    )
+  ) {
+    throw new Error(
+      'subscribe() requires keys to be an array of strings and symbols',
+    )
   }
   const proxyState = getProxyState(proxyObject)
   const { buildingBlocks } = proxyState
