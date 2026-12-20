@@ -441,7 +441,7 @@ const takeSnapshot = (hook: Hook, proxyObject: object): Rendered => {
   // Tracking has to write during render, here and where a read is recorded.
   // React can repeat or discard a render, which these writes allow for.
   if (hook.changed || hook.rendered?.root !== root) {
-    // Also when the snapshot is the same, so that a commit prunes for a change.
+    // A change gets a new one for the same snapshot too, so that React commits.
     hook.rendered = { root }
     hook.changed = false
   }
