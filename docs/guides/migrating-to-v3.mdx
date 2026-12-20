@@ -22,6 +22,11 @@ Transpile Valtio in your build if you need to run it in environments without ES2
 
 Valtio is now an ESM package. It no longer publishes a separate CommonJS build.
 Use ESM imports when possible; supported Node.js versions can also load the ESM entry points with `require()` from CommonJS.
+Some tools need a setting or a newer version for an ESM package:
+
+- Jest loads Valtio with [ESM support](https://jestjs.io/docs/ecmascript-modules), which needs `--experimental-vm-modules`, or when it transforms Valtio, left out of `transformIgnorePatterns`.
+- Metro resolves the `exports` field by default from React Native 0.79. On React Native 0.76 to 0.78, set `resolver.unstable_enablePackageExports = true` in `metro.config.js`, since only `exports` maps the entry points other than `valtio`.
+- With `module` set to `node16` or `node18`, a TypeScript file that compiles to CommonJS can't import Valtio (TS1479). Use `nodenext` from TypeScript 5.8, `node20` from TypeScript 5.9, or `commonjs`.
 
 The package exposes these public entry points:
 
@@ -133,11 +138,13 @@ A function given as the second argument throws, naming the options object.
 
 `deepClone` also copies an object that it reaches more than once only once, also through a cycle, so the copy keeps the shape of the original, as with `structuredClone`. In v2, a cycle overflows the stack, and an object reached twice is copied twice, so the two copies can be changed apart.
 
+`deepClone` copies a `Date`, a `RegExp`, an `ArrayBuffer`, a typed array, a `Map` and a `Set` into new ones with the same prototype, keeping the keys of a `Map` as they are. It copies no other own properties, so a `RegExp` starts at a `lastIndex` of 0 and the copy of a subclass doesn't get the values of the original's fields, and a typed array gets memory of its own. In v2, each became an object with only the prototype and the own keys, so a method of a copied `Date` threw. It keeps a `Promise`, an `Error`, a `WeakMap`, a `WeakSet`, a `DataView` and a boxed number or string as they are, and `proxy` now stores a `DataView` as it is, as it does an `ArrayBuffer`, where v2 made a proxy of it whose methods threw. A getter stays a getter, where v2 copied the value that it returned, so writing to it throws unless it has a setter, and one copied from a snapshot has none. An own `__proto__` key stays a key, where v2 set the prototype. The type of a copy is writable, so a copy of a snapshot can go back into the state. It is writable also where the copy isn't, such as at a getter without a setter. Where a copy must keep the type `T`, such as in a generic function or for a class with private members, cast it.
+
 ## `proxy-compare` is no longer a dependency
 
 `useSnapshot` tracks reads with its own code. Functions from the `proxy-compare` package, such as `getUntracked`, `trackMemo` and `markToTrack`, no longer work with the objects that `useSnapshot` returns.
 
-- Instead of `trackMemo(tracked.obj)`, call `trackKey(tracked.obj)` from `valtio/react`. The component then re-renders for any change under `tracked.obj`.
+- Instead of `trackMemo(tracked.obj)`, call [`trackWhole(tracked.obj)`](../api/advanced/trackWhole) from `valtio/react`. The component then re-renders for any change under `tracked.obj`.
 - Instead of `getUntracked(tracked)`, read the proxy, or take `snapshot(state)`.
 
 ```js
@@ -146,24 +153,24 @@ import { trackMemo } from 'proxy-compare'
 trackMemo(tracked.obj)
 
 // v3
-import { trackKey } from 'valtio/react'
-trackKey(tracked.obj)
+import { trackWhole } from 'valtio/react'
+trackWhole(tracked.obj)
 ```
 
-proxy-memoize uses the `proxy-compare` package, so if a component depends on the identity of an object from the snapshot that a memoized function returns, directly or inside a new object, call `trackKey` on that object, such as `trackKey(result.child)`.
+proxy-memoize uses the `proxy-compare` package, so if a component depends on the identity of an object from the snapshot that a memoized function returns, directly or inside a new object, call `trackWhole` on that object, such as `trackWhole(result.child)`.
 
 ## `useSnapshot` subscribes to what a component reads
 
 A component re-renders when a value that it read from `useSnapshot` changes, as in v2. v3 subscribes to each key that the component read, so a change elsewhere in the state doesn't wake it.
 Most components behave as before. These cases differ:
 
-- **A component that reads nothing doesn't re-render.** In v2, it re-rendered on every change to the state. That includes a component that only passes on the object that `useSnapshot` returns, such as an effect dependency. Call `trackKey(useSnapshot(state))` to use it as a whole.
+- **A component that reads nothing doesn't re-render.** In v2, it re-rendered on every change to the state. That includes a component that only passes on the object that `useSnapshot` returns, such as an effect dependency. Call `trackWhole(useSnapshot(state))` to use it as a whole.
 - **Replacing an object with an equal one re-renders.** After `state.user = { name: 'Ann' }`, a component that read `tracked.user.name` re-renders, even if the name is the same. In v2, it compared the values that it read. To write only what differs, use [`applyChanges`](../api/utils/applyChanges).
 - **A key read in an event handler subscribes until the next change.** Reading `tracked.count` in a callback adds `count` to what the component re-renders for, so it can re-render once more than in v2. So does a read in a render that doesn't commit, once the component has committed. Read the proxy in callbacks, as the docs recommend.
 - **A write re-renders even if a later write sets the value back.** After `batch(() => { state.count = 1; state.count = 0 })`, a component that read `tracked.count` re-renders. In v2, it compared the values that it read.
 - **A descriptor read records whether the key is there, not its value.** `Object.getOwnPropertyDescriptor(tracked, 'count')` re-renders when `count` is added or deleted, not when its value changes. Read the value as `tracked.count`.
 - **`ref` keeps what it is given.** A value read from `useSnapshot` is the component's tracking object, so `ref(tracked.item)` stores that object, which keeps the component's tracking state in memory. So does an assignment of a value that isn't proxied, such as `state.map = tracked.map` for a `proxyMap`. Wrap `snapshot(state).item` in a box instead, as in `ref({ current: snapshot(state).item })`, so that the mark doesn't reach the later snapshots of `state`, and create a new collection from the entries of a snapshot, as the [`ref` docs](../api/advanced/ref#ref-keeps-what-it-is-given) show.
-- **Reads are kept until the object changes.** A render that only passes on an object, such as `tracked.item` as an effect dependency, uses it as a whole only if no earlier render read under it since it last changed. In v2, each render counted on its own. Call `trackKey(tracked.item)` when its identity matters.
+- **Reads are kept until the object changes.** A render that only passes on an object, such as `tracked.item` as an effect dependency, uses it as a whole only if no earlier render read under it since it last changed. In v2, each render counted on its own. Call `trackWhole(tracked.item)` when its identity matters.
 - **A frozen or sealed snapshot can't be read.** `useSnapshot` wraps the objects of a snapshot, which a frozen or sealed object doesn't allow, so a read throws a `TypeError`. In v2, the tracker copied such an object. Don't freeze or seal snapshots.
 - **A change of the prototype isn't seen.** After `state.__proto__ = { name: 'Bob' }`, a component that read an inherited `tracked.name` doesn't re-render. In v2, it compared the values that it read. Changing the prototype of a proxy, also with `Object.setPrototypeOf`, warns in development. Assign a new object instead.
 
@@ -317,7 +324,7 @@ If a `proxyMap` used an object and its proxy as two different keys, they are one
 
 **`clear` ends an iteration.** An iteration that is running when `clear` empties the collection ends there. In v2, as with a native `Map` or `Set`, it went on to visit entries added after the `clear`.
 
-**Set operations take an iterable.** `union`, `intersection`, `difference`, `symmetricDifference` and `isSupersetOf` of a `proxySet` took an object that has `forEach` but isn't iterable in v2. In v3, that throws a `TypeError`, so pass a `Set` of its values instead.
+**Set operations take a set-like.** The set methods of a `proxySet` take an object with `size`, `has` and `keys`, and read it as those of a native `Set` do. In v2, `union`, `intersection`, `difference`, `symmetricDifference` and `isSupersetOf` iterated it, so they took an array or an object with `forEach`, and read a `Map` as its entries, while `isSubsetOf` and `isDisjointFrom` called only its `has`. In v3, a `Map` counts as the set of its keys, and an object without `size`, `has` and `keys`, such as an array, throws a `TypeError`, so pass a `Set` of its values instead. To keep an object and its proxy or snapshots one member, a native `Set` or `Map` is read further than the native methods read it: when its `has` misses an object or a symbol, its keys are read, and `isSupersetOf` reads its keys even when it is larger, where the native method returns `false` at once.
 
 ## Naming in examples
 

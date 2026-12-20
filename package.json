@@ -7,6 +7,9 @@
   "types": "./dist/index.d.ts",
   "typesVersions": {
     ">=5.5": {
+      "dist/index.d.ts": [
+        "dist/index.d.ts"
+      ],
       "*": [
         "dist/*"
       ]

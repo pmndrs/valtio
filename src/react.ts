@@ -549,13 +549,17 @@ export function useSnapshot<T extends object>(proxyObject: T): Snapshot<T> {
  * object.
  *
  * Use it where the component depends on the identity of the object, such as
- * when it passes the object to a memoized function.
+ * an effect dependency, and also reads under it.
  *
  * @example
  * const tracked = useSnapshot(state)
- * const total = useMemo(() => sum(trackKey(tracked.items)), [tracked.items])
+ * const items = trackWhole(tracked.items)
+ * useEffect(() => {
+ *   save(snapshot(state).items)
+ * }, [items])
+ * return <div>{items[0].name}</div>
  */
-export function trackKey<T>(obj: T): T {
+export function trackWhole<T>(obj: T): T {
   const found = trackedNodes.get(obj as object)
   if (found) {
     recordWhole(...found)

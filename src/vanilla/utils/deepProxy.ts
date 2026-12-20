@@ -1,14 +1,18 @@
 import { isProxyObject, proxy, unstable_isRef } from '../../vanilla.js'
 import type { Unstable_Enhancer as Enhancer } from '../../vanilla.js'
-import { isProxyMap, proxyMap } from './proxyMap.js'
-import { isProxySet, proxySet } from './proxySet.js'
+import { isProxyMap, isProxySet, proxyMap, proxySet } from './collections.js'
+import { copyBuiltIn } from './deepClone.js'
 
 const isObject = (x: unknown): x is object =>
   typeof x === 'object' && x !== null
 
 /**
  * Copies `obj` deeply into proxies. A `Map` or a `proxyMap` becomes a
- * `proxyMap`, and a `Set` or a `proxySet` a `proxySet`.
+ * `proxyMap`, and a `Set` or a `proxySet` a `proxySet`. A `Date`, a
+ * `RegExp`, an `ArrayBuffer` and a typed array are copied into new ones with
+ * the same prototype, without copying their other own properties, and a
+ * typed array gets memory of its own. A `Promise`, an `Error`, a `WeakMap`, a
+ * `WeakSet`, a `DataView` and a boxed number or string are kept as they are.
  *
  * An object reached more than once, also through a cycle, becomes one proxy.
  * Objects for which `options.isRef` returns true aren't copied, by default
@@ -59,6 +63,12 @@ export function unstable_deepProxy<T>(
     const found = copies.get(value)
     if (found) {
       return found
+    }
+
+    const builtIn = copyBuiltIn(value)
+    if (builtIn) {
+      copies.set(value, builtIn)
+      return builtIn
     }
 
     if (value instanceof Set || isProxySet(value)) {

@@ -446,7 +446,7 @@ describe('proxyMap', () => {
 
   it('should throw TypeError when initial entries is not iterable', () => {
     expect(() => proxyMap(123 as any)).toThrow(
-      'proxyMap:\n\tinitial state must be iterable\n\t\ttip: structure should be [[key, value]]',
+      'proxyMap() requires an iterable as its first argument.',
     )
   })
 
@@ -1034,6 +1034,93 @@ describe('proxyMap', () => {
         ).toBeInTheDocument()
       })
     })
+  })
+})
+
+describe('proxyMap as a Map', () => {
+  it('should keep a -0 key as +0', () => {
+    expect(Object.is([...proxyMap([[-0, 'a']]).keys()][0], 0)).toBe(true)
+  })
+
+  it('should read its own entries when its methods are replaced, as a Map does', () => {
+    const map = proxyMap([[1, 'a']])
+    const none = () => [][Symbol.iterator]()
+    Object.assign(map, { entries: none, keys: none, values: none })
+    const seen: [number, string][] = []
+    map.forEach((value, key) => seen.push([key, value]))
+    expect(seen).toEqual([[1, 'a']])
+    expect([...map]).toEqual([[1, 'a']])
+  })
+
+  it('should find a stored key whose id cannot be read any more as itself, as a Map does', () => {
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {})
+    revoke()
+    const map = proxyMap<object, number>([[{}, 1]])
+    expect(map.has(revoked)).toBe(false)
+    expect(map.get(revoked)).toBe(undefined)
+    expect(map.delete(revoked)).toBe(false)
+    // its id may be read later, so it can't be stored
+    expect(() => map.set(revoked, 2)).toThrow(TypeError)
+    expect(map.size).toBe(1)
+    const later = Proxy.revocable({}, {})
+    map.set(later.proxy, 3)
+    later.revoke()
+    expect(map.has(later.proxy)).toBe(true)
+    expect(map.get(later.proxy)).toBe(3)
+    map.set(later.proxy, 4)
+    expect(map.size).toBe(2)
+    expect(map.get(later.proxy)).toBe(4)
+    expect(map.delete(later.proxy)).toBe(true)
+    expect(map.size).toBe(1)
+    // a key whose id can be read only later
+    let fails = true
+    const key = new Proxy(
+      {},
+      {
+        getOwnPropertyDescriptor(target, prop) {
+          if (fails) {
+            throw new Error('not yet')
+          }
+          return Reflect.getOwnPropertyDescriptor(target, prop)
+        },
+      },
+    )
+    expect(() => map.set(key, 5)).toThrow('not yet')
+    fails = false
+    map.set(key, 6)
+    expect(map.get(key)).toBe(6)
+    expect(map.size).toBe(2)
+  })
+
+  it('should call the forEach callback with thisArg, also one with no call of its own', () => {
+    const context = { seen: [] as string[] }
+    proxyMap([[1, 'a']]).forEach(function (this: typeof context, value) {
+      this.seen.push(value)
+    }, context)
+    expect(context.seen).toEqual(['a'])
+    const seen: string[] = []
+    const bare = Object.setPrototypeOf((value: string) => {
+      seen.push(value)
+    }, null)
+    proxyMap([[2, 'b']]).forEach(bare)
+    expect(seen).toEqual(['b'])
+  })
+
+  it('should pass the snapshot to the forEach callback of a snapshot, typed as one', () => {
+    const snap = snapshot(proxyMap([[1, 'a']]))
+    let calls = 0
+    snap.forEach((_value, _key, map) => {
+      calls++
+      expect(map).toBe(snap)
+      // @ts-expect-error - a snapshot has no set
+      expect(() => map.set(2, 'b')).toThrow()
+    })
+    expect(calls).toBe(1)
+  })
+
+  it('should refuse a forEach callback that is not a function, also when empty', () => {
+    expect(() => proxyMap().forEach(1 as any)).toThrow(TypeError)
+    expect(() => new Map().forEach(1 as any)).toThrow(TypeError)
   })
 })
 
