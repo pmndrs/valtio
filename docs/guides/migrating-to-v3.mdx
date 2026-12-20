@@ -324,7 +324,7 @@ If a `proxyMap` used an object and its proxy as two different keys, they are one
 
 **`clear` ends an iteration.** An iteration that is running when `clear` empties the collection ends there. In v2, as with a native `Map` or `Set`, it went on to visit entries added after the `clear`.
 
-**Set operations take an iterable.** `union`, `intersection`, `difference`, `symmetricDifference` and `isSupersetOf` of a `proxySet` took an object that has `forEach` but isn't iterable in v2. In v3, that throws a `TypeError`, so pass a `Set` of its values instead.
+**Set operations take a set-like.** The set methods of a `proxySet` take an object with `size`, `has` and `keys`, and read it as those of a native `Set` do. In v2, `union`, `intersection`, `difference`, `symmetricDifference` and `isSupersetOf` iterated it, so they took an array or an object with `forEach`, and read a `Map` as its entries, while `isSubsetOf` and `isDisjointFrom` called only its `has`. In v3, a `Map` counts as the set of its keys, and an object without `size`, `has` and `keys`, such as an array, throws a `TypeError`, so pass a `Set` of its values instead. To keep an object and its proxy or snapshots one member, a native `Set` or `Map` is read further than the native methods read it: when its `has` misses an object or a symbol, its keys are read, and `isSupersetOf` reads its keys even when it is larger, where the native method returns `false` at once.
 
 ## Naming in examples
 
