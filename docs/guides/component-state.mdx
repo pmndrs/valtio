@@ -6,7 +6,7 @@ description: 'Isolate component state with useState'
 
 # Component State
 
-To isolate component state for reusability, Valtio must live in the React lifecycle. You can create a `proxy` once with `useState`, and pass it with props or context. React Compiler skips a component that writes to a proxy from props or context, so write to it in a function defined outside the component.
+To isolate component state for reusability, Valtio must live in the React lifecycle. You can create a `proxy` once with `useState`, and pass it with props or context. Write to it in a function defined outside the component, as [Child Components Making Mutations](../api/basic/useSnapshot#child-components-making-mutations) explains.
 
 ```jsx
 import { createContext, useContext, useState } from 'react'

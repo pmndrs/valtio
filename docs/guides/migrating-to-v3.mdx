@@ -99,7 +99,7 @@ function Counter() {
 }
 ```
 
-React Compiler also skips a component that writes to a proxy that it receives as a prop or from a hook, such as `useContext`. Write to it in a function that you define outside the component:
+For a proxy that a component receives as a prop or from a hook, such as `useContext`, write in a function that you define outside the component, as [Child Components Making Mutations](../api/basic/useSnapshot#child-components-making-mutations) explains:
 
 ```jsx
 import { useSnapshot } from 'valtio'

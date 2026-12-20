@@ -47,7 +47,7 @@ function CounterList() {
 
 ## Optimized approach (only changed items re-render)
 
-Pass the proxy item (not snapshot) to children and let each child subscribe to its own item.
+Pass the proxy item (not snapshot) to children and let each child subscribe to its own item. The child writes to it in a function outside the component, as [Child Components Making Mutations](../api/basic/useSnapshot#child-components-making-mutations) explains.
 Do not access the entire array from the snapshot in the parent component.
 
 ```js
@@ -61,7 +61,6 @@ const state = proxy({
   ],
 })
 
-// outside the component, since React Compiler skips one that writes to a prop
 const increment = (item) => item.count++
 
 function Counter({ item }) {

@@ -4,7 +4,7 @@ title: 'How to use with context'
 
 # How to use with context
 
-To make a valtio state only live in React lifecycle, you can create a state once with `useState`, and pass it with props or context. React Compiler skips a component that writes to a proxy from props or context, so write to it in a function defined outside the component.
+To make a valtio state only live in React lifecycle, you can create a state once with `useState`, and pass it with props or context. Write to it in a function defined outside the component, as [Child Components Making Mutations](../api/basic/useSnapshot#child-components-making-mutations) explains.
 
 ## A basic pattern with context
 
