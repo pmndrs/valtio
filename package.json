@@ -97,6 +97,7 @@
   },
   "homepage": "https://github.com/pmndrs/valtio",
   "devDependencies": {
+    "@babel/core": "^7.29.0",
     "@eslint/js": "9.39.4",
     "@redux-devtools/extension": "^4.0.0",
     "@testing-library/jest-dom": "^6.9.1",
@@ -108,6 +109,7 @@
     "@vitest/coverage-v8": "^4.1.5",
     "@vitest/eslint-plugin": "^1.6.16",
     "@vitest/ui": "^4.1.5",
+    "babel-plugin-react-compiler": "^1.0.0",
     "eslint": "9.39.4",
     "eslint-import-resolver-typescript": "^4.4.4",
     "eslint-plugin-import": "^2.32.0",
