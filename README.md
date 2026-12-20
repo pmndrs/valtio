@@ -266,30 +266,6 @@ subscribe(state, () => {
 })
 ```
 
-#### `useProxy` util
-
-While the separation of proxy state and its snapshot is important,
-it's confusing for beginners.
-We have a convenient util to improve developer experience. useProxy returns an object that reads from the snapshot during render, and from the proxy state in callbacks, where you can mutate the state through it, at any depth.
-
-```js
-import { useProxy } from 'valtio/utils'
-
-const state = proxy({ count: 1 })
-
-const Component = () => {
-  // useProxy returns a special proxy that can be used both in render and callbacks
-  // The special proxy has to be used directly in a function scope. You can't destructure it outside the scope.
-  const $state = useProxy(state)
-  return (
-    <div>
-      {$state.count}
-      <button onClick={() => ++$state.count}>+1</button>
-    </div>
-  )
-}
-```
-
 #### Computed properties
 
 You can define computed properties with object getters.

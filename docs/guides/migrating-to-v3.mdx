@@ -5,7 +5,7 @@ description: 'Changes to supported environments, packaging, utilities, and notif
 
 # How to Migrate to v3 from v2
 
-Valtio v3 updates its environment requirements and package layout, removes the deprecated `watch` utility, and makes notifications synchronous.
+Valtio v3 updates its environment requirements and package layout, removes `useProxy` and the deprecated `watch` utility, and makes notifications synchronous.
 This guide explains how to update code and tooling affected by these changes.
 
 ## Requirements
@@ -35,7 +35,6 @@ The package exposes these public entry points:
 - `valtio/vanilla`
 - `valtio/vanilla/utils`
 - `valtio/react`
-- `valtio/react/utils`
 - `valtio/package.json`
 
 The previous `dist/esm` directory is gone; the package is now built with TypeScript instead of Rollup.
@@ -70,6 +69,48 @@ If your `watch` callback returned one, handle that cleanup separately.
 
 For `watch` callbacks that observe multiple proxies or change their dependencies dynamically,
 see [valtio-reactive](https://github.com/valtiojs/valtio-reactive).
+
+## Removed `useProxy`
+
+`useProxy` is no longer exported from `valtio/utils`, so `valtio/utils` doesn't import React, and `valtio/react/utils` is gone. A component wrote to the object that `useProxy` returned, and React doesn't allow a write to a value that a hook returns: React Compiler skips such a component, and the `react-hooks/immutability` lint rule reports it.
+
+Read from `useSnapshot` during render, and read and write the proxy in callbacks:
+
+```jsx
+// v2
+import { proxy } from 'valtio'
+import { useProxy } from 'valtio/utils'
+
+const state = proxy({ count: 0 })
+
+function Counter() {
+  const store = useProxy(state)
+  return <button onClick={() => ++store.count}>{store.count}</button>
+}
+
+// v3
+import { proxy, useSnapshot } from 'valtio'
+
+const state = proxy({ count: 0 })
+
+function Counter() {
+  const tracked = useSnapshot(state)
+  return <button onClick={() => ++state.count}>{tracked.count}</button>
+}
+```
+
+React Compiler also skips a component that writes to a proxy that it receives as a prop or from a hook, such as `useContext`. Write to it in a function that you define outside the component:
+
+```jsx
+import { useSnapshot } from 'valtio'
+
+const increment = (state) => ++state.count
+
+function Counter({ state }) {
+  const tracked = useSnapshot(state)
+  return <button onClick={() => increment(state)}>{tracked.count}</button>
+}
+```
 
 ## Removed `getVersion`
 
@@ -209,7 +250,7 @@ In v2, `subscribe` callbacks were batched and called once per microtask, unless 
 
 - **Callbacks run once per change.** Code that makes several changes and expects one notification should wrap them in [`batch`](../api/advanced/batch). If you prefer the v2 delivery, see the coalescing recipe in [`subscribe`](../api/advanced/subscribe#notifications-are-synchronous).
 - **Errors thrown by callbacks are rethrown in a microtask.** An assignment never throws because of a subscriber, and the other subscribers still run. Inside [`batch`](../api/advanced/batch), the errors are thrown from `batch` as an `AggregateError` instead. In v2, these errors were unhandled promise rejections; now they are uncaught errors (the `error` event, or `uncaughtException` in Node.js).
-- **The `sync` options are gone.** `useSnapshot` and `useProxy` are always synchronous, so the controlled-input caret workaround is no longer needed.
+- **The `sync` options are gone.** `useSnapshot` is always synchronous, so the controlled-input caret workaround is no longer needed.
 - **Deleting a missing key doesn't notify.** In v2, `delete state.key` notified even when `state` had no `key`.
 - **Native array methods notify once per internal change.** `splice`, `sort` and similar methods make several changes, and each one notifies, so a subscriber can see the array in between. Wrap them in `batch` to notify once, with the final array.
 - **A proxy's own callbacks run before its parents'.** When a change notifies a proxy and its parents, the callbacks subscribed to the proxy run first, then those of its ancestors, nearest first. An ancestor reached by more than one path is notified once, at its nearest distance. Ancestors at the same distance have no set order.
@@ -220,7 +261,6 @@ In v2, `subscribe` callbacks were batched and called once per microtask, unless 
 | `subscribe(state, callback, true)`              | `subscribe(state, callback)`           |
 | `subscribeKey(state, 'key', callback, true)`    | `subscribeKey(state, 'key', callback)` |
 | `useSnapshot(state, { sync: true })`            | `useSnapshot(state)`                   |
-| `useProxy(state, { sync: true })`               | `useProxy(state)`                      |
 | Several changes, one notification per microtask | `batch(() => { ... })`                 |
 
 Passing the removed arguments is a TypeScript error, and it also throws at runtime.
@@ -265,7 +305,7 @@ const unsubscribe = subscribe(state, callback)
 unsubscribe()
 ```
 
-`useSnapshot` and `useProxy` unsubscribe when the component unmounts.
+`useSnapshot` unsubscribes when the component unmounts.
 
 ## Snapshots can't go into state
 
