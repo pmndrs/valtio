@@ -441,8 +441,7 @@ const takeSnapshot = (hook: Hook, proxyObject: object): Rendered => {
   // Tracking has to write during render, here and where a read is recorded.
   // React can repeat or discard a render, which these writes allow for.
   if (hook.changed || hook.rendered?.root !== root) {
-    // A change that leaves the snapshot as it is also gets a new object, so
-    // that React commits, which removes the subscriptions that aren't in use.
+    // Also when the snapshot is the same, so that a commit prunes for a change.
     hook.rendered = { root }
     hook.changed = false
   }
@@ -453,14 +452,11 @@ const takeSnapshot = (hook: Hook, proxyObject: object): Rendered => {
   return hook.rendered!
 }
 
-// What React gets outside render once a read has changed. It only compares
-// it, and the render that follows takes the current snapshot.
-const CHANGED = {} as Rendered
-
-// Outside render, React compares the result with what the render got.
+// Outside render, React only compares the result with what the render got,
+// so a copy tells it that a read has changed.
 const getRendered = (hook: Hook): Rendered => {
   checkPending(hook)
-  return hook.changed ? CHANGED : hook.rendered!
+  return hook.changed ? { ...hook.rendered! } : hook.rendered!
 }
 
 const commit = (hook: Hook, root: Node) => {
@@ -524,7 +520,6 @@ export function useSnapshot<T extends object>(proxyObject: T): Snapshot<T> {
   }
   const [, rerender] = useReducer((n: number) => n + 1, 0)
   const [hook] = useState(() => createHook(rerender))
-  // The body writes nothing to the hook, as React asks of a render.
   let inRender = true
   const { root } = useSyncExternalStore(
     hook.subscribe,
