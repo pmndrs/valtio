@@ -571,9 +571,9 @@ describe('subscriptions', () => {
         state.items.push(1)
       })
       expect(screen.getByText('length: 101')).toBeInTheDocument()
-      // one render, which takes one snapshot, and checks that the items
-      // that it reads are the current snapshot of their proxy, which is cached
-      expect(snapshots).toBe(2)
+      // one render, which takes the snapshot twice in development, and checks
+      // that the items it reads are their proxy's current snapshot, a cached one
+      expect(snapshots).toBe(3)
     } finally {
       onSnapshot.current = undefined
     }
@@ -593,8 +593,8 @@ describe('subscriptions', () => {
       }
       render(<Component />)
       expect(screen.getByText('length: 1')).toBeInTheDocument()
-      // the snapshot of state only
-      expect(snapshots).toBe(1)
+      // the snapshot of state only, which React asks for twice in development
+      expect(snapshots).toBe(2)
     } finally {
       onSnapshot.current = undefined
     }
@@ -1158,6 +1158,84 @@ describe('subscriptions', () => {
       state.item.age++
     })
     expect(renders).toHaveBeenCalledTimes(1)
+  })
+
+  it('should render the children for an update to the same state after a key that it does not read changed', () => {
+    const state = proxy({ count: 0, other: 0 })
+    const childRender = vi.fn()
+    const Child = () => {
+      childRender()
+      return null
+    }
+    const Component = () => {
+      const [, update] = useReducer((n: number) => n, 0)
+      const tracked = useSnapshot(state)
+      return (
+        <button onClick={update}>
+          count: {tracked.count}
+          <Child />
+        </button>
+      )
+    }
+    render(<Component />)
+    fireEvent.click(screen.getByText('count: 0'))
+    expect(childRender).toHaveBeenCalledTimes(1)
+
+    act(() => {
+      state.other = 1
+    })
+    expect(childRender).toHaveBeenCalledTimes(1)
+    // The hook returns the current snapshot, which is another object now.
+    fireEvent.click(screen.getByText('count: 0'))
+    expect(childRender).toHaveBeenCalledTimes(2)
+  })
+
+  it('should render once for a write to an object that left the state, and remove the subscriptions of a late read to it', async () => {
+    const state = proxy({ obj: { x: 0, y: 0 } })
+    const oldObj = state.obj
+    const oldObjListeners = countListeners(oldObj)
+    const renderFn = vi.fn()
+    const commitFn = vi.fn()
+    const Component = () => {
+      const tracked = useSnapshot(state)
+      const [first] = useState(tracked)
+      renderFn()
+      useEffect(commitFn)
+      return (
+        <button
+          onClick={() => {
+            // a late read, on the snapshot of the object that left the state
+            void first.obj.y
+          }}
+        >
+          x: {tracked.obj.x}
+        </button>
+      )
+    }
+    render(<Component />)
+    act(() => {
+      state.obj = { x: 1, y: 1 }
+    })
+    expect(oldObjListeners()).toBe(0)
+    fireEvent.click(screen.getByText('x: 1'))
+    await act(() => Promise.resolve())
+    // x and y of the old object
+    expect(oldObjListeners()).toBe(2)
+    renderFn.mockClear()
+    commitFn.mockClear()
+
+    act(() => {
+      oldObj.y = 2
+    })
+    // React commits, though the snapshot of the state is the same one.
+    expect(renderFn).toHaveBeenCalledTimes(1)
+    expect(commitFn).toHaveBeenCalledTimes(1)
+    expect(oldObjListeners()).toBe(0)
+
+    act(() => {
+      oldObj.y = 3
+    })
+    expect(renderFn).toHaveBeenCalledTimes(1)
   })
 
   it('should remove the subscription of a key it stops reading, and every subscription on unmount', () => {

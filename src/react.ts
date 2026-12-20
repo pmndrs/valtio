@@ -45,6 +45,9 @@ type Node = {
   installedLength: number
 }
 
+// What a render gets from useSyncExternalStore: the root of its snapshot.
+type Rendered = { root: Node }
+
 type ProxySubscriptions = {
   keySubscriptions: Map<Key, () => void>
   presence: [Node, Entry][] // the reads of whether keys are there
@@ -54,20 +57,19 @@ type ProxySubscriptions = {
 }
 
 type Hook = {
-  counter: number
+  changed?: Rendered | undefined // a copy of rendered, once a read has changed
   notify?: (() => void) | undefined
   rerender: () => void
   listener: () => void
   subscribe: (notify: () => void) => () => void // for useSyncExternalStore
   nodes: WeakMap<object, Node>
-  root?: Node // of the latest render
+  rendered?: Rendered // of the latest render
   committed?: Node | undefined // of the latest commit
   installs: number
   installed: number // the installation that the subscriptions are of, or -1
   subscriptions: Map<object, ProxySubscriptions>
   dirty: Set<Node> // nodes that have entries that aren't installed
   queued?: boolean
-  stale?: boolean // the counter moved for the reads of the latest render
 }
 
 const isObject = (x: unknown): x is object =>
@@ -122,7 +124,7 @@ const isStale = (node: Node, entry: Entry): boolean => {
 }
 
 const bump = (hook: Hook) => {
-  ++hook.counter
+  hook.changed ||= { ...hook.rendered! }
   ;(hook.notify || hook.rerender)()
 }
 
@@ -375,9 +377,10 @@ const uninstall = (hook: Hook) => {
   hook.committed = undefined
 }
 
-// Moves the counter if a read that no commit installed is stale.
+// Marks the hook as changed if a read that no commit installed is stale.
 const checkPending = (hook: Hook) => {
-  if (hook.stale || (hook.root === hook.committed && !hook.dirty.size)) {
+  const { root } = hook.rendered!
+  if (hook.changed || (root === hook.committed && !hook.dirty.size)) {
     return
   }
   const seen = new Set<Node>()
@@ -407,15 +410,13 @@ const checkPending = (hook: Hook) => {
     }
     return false
   }
-  if ((hook.root && visit(hook.root)) || [...hook.dirty].some(visit)) {
-    ++hook.counter
-    hook.stale = true
+  if (visit(root) || [...hook.dirty].some(visit)) {
+    hook.changed = { ...hook.rendered! }
   }
 }
 
 const createHook = (rerender: () => void): Hook => {
   const hook: Hook = {
-    counter: 0,
     rerender,
     listener: () => bump(hook),
     subscribe: (notify) => {
@@ -436,16 +437,28 @@ const createHook = (rerender: () => void): Hook => {
 }
 
 // Each render takes the current snapshot, so that a key read for the first
-// time has its current value, also in a render that the counter didn't cause.
-const startRender = (hook: Hook, proxyObject: object): Node => {
+// time has its current value, also in a render that no change caused.
+const takeSnapshot = (hook: Hook, proxyObject: object): Rendered => {
   const root = getNode(hook, snapshot(proxyObject), proxyObject)
-  hook.root = root
-  hook.stale = false
+  // Tracking has to write during render, here and where a read is recorded.
+  // React can repeat or discard a render, which these writes allow for.
+  if (hook.changed || hook.rendered?.root !== root) {
+    // A change gets a new one for the same snapshot too, so that React commits.
+    hook.rendered = { root }
+    hook.changed = undefined
+  }
   // A reused node that no commit installs now has its reads subscribed anew.
   if (root.installedAt !== hook.installed) {
     markDirty(hook, root)
   }
-  return root
+  return hook.rendered!
+}
+
+// Outside render, React only compares the result with what the render got,
+// so a copy tells it that a read has changed.
+const getRendered = (hook: Hook): Rendered => {
+  checkPending(hook)
+  return hook.changed || hook.rendered!
 }
 
 const commit = (hook: Hook, root: Node) => {
@@ -510,32 +523,26 @@ export function useSnapshot<T extends object>(proxyObject: T): Snapshot<T> {
   const [, rerender] = useReducer((n: number) => n + 1, 0)
   const [hook] = useState(() => createHook(rerender))
   let inRender = true
-  useSyncExternalStore(
+  const { root } = useSyncExternalStore(
     hook.subscribe,
-    () => {
-      // React calls this twice during render, and wants the same result.
-      if (!inRender) {
-        checkPending(hook)
-      }
-      return hook.counter
-    },
-    () => hook.counter,
+    () => (inRender ? takeSnapshot(hook, proxyObject) : getRendered(hook)),
+    () => takeSnapshot(hook, proxyObject),
   )
   inRender = false
-  const root = startRender(hook, proxyObject)
   useLayoutEffect(() => commit(hook, root))
   // Kept while Suspense hides it, so that a write can render it again.
   useEffect(() => {
     // Fast Refresh runs the cleanup after the layout effect has installed.
     if (hook.installed === -1) {
-      commit(hook, hook.root!)
+      commit(hook, hook.rendered!.root)
     }
     return () => uninstall(hook)
   }, [hook])
-  if (process.env.NODE_ENV !== 'production') {
-    // eslint-disable-next-line react-hooks/rules-of-hooks
-    useDebugValue(root, listPaths)
-  }
+  // React Compiler skips a hook that calls a hook conditionally.
+  useDebugValue(
+    root,
+    process.env.NODE_ENV !== 'production' ? listPaths : undefined,
+  )
   return root.tracked as Snapshot<T>
 }
 
