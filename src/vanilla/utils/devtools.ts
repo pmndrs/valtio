@@ -121,10 +121,9 @@ const diffSnapshots = (
  *
  * `options.enabled` defaults to true outside production. The other options
  * go to the extension's `connect`. Only plain objects and values are
- * supported. Time travel and a dispatched object keep the nested proxies and
- * their subscribers. A dispatched object keeps the top-level keys that it
- * leaves out. Time travel removes the top-level keys added since, apart from
- * those that JSON leaves out, such as methods.
+ * supported. Time travel keeps the nested proxies and their subscribers, and
+ * removes the top-level keys added since, apart from those that JSON leaves
+ * out, such as methods.
  *
  * @example
  * import { devtools } from 'valtio/utils'
@@ -154,21 +153,22 @@ export function devtools<T extends object>(
 
   let isTimeTraveling = false
   const applyRecorded = (state: object) => {
-    if (Array.isArray(state)) {
-      applyChanges(proxyObject, state as T)
-      return
-    }
     const snap = snapshot(proxyObject) as Record<string | symbol, unknown>
     // The keys that JSON leaves out of the recorded state.
     const kept = stateKeys(snap).filter(
       (key) =>
         typeof key === 'symbol' ||
-        typeof snap[key] === 'function' ||
-        typeof snap[key] === 'symbol' ||
-        snap[key] === undefined,
+        (Array.isArray(snap)
+          ? key !== 'length' && !/^(0|[1-9]\d*)$/.test(key)
+          : typeof snap[key] === 'function' ||
+            typeof snap[key] === 'symbol' ||
+            snap[key] === undefined),
     )
     const next = Object.fromEntries(kept.map((key) => [key, snap[key]]))
-    applyChanges(proxyObject, Object.assign(next, state) as T)
+    applyChanges(
+      proxyObject,
+      Object.assign(Array.isArray(state) ? [] : {}, next, state) as T,
+    )
   }
   const connection = extension.connect({ name, ...rest })
   let prevSnap: unknown = snapshot(proxyObject)
@@ -214,12 +214,8 @@ export function devtools<T extends object>(
     if (message.type === 'ACTION' && message.payload) {
       try {
         const state = JSON.parse(message.payload)
-        const snap = snapshot(proxyObject) as object
-        // applyChanges reports subscriber errors, so they don't reach the catch.
-        applyChanges(
-          proxyObject,
-          Object.assign(Array.isArray(snap) ? snap.slice() : {}, snap, state),
-        )
+        // batchAsWrite reports subscriber errors, so they don't reach the catch.
+        batchAsWrite(() => Object.assign(proxyObject, state))
       } catch (e) {
         console.error(
           'please dispatch a serializable value that JSON.parse() and proxy() support\n',
@@ -230,15 +226,19 @@ export function devtools<T extends object>(
     if (message.type === 'DISPATCH' && message.state) {
       // Subscribers see the state once it's fully applied.
       batchAsWrite(() => {
-        if (
-          message.payload?.type === 'JUMP_TO_ACTION' ||
-          message.payload?.type === 'JUMP_TO_STATE'
-        ) {
-          applyRecorded(JSON.parse(message.state))
-          isTimeTraveling = true
+        try {
+          if (
+            message.payload?.type === 'JUMP_TO_ACTION' ||
+            message.payload?.type === 'JUMP_TO_STATE'
+          ) {
+            isTimeTraveling = true
+            applyRecorded(JSON.parse(message.state))
+          }
+        } finally {
+          // It notifies even if the state fails to apply, so the flag is
+          // consumed. A ref, so that the message isn't copied into a proxy.
+          ;(proxyObject as any)[DEVTOOLS] = ref(message)
         }
-        // A ref, so that the message isn't copied into a proxy.
-        ;(proxyObject as any)[DEVTOOLS] = ref(message)
       })
     } else if (
       message.type === 'DISPATCH' &&
@@ -253,21 +253,25 @@ export function devtools<T extends object>(
       const computedStates =
         message.payload.nextLiftedState?.computedStates || []
 
+      isTimeTraveling = true
+
       // Subscribers see only the last state, once.
       batchAsWrite(() => {
-        computedStates.forEach(({ state }: { state: any }, index: number) => {
-          const action = actions[index] || 'No action found'
+        try {
+          computedStates.forEach(({ state }: { state: any }, index: number) => {
+            const action = actions[index] || 'No action found'
 
-          applyRecorded(state)
+            applyRecorded(state)
 
-          if (index === 0) {
-            connection.init(snapshot(proxyObject))
-          } else {
-            connection.send(action, snapshot(proxyObject))
-          }
-        })
-        isTimeTraveling = true
-        ;(proxyObject as any)[DEVTOOLS] = ref(message)
+            if (index === 0) {
+              connection.init(snapshot(proxyObject))
+            } else {
+              connection.send(action, snapshot(proxyObject))
+            }
+          })
+        } finally {
+          ;(proxyObject as any)[DEVTOOLS] = ref(message)
+        }
       })
     }
   })
