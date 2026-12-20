@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { act, render } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { proxy, snapshot } from 'valtio'
@@ -33,6 +34,28 @@ describe('trackWhole', () => {
       state.obj.b += 1
     })
     expect(renderFn).toBeCalledTimes(2)
+  })
+
+  it('should run an effect that reads nothing under the object for any change under it', () => {
+    const run = (track: boolean) => {
+      const state = proxy({ items: [{ name: 'Apple' }, { name: 'Banana' }] })
+      const effectFn = vi.fn()
+      const Component = () => {
+        const tracked = useSnapshot(state)
+        const items = track ? trackWhole(tracked.items) : tracked.items
+        useEffect(() => {
+          effectFn(snapshot(state).items)
+        }, [items])
+        return <div>{items[0]!.name}</div>
+      }
+      render(<Component />)
+      act(() => {
+        state.items[1]!.name = 'Cherry'
+      })
+      return effectFn.mock.calls.length
+    }
+    expect(run(false)).toBe(1)
+    expect(run(true)).toBe(2)
   })
 
   it('should return what it is given', () => {

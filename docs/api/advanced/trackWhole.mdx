@@ -11,7 +11,7 @@ description: 'Re-render for any change under an object read from useSnapshot'
 
 ```jsx
 import { useEffect } from 'react'
-import { proxy, trackWhole, useSnapshot } from 'valtio'
+import { proxy, snapshot, trackWhole, useSnapshot } from 'valtio'
 
 const state = proxy({ items: [{ name: 'Apple' }, { name: 'Banana' }] })
 
@@ -19,13 +19,13 @@ function Items() {
   const tracked = useSnapshot(state)
   const items = trackWhole(tracked.items)
   useEffect(() => {
-    saveDraft(items)
+    saveDraft(snapshot(state).items)
   }, [items])
   return <div>First: {items[0].name}</div>
 }
 ```
 
-Use it where the component depends on the identity of an object, such as an effect dependency, and also reads under it. Here the component reads `items[0].name`, so without `trackWhole`, it re-renders only when that name changes, and the effect doesn't run after a change to `items[1]`. An object that the component only passes on, without reading under it, is used as a whole already, except for the object that `useSnapshot` returns, and an object that an earlier render read under, as [What a component re-renders for](../basic/useSnapshot#what-a-component-re-renders-for) explains.
+Use it where the component depends on the identity of an object, such as an effect dependency, and also reads under it. Here the component reads `items[0].name`, and the effect reads the items from `snapshot()`, which tracks nothing, so without `trackWhole`, the component re-renders only for what it reads, such as that name or a replacement of `items[0]`, and the effect doesn't run after a change to `items[1]`. An effect that read under `items` itself would subscribe to what it read, as reads after render do. An object that the component only passes on, without reading under it, is used as a whole already, except for the object that `useSnapshot` returns, and an object that an earlier render read under, as [What a component re-renders for](../basic/useSnapshot#what-a-component-re-renders-for) explains.
 
 - `trackWhole(useSnapshot(state))` re-renders the component for any change in the state, as v2 did for a component that read nothing.
 - A value that isn't an object read from `useSnapshot`, such as a proxy, a snapshot from `snapshot()` or a number, is returned as it is, and tracks nothing.

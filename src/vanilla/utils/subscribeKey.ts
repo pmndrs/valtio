@@ -32,6 +32,11 @@ export function subscribeKey<T extends object, K extends keyof T>(
       'subscribeKey() no longer accepts notifyInSync. It is synchronous. Use batch() to group notifications.',
     )
   }
+  if (!['string', 'symbol', 'number'].includes(typeof key)) {
+    throw new Error(
+      'subscribeKey() requires a key that is a string, a symbol or a number',
+    )
+  }
   const propertyKey =
     typeof key === 'number' ? String(key) : (key as string | symbol)
   let prevValue = proxyObject[key]

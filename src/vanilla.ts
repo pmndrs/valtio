@@ -967,19 +967,20 @@ export function subscribe<T extends object>(
       'subscribe() no longer accepts notifyInSync. It is synchronous. Use batch() to group notifications.',
     )
   }
-  const keys = options?.keys
+  // Copied once, so that the keys listened to are those checked, and a hole
+  // is checked as undefined
+  const keys = Array.isArray(options?.keys) ? [...options.keys] : options?.keys
   // An index is a string key, so a number would never match.
   if (
     keys !== undefined &&
     !(
       Array.isArray(keys) &&
-      // spread, so that a hole is checked as undefined
-      [...keys].every(
-        (key) => typeof key === 'string' || typeof key === 'symbol',
-      )
+      keys.every((key) => typeof key === 'string' || typeof key === 'symbol')
     )
   ) {
-    throw new Error('keys must be an array of strings and symbols')
+    throw new Error(
+      'subscribe() requires keys to be an array of strings and symbols',
+    )
   }
   const proxyState = getProxyState(proxyObject)
   const { buildingBlocks } = proxyState
