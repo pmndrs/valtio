@@ -208,18 +208,19 @@ describe('devtools', () => {
     expect(extension.send).toHaveBeenLastCalledWith(expect.anything(), [1, 2])
   })
 
-  it('sends the elements of a root array, not what its iterator yields', async () => {
+  it('sends the elements of a root array with its own iterator and constructor', async () => {
     const obj = proxy(
       Object.assign([1], {
         *[Symbol.iterator]() {
           yield 9
         },
+        constructor: 1,
       }),
     )
     devtools(obj, { enabled: true })
     obj.push(2)
     await vi.advanceTimersByTimeAsync(0)
-    expect(extension.send).toHaveBeenLastCalledWith(expect.anything(), [1, 2])
+    expect(JSON.stringify(extension.send.mock.lastCall?.[1])).toBe('[1,2]')
   })
 
   describe('If there is no extension installed...', () => {

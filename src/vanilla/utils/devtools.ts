@@ -214,9 +214,10 @@ export function devtools<T extends object>(
       return
     }
 
-    const sent = Array.isArray(nextSnap)
-      ? Array.prototype.slice.call(nextSnap)
-      : Object.assign({}, nextSnap)
+    const sent = Object.assign(
+      Array.isArray(nextSnap) ? new Array(nextSnap.length) : {},
+      nextSnap,
+    )
     delete (sent as Record<symbol, unknown>)[DEVTOOLS]
     connection.send(
       {
