@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import * as main from 'valtio'
 import * as react from 'valtio/react'
-import * as reactUtils from 'valtio/react/utils'
 import * as mainUtils from 'valtio/utils'
 import * as vanilla from 'valtio/vanilla'
 import * as vanillaUtils from 'valtio/vanilla/utils'
@@ -36,7 +35,6 @@ describe('entry points', () => {
 
   it('should not expose React bindings from valtio/vanilla', () => {
     expect(exportsOf(vanilla)).not.toContain('useSnapshot')
-    expect(exportsOf(vanillaUtils)).not.toContain('useProxy')
   })
 
   it('should expose the utils from valtio/vanilla/utils', () => {
@@ -53,18 +51,15 @@ describe('entry points', () => {
     ])
   })
 
-  it('should expose useSnapshot from valtio/react and useProxy from valtio/react/utils', () => {
+  it('should expose useSnapshot from valtio/react', () => {
     expect(exportsOf(react)).toEqual(['trackWhole', 'useSnapshot'])
-    expect(exportsOf(reactUtils)).toEqual(['useProxy'])
   })
 
   it('should re-export both halves from the main entry points', () => {
     expect(exportsOf(main)).toEqual(
       [...exportsOf(vanilla), ...exportsOf(react)].sort(),
     )
-    expect(exportsOf(mainUtils)).toEqual(
-      [...exportsOf(vanillaUtils), ...exportsOf(reactUtils)].sort(),
-    )
+    expect(exportsOf(mainUtils)).toEqual(exportsOf(vanillaUtils))
   })
 
   it('should work end to end through valtio/vanilla alone', () => {

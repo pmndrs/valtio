@@ -46,11 +46,6 @@
       "types@>=5.5": "./dist/react.d.ts",
       "types": "./dist/ts_version_5.5_and_above_is_required.d.ts",
       "default": "./dist/react.js"
-    },
-    "./react/utils": {
-      "types@>=5.5": "./dist/react/utils.d.ts",
-      "types": "./dist/ts_version_5.5_and_above_is_required.d.ts",
-      "default": "./dist/react/utils.js"
     }
   },
   "files": [
