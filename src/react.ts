@@ -57,7 +57,7 @@ type ProxySubscriptions = {
 }
 
 type Hook = {
-  changed?: boolean // a read has changed since the latest render
+  changed?: Rendered | undefined // a copy of rendered, once a read has changed
   notify?: (() => void) | undefined
   rerender: () => void
   listener: () => void
@@ -124,7 +124,7 @@ const isStale = (node: Node, entry: Entry): boolean => {
 }
 
 const bump = (hook: Hook) => {
-  hook.changed = true
+  hook.changed ||= { ...hook.rendered! }
   ;(hook.notify || hook.rerender)()
 }
 
@@ -410,7 +410,9 @@ const checkPending = (hook: Hook) => {
     }
     return false
   }
-  hook.changed = visit(root) || [...hook.dirty].some(visit)
+  if (visit(root) || [...hook.dirty].some(visit)) {
+    hook.changed = { ...hook.rendered! }
+  }
 }
 
 const createHook = (rerender: () => void): Hook => {
@@ -443,7 +445,7 @@ const takeSnapshot = (hook: Hook, proxyObject: object): Rendered => {
   if (hook.changed || hook.rendered?.root !== root) {
     // A change gets a new one for the same snapshot too, so that React commits.
     hook.rendered = { root }
-    hook.changed = false
+    hook.changed = undefined
   }
   // A reused node that no commit installs now has its reads subscribed anew.
   if (root.installedAt !== hook.installed) {
@@ -456,7 +458,7 @@ const takeSnapshot = (hook: Hook, proxyObject: object): Rendered => {
 // so a copy tells it that a read has changed.
 const getRendered = (hook: Hook): Rendered => {
   checkPending(hook)
-  return hook.changed ? { ...hook.rendered! } : hook.rendered!
+  return hook.changed || hook.rendered!
 }
 
 const commit = (hook: Hook, root: Node) => {
