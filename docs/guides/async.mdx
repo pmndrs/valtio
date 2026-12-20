@@ -12,12 +12,14 @@ Promises may be values in a proxied object. A promise is stored as it is, so `sn
 
 ```js
 // vanillajs example
+import { proxy, subscribe } from 'valtio'
+
 const countDiv = document.getElementById('count')
 
 const store = proxy({ count: 0 })
 
 const render = () => {
-  countDiv.innerText = String(store.count)
+  if (countDiv) countDiv.innerText = String(store.count)
 }
 render()
 subscribe(store, render)

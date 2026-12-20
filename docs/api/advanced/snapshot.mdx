@@ -7,7 +7,7 @@ description: 'Create a snapshot of current state'
 
 # `snapshot`
 
-`snapshot` takes a proxy and returns an immutable object, unwrapped from the proxy.
+`snapshot` takes a proxy and returns a read-only object, unwrapped from the proxy.
 
 Immutability is achieved by _efficiently_ deep copying the object into read-only properties (see the [Copy on Write](#copy-on-write) section for details).
 

@@ -187,8 +187,8 @@ type Enhancer = (
 ) => BuildingBlocks
 
 /**
- * The options of `proxy`, `proxyMap` and `proxySet`. `unstable_enhancers` is
- * an unstable API: see `proxy`.
+ * The options of `proxy`, `proxyMap` and `proxySet`. See `proxy` for
+ * `unstable_enhancers`.
  *
  * @example
  * const options: Unstable_ProxyOptions = { unstable_enhancers: [enhancer] }

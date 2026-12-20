@@ -119,7 +119,7 @@ function AuthorView() {
 }
 ```
 
-The two approaches differ in what re-renders. In the first, a change to a book re-renders only that book's component. In the second, what `Book` reads from `trackedBook` is recorded for `AuthorView`, so a change to a book re-renders `AuthorView` and every `Book`, or only the changed `Book` if `Book` is wrapped in `memo`.
+The two approaches differ in what re-renders for a change that only `Book` reads, such as a book's title. In the first, it re-renders only that book's component. In the second, what `Book` reads from `trackedBook` is recorded for `AuthorView`, so it re-renders `AuthorView` and every `Book`, or `AuthorView` and only the changed `Book` if `Book` is wrapped in `memo`. A change to what `AuthorView` reads itself, such as a book's `id`, re-renders `AuthorView` in both.
 
 ### Read only what you need
 

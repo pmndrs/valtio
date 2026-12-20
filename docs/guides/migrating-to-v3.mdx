@@ -296,7 +296,7 @@ state.history.push(ref(snapshot(state)))
 applyChanges(state, { ...state.history[0], history: state.history })
 ```
 
-Valtio tells a snapshot by a non-enumerable symbol key, `unstable_snapshotBrand`. `Object.keys`, a spread and `JSON.stringify` leave it out, but `Reflect.ownKeys` and `Object.getOwnPropertySymbols` list it.
+A snapshot has an own symbol key that a v2 snapshot didn't have, [`unstable_snapshotBrand`](../api/hacks/internals). It isn't enumerable, so only code that lists symbol keys, such as with `Reflect.ownKeys`, sees it.
 
 ## `ref` of a proxy that is already stored
 

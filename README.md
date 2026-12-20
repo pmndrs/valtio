@@ -270,7 +270,7 @@ subscribe(state, () => {
 
 While the separation of proxy state and its snapshot is important,
 it's confusing for beginners.
-We have a convenient util to improve developer experience. useProxy returns an object that reads from the snapshot during render, and from the proxy state elsewhere, so in callbacks you can mutate the state through it, at any depth.
+We have a convenient util to improve developer experience. useProxy returns an object that reads from the snapshot during render, and from the proxy state in callbacks, where you can mutate the state through it, at any depth.
 
 ```js
 import { useProxy } from 'valtio/utils'
@@ -328,7 +328,7 @@ state.forEach((v) => console.log(v)) // 2,3,4
 
 #### `proxyMap` util
 
-This is to create a proxy which emulate the native Map behavior. The API is the same as Map API
+This is to create a proxy which emulate the native Map behavior. The API is the same as Map API, except that `getOrInsert` and `getOrInsertComputed` aren't implemented, and throw.
 
 ```js
 import { proxyMap } from 'valtio/utils'
@@ -339,8 +339,8 @@ const state = proxyMap([
 ])
 state.set('key', 'value')
 state.delete('key')
-state.get('key') // ---> value
-state.forEach((value, key) => console.log(key, value)) // ---> "key", "value", "key2", "value2"
+state.get('key') // ---> undefined
+state.forEach((value, key) => console.log(key, value)) // ---> "key2", "value2"
 ```
 
 #### Compatibility
