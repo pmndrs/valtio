@@ -200,6 +200,14 @@ describe('devtools', () => {
     )
   })
 
+  it('sends a root array as an array', async () => {
+    const obj = proxy([1])
+    devtools(obj, { enabled: true })
+    obj.push(2)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(extension.send).toHaveBeenLastCalledWith(expect.anything(), [1, 2])
+  })
+
   describe('If there is no extension installed...', () => {
     let savedConsoleWarn: any
     beforeEach(() => {
@@ -410,6 +418,17 @@ describe('devtools', () => {
         state: JSON.stringify(state),
         payload: { type: 'JUMP_TO_STATE' },
       })
+    const importStates = (states: unknown[]) =>
+      (extensionSubscriber as (message: any) => void)({
+        type: 'DISPATCH',
+        payload: {
+          type: 'IMPORT_STATE',
+          nextLiftedState: {
+            actionsById: states.map((_, index) => String(index)),
+            computedStates: states.map((state) => ({ state })),
+          },
+        },
+      })
 
     it('removes a key added after the state that it jumps to', async () => {
       const obj = proxy<{ a: number; b?: number }>({ a: 0 })
@@ -425,9 +444,15 @@ describe('devtools', () => {
       devtools(obj, { enabled: true })
       obj.push(2)
       await vi.advanceTimersByTimeAsync(0)
-      expect(extension.send).toHaveBeenLastCalledWith(expect.anything(), [1, 2])
       jumpTo([1])
       expect([...obj]).toEqual([1])
+    })
+
+    it('shortens a root array to each imported state', () => {
+      const obj = proxy([1, 2, 3])
+      devtools(obj, { enabled: true })
+      importStates([[1], [1, 2]])
+      expect([...obj]).toEqual([1, 2])
     })
 
     it('keeps a nested proxy and its subscribers', async () => {
@@ -460,42 +485,52 @@ describe('devtools', () => {
       expect(obj.count).toBe(1)
     })
 
-    it('keeps the keys that an ACTION payload leaves out, and the nested proxies', () => {
-      const obj = proxy({ user: { name: 'a' }, n: 0 })
-      devtools(obj, { enabled: true })
-      const user = obj.user
-      ;(extensionSubscriber as (message: any) => void)({
-        type: 'ACTION',
-        payload: JSON.stringify({ user: { name: 'b' } }),
+    it('keeps the symbol keys, and the undefined and symbol values', async () => {
+      const key = Symbol()
+      const tag = Symbol()
+      const obj = proxy<Record<string | symbol, unknown>>({
+        n: 0,
+        [key]: 1,
+        tag,
+        missing: undefined,
       })
-      expect(obj.user).toBe(user)
-      expect(user.name).toBe('b')
-      expect(obj.n).toBe(0)
+      devtools(obj, { enabled: true })
+      obj.n = 1
+      await vi.advanceTimersByTimeAsync(0)
+      jumpTo({ n: 0 })
+      expect(obj[key]).toBe(1)
+      expect(obj.tag).toBe(tag)
+      expect('missing' in obj).toBe(true)
     })
 
-    it('merges an ACTION array into a root array, as Object.assign does', () => {
-      const obj = proxy([1, 2, 3])
+    it('sends the next change after a jump that fails', async () => {
+      const obj = proxy({ n: 0 })
       devtools(obj, { enabled: true })
-      ;(extensionSubscriber as (message: any) => void)({
-        type: 'ACTION',
-        payload: JSON.stringify([7]),
-      })
-      expect([...obj]).toEqual([7, 2, 3])
+      expect(() =>
+        (extensionSubscriber as (message: any) => void)({
+          type: 'DISPATCH',
+          state: 'not json',
+          payload: { type: 'JUMP_TO_STATE' },
+        }),
+      ).toThrow()
+      obj.n = 1
+      await vi.advanceTimersByTimeAsync(0)
+      expect(extension.send).toHaveBeenCalledTimes(1)
+    })
+
+    it('sends the next change after an IMPORT_STATE that fails', async () => {
+      const obj = proxy({ n: 0 })
+      devtools(obj, { enabled: true })
+      expect(() => importStates([[1]])).toThrow()
+      obj.n = 1
+      await vi.advanceTimersByTimeAsync(0)
+      expect(extension.send).toHaveBeenCalledTimes(1)
     })
 
     it('sends the next change after an IMPORT_STATE that changes nothing', async () => {
       const obj = proxy({ count: 0 })
       devtools(obj, { enabled: true })
-      ;(extensionSubscriber as (message: any) => void)({
-        type: 'DISPATCH',
-        payload: {
-          type: 'IMPORT_STATE',
-          nextLiftedState: {
-            actionsById: ['0'],
-            computedStates: [{ state: { count: 0 } }],
-          },
-        },
-      })
+      importStates([{ count: 0 }])
       await vi.advanceTimersByTimeAsync(0)
       extension.send.mockClear()
       obj.count = 1
@@ -552,6 +587,29 @@ describe('devtools', () => {
       expect(seen).toEqual([[2, 2]])
       expect(extension.init).toHaveBeenLastCalledWith({ a: 1, b: 1 })
       expect(extension.send).toHaveBeenLastCalledWith('2', { a: 2, b: 2 })
+    })
+
+    it('keeps the keys that an ACTION payload leaves out, and the nested proxies', () => {
+      const obj = proxy({ user: { name: 'a' }, n: 0 })
+      devtools(obj, { enabled: true })
+      const user = obj.user
+      ;(extensionSubscriber as (message: any) => void)({
+        type: 'ACTION',
+        payload: JSON.stringify({ user: { name: 'b' } }),
+      })
+      expect(obj.user).toBe(user)
+      expect(user.name).toBe('b')
+      expect(obj.n).toBe(0)
+    })
+
+    it('merges an ACTION array into a root array, as Object.assign does', () => {
+      const obj = proxy([1, 2, 3])
+      devtools(obj, { enabled: true })
+      ;(extensionSubscriber as (message: any) => void)({
+        type: 'ACTION',
+        payload: JSON.stringify([7]),
+      })
+      expect([...obj]).toEqual([7, 2, 3])
     })
 
     it('should not report a subscriber error as an ACTION payload error', () => {

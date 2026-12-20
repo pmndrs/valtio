@@ -1,6 +1,7 @@
 import {
   unstable_batchAsWrite as batchAsWrite,
   isProxyObject,
+  ref,
   snapshot,
   unstable_snapshotBrand as snapshotBrand,
   subscribe,
@@ -120,10 +121,10 @@ const diffSnapshots = (
  *
  * `options.enabled` defaults to true outside production. The other options
  * go to the extension's `connect`. Only plain objects and values are
- * supported. Time travel and a dispatched object change the state with
- * `applyChanges`, so the nested proxies and their subscribers stay. The
- * top-level keys that a dispatched object leaves out keep their values, and
- * so do those that JSON can't hold, such as methods, when it travels.
+ * supported. Time travel and a dispatched object keep the nested proxies and
+ * their subscribers. A dispatched object keeps the top-level keys that it
+ * leaves out. Time travel removes the top-level keys added since, apart from
+ * those that JSON leaves out, such as methods.
  *
  * @example
  * import { devtools } from 'valtio/utils'
@@ -158,10 +159,12 @@ export function devtools<T extends object>(
       return
     }
     const snap = snapshot(proxyObject) as Record<string | symbol, unknown>
+    // The keys that JSON leaves out of the recorded state.
     const kept = stateKeys(snap).filter(
       (key) =>
         typeof key === 'symbol' ||
         typeof snap[key] === 'function' ||
+        typeof snap[key] === 'symbol' ||
         snap[key] === undefined,
     )
     const next = Object.fromEntries(kept.map((key) => [key, snap[key]]))
@@ -188,10 +191,10 @@ export function devtools<T extends object>(
       return
     }
 
-    const sent: any = Array.isArray(nextSnap)
+    const sent = Array.isArray(nextSnap)
       ? [...nextSnap]
       : Object.assign({}, nextSnap)
-    delete sent[DEVTOOLS]
+    delete (sent as Record<symbol, unknown>)[DEVTOOLS]
     connection.send(
       {
         type: action,
@@ -234,7 +237,8 @@ export function devtools<T extends object>(
           applyRecorded(JSON.parse(message.state))
           isTimeTraveling = true
         }
-        ;(proxyObject as any)[DEVTOOLS] = message
+        // A ref, so that the message isn't copied into a proxy.
+        ;(proxyObject as any)[DEVTOOLS] = ref(message)
       })
     } else if (
       message.type === 'DISPATCH' &&
@@ -263,7 +267,7 @@ export function devtools<T extends object>(
           }
         })
         isTimeTraveling = true
-        ;(proxyObject as any)[DEVTOOLS] = message
+        ;(proxyObject as any)[DEVTOOLS] = ref(message)
       })
     }
   })

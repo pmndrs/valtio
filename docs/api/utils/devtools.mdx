@@ -25,6 +25,12 @@ The screenshot below shows how to use Redux DevTools to manipulate state. First 
 <img width="564" alt="image" src="https://user-images.githubusercontent.com/6372489/141134955-26e9ffce-1e2a-4c8c-a9b3-d9da739610fe.png"/>
 </details>
 
+#### Time travel
+
+Jumping to an action or a state, importing states and dispatching an object write only what differs, so the nested proxies and their subscribers stay. A jump or an import removes the top-level keys added since, and shortens a root array.
+
+The extension records each state as JSON. At the top level, the keys that JSON leaves out keep their values: symbol keys, and keys that hold a function, a symbol or `undefined`. Below the top level, they are removed. Other values come back as JSON holds them, so a `Date` becomes a string, a `proxyMap` an empty object, and an object marked with `ref` a proxy of its JSON.
+
 #### Use it with vanilla JS
 
 Valtio is not tied to React, you can use it in vanillaJS.
