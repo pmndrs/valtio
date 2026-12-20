@@ -967,9 +967,10 @@ export function subscribe<T extends object>(
       'subscribe() no longer accepts notifyInSync. It is synchronous. Use batch() to group notifications.',
     )
   }
-  // Copied once, so that the keys listened to are those checked, and a hole
-  // is checked as undefined
-  const keys = Array.isArray(options?.keys) ? [...options.keys] : options?.keys
+  // Read and copied once, so that the keys listened to are those checked, and
+  // a hole is checked as undefined
+  const optionKeys = options?.keys
+  const keys = Array.isArray(optionKeys) ? [...optionKeys] : optionKeys
   // An index is a string key, so a number would never match.
   if (
     keys !== undefined &&

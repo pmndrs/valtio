@@ -210,6 +210,22 @@ describe('subscribe with keys', () => {
     expect(callback).toBeCalledTimes(1)
   })
 
+  it('reads the keys option once', () => {
+    const state = proxy({ a: 0, b: 0 })
+    const callback = vi.fn()
+    let reads = 0
+    subscribe(state, callback, {
+      get keys() {
+        return reads++ ? ['b'] : ['a']
+      },
+    })
+    expect(reads).toBe(1)
+    state.b++
+    expect(callback).not.toBeCalled()
+    state.a++
+    expect(callback).toBeCalledTimes(1)
+  })
+
   it('listens to nothing with options that list nothing', () => {
     const state = proxy<{ a: number; b?: number }>({ a: 0 })
     const callback = vi.fn()
