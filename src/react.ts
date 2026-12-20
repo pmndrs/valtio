@@ -538,7 +538,11 @@ export function useSnapshot<T extends object>(proxyObject: T): Snapshot<T> {
     }
     return () => uninstall(hook)
   }, [hook])
-  useDebugValue(root, listPaths)
+  // React Compiler skips a hook that calls a hook conditionally.
+  useDebugValue(
+    root,
+    process.env.NODE_ENV !== 'production' ? listPaths : undefined,
+  )
   return root.tracked as Snapshot<T>
 }
 
