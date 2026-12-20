@@ -78,7 +78,10 @@ Read from `useSnapshot` during render, and read and write the proxy in callbacks
 
 ```jsx
 // v2
+import { proxy } from 'valtio'
 import { useProxy } from 'valtio/utils'
+
+const state = proxy({ count: 0 })
 
 function Counter() {
   const store = useProxy(state)
@@ -86,7 +89,9 @@ function Counter() {
 }
 
 // v3
-import { useSnapshot } from 'valtio'
+import { proxy, useSnapshot } from 'valtio'
+
+const state = proxy({ count: 0 })
 
 function Counter() {
   const tracked = useSnapshot(state)
