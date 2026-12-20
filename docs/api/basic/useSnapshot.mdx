@@ -257,7 +257,7 @@ The key has to hold a proxy while the item's component is mounted, since `useSna
 
 The list passes the item's parent, `state.todos`, and its key to the item's component, not `tracked.todos[id]`: a component that passes on an object without reading under it re-renders for every change under it, as [What a component re-renders for](#what-a-component-re-renders-for) says. With the parent as a prop, the item's component also renders again when the whole collection is replaced, also if it's wrapped in `memo`.
 
-Keys are strings or symbols, so for an array, pass the index as a string, such as `String(index)`. Remove an item from an array with `splice`, not `delete`, which leaves a hole that a list rendered by the length still renders. An index follows a position, not an item: after `splice` or `sort`, the component shows the item that is then at its index, and keeps its own state. Keep the items in an object keyed by a stable id when that state belongs to the item.
+Keys are strings or symbols, so for an array, pass the index as a string, such as `String(index)`, since `subscribe` throws for a number. Remove an item from an array with `splice`, not `delete`, which leaves a hole that a list rendered by the length still renders. An index follows a position, not an item: after `splice` or `sort`, the component shows the item that is then at its index, and keeps its own state. Keep the items in an object keyed by a stable id when that state belongs to the item.
 
 ## What a component re-renders for
 

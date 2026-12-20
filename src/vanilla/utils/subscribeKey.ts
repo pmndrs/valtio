@@ -17,6 +17,9 @@ const hasGetter = (obj: object, key: string | symbol): boolean => {
  * doesn't call it. As with `subscribe`, the callback runs synchronously. Use
  * `batch` to group writes.
  *
+ * The key is a string, a symbol or a number, such as an array index, which is
+ * turned into a string. Another value throws.
+ *
  * @example
  * import { subscribeKey } from 'valtio/utils'
  * subscribeKey(state, 'count', (v) => console.log('state.count has changed to', v))
@@ -32,7 +35,11 @@ export function subscribeKey<T extends object, K extends keyof T>(
       'subscribeKey() no longer accepts notifyInSync. It is synchronous. Use batch() to group notifications.',
     )
   }
-  if (!['string', 'symbol', 'number'].includes(typeof key)) {
+  if (
+    typeof key !== 'string' &&
+    typeof key !== 'symbol' &&
+    typeof key !== 'number'
+  ) {
     throw new Error(
       'subscribeKey() requires a key that is a string, a symbol or a number',
     )
