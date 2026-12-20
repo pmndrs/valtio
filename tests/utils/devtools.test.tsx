@@ -208,6 +208,20 @@ describe('devtools', () => {
     expect(extension.send).toHaveBeenLastCalledWith(expect.anything(), [1, 2])
   })
 
+  it('sends the elements of a root array, not what its iterator yields', async () => {
+    const obj = proxy(
+      Object.assign([1], {
+        *[Symbol.iterator]() {
+          yield 9
+        },
+      }),
+    )
+    devtools(obj, { enabled: true })
+    obj.push(2)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(extension.send).toHaveBeenLastCalledWith(expect.anything(), [1, 2])
+  })
+
   describe('If there is no extension installed...', () => {
     let savedConsoleWarn: any
     beforeEach(() => {
@@ -513,6 +527,25 @@ describe('devtools', () => {
       expect(obj.count).toBe(1)
     })
 
+    it('does not call a setter with the value that its getter recorded', async () => {
+      const set = vi.fn()
+      const obj = proxy({
+        n: 0,
+        get double() {
+          return this.n * 2
+        },
+        set double(value: number) {
+          set(value)
+        },
+      })
+      devtools(obj, { enabled: true })
+      obj.n = 1
+      await vi.advanceTimersByTimeAsync(0)
+      jumpTo({ double: 0, n: 0 })
+      expect(obj.n).toBe(0)
+      expect(set).not.toHaveBeenCalled()
+    })
+
     it('keeps the symbol keys, and the undefined and symbol values', async () => {
       const key = Symbol()
       const tag = Symbol()
@@ -557,7 +590,7 @@ describe('devtools', () => {
       expect(extension.send).toHaveBeenCalledTimes(1)
     })
 
-    it('does not send the states of an IMPORT_STATE that fails partway', async () => {
+    it('does not send the change of an IMPORT_STATE that fails partway', async () => {
       const obj = proxy({ n: 0 })
       devtools(obj, { enabled: true })
       expect(() => importStates([{ n: 1 }, [1]])).toThrow()

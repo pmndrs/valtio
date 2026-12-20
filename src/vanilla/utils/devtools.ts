@@ -150,27 +150,49 @@ export function devtools<T extends object>(
 
   let isTimeTraveling = false
   const applyRecorded = (state: unknown) => {
-    if (typeof state !== 'object' || state === null) {
-      throw new Error('devtools() can only apply a state that is an object')
+    const isArray = Array.isArray(proxyObject)
+    if (
+      typeof state !== 'object' ||
+      state === null ||
+      Array.isArray(state) !== isArray
+    ) {
+      throw new Error(
+        'devtools() can only apply a recorded object to an object, or an array to an array',
+      )
     }
     const snap = snapshot(proxyObject) as Record<string | symbol, unknown>
     // The keys that JSON would leave out of the current state.
-    const kept = stateKeys(snap).filter(
-      (key) =>
-        typeof key === 'symbol' ||
-        (Array.isArray(snap)
-          ? key !== 'length' &&
-            !(/^(0|[1-9]\d*)$/.test(key) && Number(key) < snap.length)
-          : typeof snap[key] === 'function' ||
-            typeof snap[key] === 'symbol' ||
-            snap[key] === undefined),
-    )
-    const next = Object.fromEntries(kept.map((key) => [key, snap[key]]))
+    const kept = stateKeys(snap)
+      .map((key) => [key, snap[key]] as const)
+      .filter(
+        ([key, value]) =>
+          typeof key === 'symbol' ||
+          (isArray
+            ? key !== 'length' &&
+              !(
+                /^(0|[1-9]\d*)$/.test(key) &&
+                Number(key) < (snap.length as number)
+              )
+            : typeof value === 'function' ||
+              typeof value === 'symbol' ||
+              value === undefined),
+      )
     applyChanges(
       proxyObject,
-      Object.assign(Array.isArray(state) ? [] : {}, next, state) as T,
+      Object.assign(isArray ? [] : {}, Object.fromEntries(kept), state) as T,
     )
   }
+  // Subscribers see the state once it's fully applied.
+  const batchMarked = (fn: () => void) =>
+    batchAsWrite(() => {
+      try {
+        fn()
+      } finally {
+        // A new object, so that the flag is consumed even if fn throws or
+        // changes nothing.
+        ;(proxyObject as Record<symbol, unknown>)[DEVTOOLS] = {}
+      }
+    })
   const connection = extension.connect({ name, ...rest })
   let prevSnap: unknown = snapshot(proxyObject)
   const unsubscribeState = subscribeCoalesced(proxyObject, () => {
@@ -193,7 +215,7 @@ export function devtools<T extends object>(
     }
 
     const sent = Array.isArray(nextSnap)
-      ? [...nextSnap]
+      ? Array.prototype.slice.call(nextSnap)
       : Object.assign({}, nextSnap)
     delete (sent as Record<symbol, unknown>)[DEVTOOLS]
     connection.send(
@@ -225,20 +247,13 @@ export function devtools<T extends object>(
       }
     }
     if (message.type === 'DISPATCH' && message.state) {
-      // Subscribers see the state once it's fully applied.
-      batchAsWrite(() => {
-        try {
-          if (
-            message.payload?.type === 'JUMP_TO_ACTION' ||
-            message.payload?.type === 'JUMP_TO_STATE'
-          ) {
-            isTimeTraveling = true
-            applyRecorded(JSON.parse(message.state))
-          }
-        } finally {
-          // A new object, so that the flag is consumed even if the state fails
-          // to apply or changes nothing.
-          ;(proxyObject as any)[DEVTOOLS] = {}
+      batchMarked(() => {
+        if (
+          message.payload?.type === 'JUMP_TO_ACTION' ||
+          message.payload?.type === 'JUMP_TO_STATE'
+        ) {
+          isTimeTraveling = true
+          applyRecorded(JSON.parse(message.state))
         }
       })
     } else if (
@@ -257,22 +272,18 @@ export function devtools<T extends object>(
       isTimeTraveling = true
 
       // Subscribers see only the last state, once.
-      batchAsWrite(() => {
-        try {
-          computedStates.forEach(({ state }: { state: any }, index: number) => {
-            const action = actions[index] || 'No action found'
+      batchMarked(() => {
+        computedStates.forEach(({ state }: { state: any }, index: number) => {
+          const action = actions[index] || 'No action found'
 
-            applyRecorded(state)
+          applyRecorded(state)
 
-            if (index === 0) {
-              connection.init(snapshot(proxyObject))
-            } else {
-              connection.send(action, snapshot(proxyObject))
-            }
-          })
-        } finally {
-          ;(proxyObject as any)[DEVTOOLS] = {}
-        }
+          if (index === 0) {
+            connection.init(snapshot(proxyObject))
+          } else {
+            connection.send(action, snapshot(proxyObject))
+          }
+        })
       })
     }
   })
