@@ -551,7 +551,7 @@ export function useSnapshot<T extends object>(proxyObject: T): Snapshot<T> {
  * const tracked = useSnapshot(state)
  * const items = trackWhole(tracked.items)
  * useEffect(() => {
- *   save(snapshot(state).items) // runs for any change of items
+ *   save(snapshot(state).items)
  * }, [items])
  * return <div>{items[0].name}</div>
  */
