@@ -6,8 +6,8 @@ import * as vanilla from 'valtio/vanilla'
 import * as vanillaUtils from 'valtio/vanilla/utils'
 
 // docs/how-tos/some-gotchas.mdx tells non-React users to import from
-// valtio/vanilla and valtio/vanilla/utils, and the photo-booth example does.
-// Nothing else in the suite touches those entry points.
+// valtio/vanilla, and the photo-booth example does. Nothing else in the suite
+// touches valtio/vanilla and valtio/vanilla/utils.
 //
 // These tests also run against the built CJS and ESM output, where the CJS
 // interop adds a `default` key that the sources do not have, so it is dropped

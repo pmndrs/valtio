@@ -78,12 +78,16 @@ Read from `useSnapshot` during render, and read and write the proxy in callbacks
 
 ```jsx
 // v2
+import { useProxy } from 'valtio/utils'
+
 function Counter() {
   const store = useProxy(state)
   return <button onClick={() => ++store.count}>{store.count}</button>
 }
 
 // v3
+import { useSnapshot } from 'valtio'
+
 function Counter() {
   const tracked = useSnapshot(state)
   return <button onClick={() => ++state.count}>{tracked.count}</button>
@@ -93,6 +97,8 @@ function Counter() {
 React Compiler also skips a component that writes to a proxy that it receives as a prop or from a hook, such as `useContext`. Write to it in a function that you define outside the component:
 
 ```jsx
+import { useSnapshot } from 'valtio'
+
 const increment = (state) => ++state.count
 
 function Counter({ state }) {
