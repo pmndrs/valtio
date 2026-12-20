@@ -5,7 +5,7 @@ description: 'Changes to supported environments, packaging, utilities, and notif
 
 # How to Migrate to v3 from v2
 
-Valtio v3 updates its environment requirements and package layout, removes the deprecated `watch` utility, and makes notifications synchronous.
+Valtio v3 updates its environment requirements and package layout, removes `useProxy` and the deprecated `watch` utility, and makes notifications synchronous.
 This guide explains how to update code and tooling affected by these changes.
 
 ## Requirements
@@ -72,22 +72,34 @@ see [valtio-reactive](https://github.com/valtiojs/valtio-reactive).
 
 ## Removed `useProxy`
 
-`useProxy` is no longer exported from `valtio/utils`, and `valtio/react/utils` is gone. A component that used it wrote to a value that a hook returned, which React doesn't allow: React Compiler skips such a component, and the `react-hooks/immutability` lint rule reports it.
+`useProxy` is no longer exported from `valtio/utils`, so `valtio/utils` doesn't import React, and `valtio/react/utils` is gone. A component wrote to the object that `useProxy` returned, and React doesn't allow a write to a value that a hook returns: React Compiler skips such a component, and the `react-hooks/immutability` lint rule reports it.
 
-Read from `useSnapshot` during render, and write to the proxy:
+Read from `useSnapshot` during render, and read and write the proxy in callbacks:
 
 ```jsx
-import { proxy, useSnapshot } from 'valtio'
+// v2
+function Counter() {
+  const store = useProxy(state)
+  return <button onClick={() => ++store.count}>{store.count}</button>
+}
 
-const state = proxy({ count: 0 })
-
+// v3
 function Counter() {
   const tracked = useSnapshot(state)
   return <button onClick={() => ++state.count}>{tracked.count}</button>
 }
 ```
 
-React Compiler also skips a component that writes to a proxy that it receives as a prop or from a hook, such as `useContext`. Write to it in a function that you define outside the component, such as `const increment = (state) => ++state.count`.
+React Compiler also skips a component that writes to a proxy that it receives as a prop or from a hook, such as `useContext`. Write to it in a function that you define outside the component:
+
+```jsx
+const increment = (state) => ++state.count
+
+function Counter({ state }) {
+  const tracked = useSnapshot(state)
+  return <button onClick={() => increment(state)}>{tracked.count}</button>
+}
+```
 
 ## Removed `getVersion`
 

@@ -55,7 +55,7 @@ describe('entry points', () => {
     expect(exportsOf(react)).toEqual(['trackWhole', 'useSnapshot'])
   })
 
-  it('should re-export both halves from the main entry points', () => {
+  it('should re-export valtio/vanilla and valtio/react from valtio, and valtio/vanilla/utils from valtio/utils', () => {
     expect(exportsOf(main)).toEqual(
       [...exportsOf(vanilla), ...exportsOf(react)].sort(),
     )
