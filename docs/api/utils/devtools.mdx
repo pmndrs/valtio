@@ -20,16 +20,16 @@ const unsub = devtools(state, { name: 'state name', enabled: true })
 
 <details>
   <summary>Manipulating state with Redux DevTools</summary>
-The screenshot below shows how to use Redux DevTools to manipulate state. First select the object from the instances drop down. Then type in a JSON object to dispatch. Then click "Dispatch". Notice how it changes the state. The top-level keys that it leaves out keep their values.
+The screenshot below shows how to use Redux DevTools to manipulate state. First select the object from the instances drop down. Then type in a JSON object to dispatch. Then click "Dispatch". Notice how it changes the state.
 
 <img width="564" alt="image" src="https://user-images.githubusercontent.com/6372489/141134955-26e9ffce-1e2a-4c8c-a9b3-d9da739610fe.png"/>
 </details>
 
 #### Time travel
 
-Jumping to an action or a state, or importing states, writes only what differs, so the nested proxies and their subscribers stay. It removes the top-level keys added since, and shortens a root array.
+Jumping to an action or a state, or importing states, writes only what differs, so the nested proxies and their subscribers stay. It removes the top-level keys added since that state was recorded, and shortens a root array.
 
-The extension records each state as JSON. At the top level, the keys that JSON leaves out keep their values: symbol keys, keys that hold a function, a symbol or `undefined`, and the keys of a root array that aren't indices. Below the top level, they are removed. Other values come back as JSON holds them, so a `Date` becomes a string, a `proxyMap` an empty object, and an object marked with `ref` a proxy of its JSON.
+The extension records each state as JSON. The top-level keys that JSON leaves out keep their values: symbol keys, keys that hold a function, a symbol or `undefined`, and the keys of a root array that aren't indices. Below the top level, such keys are removed. An array element that JSON can't hold becomes `null`, and other values come back as JSON holds them, so a `Date` becomes a string, a `proxyMap` an empty object, and an object marked with `ref` a proxy of its JSON. Setters aren't called with the values that getters recorded. A state with a cycle can't travel in time.
 
 #### Use it with vanilla JS
 

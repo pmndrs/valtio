@@ -1,7 +1,6 @@
 import {
   unstable_batchAsWrite as batchAsWrite,
   isProxyObject,
-  ref,
   snapshot,
   unstable_snapshotBrand as snapshotBrand,
   subscribe,
@@ -121,9 +120,7 @@ const diffSnapshots = (
  *
  * `options.enabled` defaults to true outside production. The other options
  * go to the extension's `connect`. Only plain objects and values are
- * supported. Time travel keeps the nested proxies and their subscribers, and
- * removes the top-level keys added since, apart from those that JSON leaves
- * out, such as methods.
+ * supported.
  *
  * @example
  * import { devtools } from 'valtio/utils'
@@ -152,14 +149,18 @@ export function devtools<T extends object>(
   }
 
   let isTimeTraveling = false
-  const applyRecorded = (state: object) => {
+  const applyRecorded = (state: unknown) => {
+    if (typeof state !== 'object' || state === null) {
+      throw new Error('devtools() can only apply a state that is an object')
+    }
     const snap = snapshot(proxyObject) as Record<string | symbol, unknown>
-    // The keys that JSON leaves out of the recorded state.
+    // The keys that JSON would leave out of the current state.
     const kept = stateKeys(snap).filter(
       (key) =>
         typeof key === 'symbol' ||
         (Array.isArray(snap)
-          ? key !== 'length' && !/^(0|[1-9]\d*)$/.test(key)
+          ? key !== 'length' &&
+            !(/^(0|[1-9]\d*)$/.test(key) && Number(key) < snap.length)
           : typeof snap[key] === 'function' ||
             typeof snap[key] === 'symbol' ||
             snap[key] === undefined),
@@ -235,9 +236,9 @@ export function devtools<T extends object>(
             applyRecorded(JSON.parse(message.state))
           }
         } finally {
-          // It notifies even if the state fails to apply, so the flag is
-          // consumed. A ref, so that the message isn't copied into a proxy.
-          ;(proxyObject as any)[DEVTOOLS] = ref(message)
+          // A new object, so that the flag is consumed even if the state fails
+          // to apply or changes nothing.
+          ;(proxyObject as any)[DEVTOOLS] = {}
         }
       })
     } else if (
@@ -270,7 +271,7 @@ export function devtools<T extends object>(
             }
           })
         } finally {
-          ;(proxyObject as any)[DEVTOOLS] = ref(message)
+          ;(proxyObject as any)[DEVTOOLS] = {}
         }
       })
     }

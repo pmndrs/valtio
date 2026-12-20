@@ -449,7 +449,14 @@ describe('devtools', () => {
     })
 
     it('keeps the keys of a root array that JSON leaves out', async () => {
-      const obj = proxy(Object.assign([1], { selected: 0, label: () => 'x' }))
+      const obj = proxy(
+        Object.assign([1], {
+          selected: 0,
+          label: () => 'x',
+          // not an index, since it is not below 2 ** 32 - 1
+          '4294967295': 'kept',
+        }),
+      )
       devtools(obj, { enabled: true })
       obj.push(2)
       await vi.advanceTimersByTimeAsync(0)
@@ -457,13 +464,23 @@ describe('devtools', () => {
       expect([...obj]).toEqual([1])
       expect(obj.selected).toBe(0)
       expect(obj.label()).toBe('x')
+      expect(obj['4294967295']).toBe('kept')
     })
 
     it('shortens a root array to each imported state', () => {
       const obj = proxy([1, 2, 3])
       devtools(obj, { enabled: true })
       importStates([[1], [1, 2]])
+      expect(extension.init).toHaveBeenLastCalledWith([1])
+      expect(extension.send).toHaveBeenLastCalledWith('1', [1, 2])
       expect([...obj]).toEqual([1, 2])
+    })
+
+    it('throws for an imported state that is not an object, and keeps the state', () => {
+      const obj = proxy({ n: 0 })
+      devtools(obj, { enabled: true })
+      expect(() => importStates([5])).toThrow()
+      expect(obj.n).toBe(0)
     })
 
     it('keeps a nested proxy and its subscribers', async () => {

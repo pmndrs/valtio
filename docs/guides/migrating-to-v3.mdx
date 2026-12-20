@@ -295,7 +295,7 @@ To be called only for some keys of a proxy, or for keys being added or removed, 
 
 ## Time travel in `devtools`
 
-Jumping to an action or a state, or importing states, keeps the nested proxies, removes the top-level keys added since and shortens a root array, as [Time travel](../api/utils/devtools#time-travel) describes. In v2, it assigned each top-level key with `Object.assign`, which replaced the nested proxies, left the keys added since, and kept the length of a root array.
+In v2, jumping to an action or a state, or importing states, assigned each top-level key with `Object.assign`. That replaced the nested proxies, left the keys added since the state was recorded, and kept the length of a root array. [Time travel](../api/utils/devtools#time-travel) describes what it does in v3.
 
 A root array is sent to the extension as an array. In v2, it was sent as an object.
 
