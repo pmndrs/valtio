@@ -264,6 +264,7 @@ export function getDocsNav(): NavigationTree {
       ],
       Utils: [
         pages['subscribeKey'],
+        pages['applyChanges'],
         pages['devtools'],
         pages['derive'],
         pages['proxyWithHistory'],

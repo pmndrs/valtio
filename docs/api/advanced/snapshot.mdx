@@ -7,13 +7,13 @@ description: 'Create a snapshot of current state'
 
 # `snapshot`
 
-`snapshot` takes a proxy and returns an immutable object, unwrapped from the proxy.
+`snapshot` takes a proxy and returns a read-only object, unwrapped from the proxy.
 
 Immutability is achieved by _efficiently_ deep copying the object into read-only properties (see the [Copy on Write](#copy-on-write) section for details).
 
 Briefly, in sequential `snapshot` calls, when the values in the proxy have not changed, the previous snapshot's object reference is returned. This allows for shallow comparison in render functions, preventing spurious renders.
 
-Snapshots also throw promises, making them work with React Suspense.
+A promise in the state stays a promise in the snapshot. To suspend a component until it settles, pass it to React's `use`, as [`async`](../../guides/async) shows.
 
 ```js
 import { proxy, snapshot } from 'valtio'
@@ -131,7 +131,7 @@ state.draft = deepClone(snapshot(state).saved)
 
 ## Vanilla JavaScript
 
-In VanillaJS, `snapshot` is not necessary to access proxied object values, inside or outside of subscribe. However, it is useful, for example, to keep a serializable list of un-proxied objects or check if objects have changed. It also resolves promises.
+In VanillaJS, `snapshot` is not necessary to access proxied object values, inside or outside of subscribe. However, it is useful, for example, to keep a serializable list of un-proxied objects or check if objects have changed.
 
 <br />
 

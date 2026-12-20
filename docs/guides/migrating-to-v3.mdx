@@ -227,7 +227,7 @@ Passing the removed arguments is a TypeScript error, and it also throws at runti
 
 ## Ops are removed
 
-`subscribe` callbacks are called with no arguments, and `unstable_enableOp` is no longer exported. In v2, after `unstable_enableOp()`, a callback received a list of changes, each such as `['set', ['user', 'name'], 'Ann', 'Bob']`.
+`subscribe` callbacks are called with no arguments, and `unstable_enableOp` and the `INTERNAL_Op` type are no longer exported. In v2, after `unstable_enableOp()`, a callback received a list of changes, each such as `['set', ['user', 'name'], 'Ann', 'Bob']`.
 
 To find out what changed, subscribe to each object you follow, and compare it with what you saw before, for example with a snapshot:
 
@@ -292,9 +292,11 @@ state.selected = deepClone(tracked.items[0])
 // v3: or keep it as is
 state.history.push(ref(snapshot(state)))
 
-// v3: or go back to it
-applyChanges(state, state.history[0])
+// v3: or go back to it, keeping the history
+applyChanges(state, { ...state.history[0], history: state.history })
 ```
+
+A snapshot has an own symbol key that a v2 snapshot didn't have, [`unstable_snapshotBrand`](../api/hacks/internals). It isn't enumerable, so `Object.keys`, a spread and `JSON.stringify` leave it out, but `Reflect.ownKeys` lists it.
 
 ## `ref` of a proxy that is already stored
 

@@ -275,6 +275,9 @@ type ProxyMap<K, V> = Map<K, V> & {
 
 /**
  * Returns whether `obj` is a `proxyMap`. A snapshot of one isn't.
+ *
+ * @example
+ * isProxyMap(proxyMap()) // true
  */
 export function isProxyMap(obj: object): boolean {
   return isProxyCollection(obj, 'Map')
@@ -287,6 +290,7 @@ export function isProxyMap(obj: object): boolean {
  * A key is stored as it is, and an object key is found by the object, by its
  * proxy and by its snapshots. A value is stored as `proxy` stores it. A
  * snapshot reads as a `Map`, and its `set`, `delete` and `clear` throw.
+ * `getOrInsert` and `getOrInsertComputed` aren't implemented, and throw.
  *
  * `options.unstable_enhancers` is an unstable API, as for `proxy`: the
  * enhancers of the collection and of the objects in it.
@@ -403,6 +407,9 @@ type InternalProxySet<T> = SetWithMethods<T> & {
 
 /**
  * Returns whether `obj` is a `proxySet`. A snapshot of one isn't.
+ *
+ * @example
+ * isProxySet(proxySet()) // true
  */
 export function isProxySet(obj: object): boolean {
   return isProxyCollection(obj, 'Set')

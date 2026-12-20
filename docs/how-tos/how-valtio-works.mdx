@@ -139,7 +139,7 @@ const MyComponent = () => {
 valtio has two kinds of proxies, for write and read. We intentionally separate them for hooks and concurrent react.
 
 `proxy()` creates a proxy object to detect mutation, "proxy for write"
-`snapshot()` creates an immutable object from the proxy object
+`snapshot()` creates a read-only object from the proxy object
 `useSnapshot()` wraps the snapshot object again with another proxy to detect property access, "proxy for read"
 
 ### snapshot creation is optimized
@@ -156,7 +156,7 @@ snap1.b === snap2.b // this is `true`, it doesn't create a new snapshot because 
 
 ### Some notes about valtio implementation in deep
 
-valtio's proxy has only one goal: create an immutable snapshot object
+valtio's proxy has only one goal: create a read-only snapshot object
 
 some design principles:
 
@@ -175,5 +175,4 @@ some notes about the implementation:
 some notes about promise handling:
 
 1. proxy can have a promise but does nothing
-2. when creating a snapshot, it will store the resolved value
-3. if it's not resolved, a special object will throw a promise/error
+2. a snapshot holds the same promise, which React's `use` can suspend on
