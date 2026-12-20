@@ -121,7 +121,7 @@ function AuthorView() {
 
 The two approaches differ in what re-renders for a change that only `Book` reads, such as a book's title. In the first, it re-renders only that book's component. In the second, what `Book` reads from `trackedBook` is recorded for `AuthorView`, so it re-renders `AuthorView` and every `Book`, or `AuthorView` and only the changed `Book` if `Book` is wrapped in `memo`. A change to what `AuthorView` reads itself, such as a book's `id`, re-renders `AuthorView` in both.
 
-React Compiler skips a component that assigns to a proxy that it receives as a prop or from a hook, such as `useContext`. Call a method of the proxy, as `BookView` does, or write in a function defined outside the component, such as `const toggle = (todo) => { todo.done = !todo.done }`.
+React Compiler skips a component that assigns to, or deletes a key of, a proxy that it receives as a prop or from a hook, such as `useContext`. Call a method of the proxy, as `BookView` does, or write in a function defined outside the component, such as `const toggle = (todo) => { todo.done = !todo.done }`.
 
 ### Read only what you need
 
