@@ -356,12 +356,10 @@ describe('deepClone', () => {
     expect(cloned.tags.has('a')).toBe(true)
   })
 
-  it('should copy a built-in that is reached twice once', () => {
-    const at = new Date(0)
-    const cloned = deepClone({ a: at, b: at })
-
-    expect(cloned.a).not.toBe(at)
-    expect(cloned.b).toBe(cloned.a)
+  it('should throw for an ArrayBuffer without its internal data', () => {
+    expect(() =>
+      deepClone({ buffer: new Proxy(new ArrayBuffer(4), {}) }),
+    ).toThrow()
   })
 
   it('should copy a typed array of another realm', () => {

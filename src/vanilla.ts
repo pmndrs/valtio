@@ -406,7 +406,7 @@ const initializeProxyDefault: BuildingBlocks['initializeProxy'] = (
 ) => {
   // Cleared first, so that a cycle of failed proxies doesn't retry forever.
   proxyState.initializeFailed = false
-  const { target, proxy: proxyObject, children } = proxyState
+  const { target, proxy: proxyObject } = proxyState
   try {
     Reflect.ownKeys(target).forEach((key) => {
       const desc = Reflect.getOwnPropertyDescriptor(target, key)
@@ -414,8 +414,10 @@ const initializeProxyDefault: BuildingBlocks['initializeProxy'] = (
         if (desc.writable) {
           // Ignored, so that a Proxy object that refuses a write doesn't throw.
           Reflect.set(proxyObject, key, Reflect.get(target, key))
-        } else if (!children.has(key)) {
-          // A read-only key can't be written, so its proxy is linked as it is.
+        } else {
+          // A read-only key can't be written, so its proxy is linked as it is,
+          // also in place of the one that a failed try linked.
+          buildingBlocks.removeChild(buildingBlocks, proxyState, key)
           buildingBlocks.addChild(buildingBlocks, proxyState, key, desc.value)
         }
       }
@@ -746,21 +748,6 @@ const heldChanged = (
   return prev.get !== next.get || prev.set !== next.set
 }
 
-const linksElsewhere = (
-  proxyState: ProxyState,
-  key: string | symbol,
-  value: unknown,
-): boolean => {
-  if (isObject(value)) {
-    for (const [otherKey, [childState]] of proxyState.children) {
-      if (otherKey !== key && childState.proxy === value) {
-        return true
-      }
-    }
-  }
-  return false
-}
-
 const setTrap = (
   target: object,
   key: string | symbol,
@@ -801,16 +788,13 @@ const setTrap = (
   ) {
     return !refusesSet(target, key, value)
   }
-  // A setter can store the value under another key, which links it there.
-  const linkedBefore =
-    (prevDesc ? !('value' in prevDesc) : hasPrev) &&
-    linksElsewhere(proxyState, key, nextValue)
-  const result = Reflect.set(target, key, nextValue, receiver)
-  const nextDesc = Reflect.getOwnPropertyDescriptor(target, key)
-  // A failed write can change the key, as a shorter length can.
+  // A write to an heir lands on the heir, which the proxy doesn't hold.
   const toHeir =
     receiver !== proxyState.proxy &&
     Object.prototype.isPrototypeOf.call(proxyState.proxy, receiver)
+  const result = Reflect.set(target, key, nextValue, receiver)
+  const nextDesc = Reflect.getOwnPropertyDescriptor(target, key)
+  // A failed write can change the key, as a shorter length can.
   const held = (result && !toHeir) || heldChanged(prevDesc, nextDesc)
   // While initializing, the value that the key keeps is linked even if the
   // object refuses the write.
@@ -823,9 +807,7 @@ const setTrap = (
       nextDesc && 'value' in nextDesc
         ? nextDesc.value
         : // what an own setter took, or an inherited one if the key is there
-          result &&
-            (nextDesc || Reflect.has(target, key)) &&
-            (linkedBefore || !linksElsewhere(proxyState, key, nextValue))
+          result && (nextDesc || Reflect.has(target, key))
           ? nextValue
           : undefined,
     )

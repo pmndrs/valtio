@@ -39,6 +39,9 @@ const typedArrayTag: (this: object) => string | undefined =
   )!.get!
 
 const getTime = Date.prototype.getTime
+// Reads the internal data, so it throws for an object that isn't a buffer.
+const byteLengthOfBuffer: (this: object) => number =
+  Reflect.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')!.get!
 const forEachOfMap = Map.prototype.forEach
 const forEachOfSet = Set.prototype.forEach
 
@@ -60,7 +63,11 @@ export const copyBuiltIn = (x: object): object | undefined => {
     : x instanceof RegExp
       ? withProto(new RegExp(x), x)
       : x instanceof ArrayBuffer
-        ? withProto(new Uint8Array(new Uint8Array(x)).buffer, x)
+        ? withProto(
+            new Uint8Array(new Uint8Array(x, 0, byteLengthOfBuffer.call(x)))
+              .buffer,
+            x,
+          )
         : typedArray
           ? withProto(new typedArrays[typedArray]!(x), x)
           : x instanceof WeakMap ||

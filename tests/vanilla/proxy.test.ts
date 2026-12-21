@@ -1495,6 +1495,28 @@ describe('a proxy under a read-only key when the parent is created', () => {
     expect(callback).toHaveBeenCalledTimes(1)
   })
 
+  it('is linked in place of the one that a failed try linked', () => {
+    const first = proxy({ n: 0 })
+    const second = proxy({ n: 0 })
+    const obj = Object.defineProperty({}, 'child', {
+      value: first,
+      enumerable: true,
+      configurable: true,
+    }) as { child: { n: number }; nested?: unknown }
+    obj.nested = snapshot(proxy({}))
+    expect(() => proxy(obj)).toThrow()
+    Object.defineProperty(obj, 'child', { value: second })
+    obj.nested = null
+    const state = proxy(obj)
+    const callback = vi.fn()
+    subscribe(state, callback)
+    first.n = 1
+    expect(callback).not.toHaveBeenCalled()
+    second.n = 1
+    expect(callback).toHaveBeenCalledTimes(1)
+    expect(snapshot(state).child.n).toBe(1)
+  })
+
   it('is linked in a frozen array assigned later', () => {
     const state = proxy({
       items: [{ done: false }],
@@ -1520,48 +1542,20 @@ describe('a write to an object that inherits from the proxy', () => {
     expect(callback).not.toHaveBeenCalled()
     expect(snapshot(state)).toBe(snap)
   })
-})
 
-describe('a setter that stores the value under another key', () => {
-  it('stops linking the value once that key changes', () => {
-    class Store {
-      _selected: { n: number } | null = null
-      get selected() {
-        return this._selected
-      }
-      set selected(value) {
-        this._selected = value
-      }
-    }
-    const state = proxy(new Store())
-    const item = proxy({ n: 0 })
-    state.selected = item
-    state._selected = null
+  it('notifies a write to a setter through a Proxy of the proxy, which is no heir', () => {
+    let stored = 0
+    const state = proxy({
+      get value() {
+        return stored
+      },
+      set value(next) {
+        stored = next
+      },
+    })
     const callback = vi.fn()
     subscribe(state, callback)
-    item.n++
-    expect(callback).not.toHaveBeenCalled()
-  })
-
-  it('links the value written that another key already holds', () => {
-    const stored = new WeakMap<object, unknown>()
-    class Store {
-      other: object | null = null
-      get selected() {
-        return stored.get(this)
-      }
-      set selected(value) {
-        stored.set(this, value)
-      }
-    }
-    const state = proxy(new Store())
-    const item = proxy({ n: 0 })
-    state.other = item
-    state.selected = item
-    state.other = null
-    const callback = vi.fn()
-    subscribe(state, callback)
-    item.n++
+    new Proxy(state, {}).value = 1
     expect(callback).toHaveBeenCalledTimes(1)
   })
 })

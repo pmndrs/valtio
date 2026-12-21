@@ -21,7 +21,7 @@ by `snapshot(state)`.
 
 ### Read from snapshots in render, use the proxy in callbacks
 
-Snapshots are read-only to render the JSX from their consistent view of the data. The object that `useSnapshot` returns, and every snapshot object read from it, refuses writes, so assigning or deleting a key throws a `TypeError` in strict mode code, such as a module.
+Snapshots are read-only to render the JSX from their consistent view of the data. The object that `useSnapshot` returns, and the snapshot of each proxy read from it, refuse an assignment and a delete, which throw a `TypeError` in strict mode code, such as a module. Every caller shares a snapshot, so don't change it in other ways either, such as with `Object.defineProperty`, or a snapshot stored in the state.
 
 Mutations, and also any reads in callbacks that make mutations, need to be made via the proxy, so that the callback reads & writes the latest value.
 
@@ -271,7 +271,7 @@ A component re-renders when something that it read from the tracked snapshot cha
 - **A getter**: when something that it reads through `this` changes. The getter runs on each read.
 - **Nothing**: a component that reads nothing doesn't re-render for the state.
 
-A read made after rendering, such as in an event handler, also subscribes, until the next change. So does a read in a render that doesn't commit, such as one that suspends, once the component has committed. When `Activity` hides the component and shows it again, only the reads of its committed render subscribe again, so after that, a change to a key that only a suspended render read doesn't render it again, and it waits for the promise that it threw to settle. A component that suspends before its first commit subscribes to nothing, as in v2, and renders again when the promise that it threw settles. Read the proxy in callbacks.
+A read made after rendering, such as in an event handler, also subscribes, until the next change. So does a read in a render that doesn't commit, such as one that suspends, once the component has committed. A component that suspends before its first commit subscribes to nothing, as in v2, and renders again when the promise that it threw settles. Read the proxy in callbacks.
 
 Don't freeze or seal a snapshot that `useSnapshot` reads. It wraps the objects of the snapshot to see what a component reads, which a frozen or sealed object doesn't allow, so a read throws a `TypeError`.
 
