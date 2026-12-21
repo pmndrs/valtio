@@ -57,27 +57,31 @@ const typedArrays = globalThis as unknown as Record<
 // A built-in can't be copied by its keys. The caller copies a Map and a Set.
 export const copyBuiltIn = (x: object): object | undefined => {
   const typedArray = typedArrayTag.call(x)
-  return x instanceof Date
-    ? withProto(new Date(getTime.call(x)), x)
-    : x instanceof RegExp
-      ? withProto(new RegExp(x), x)
-      : x instanceof ArrayBuffer
-        ? withProto(
-            new Uint8Array(new Uint8Array(x, 0, byteLengthOfBuffer.call(x)))
-              .buffer,
-            x,
-          )
-        : typedArray
-          ? withProto(new typedArrays[typedArray]!(x), x)
-          : x instanceof WeakMap ||
-              x instanceof WeakSet ||
-              x instanceof Error ||
-              x instanceof Number ||
-              x instanceof String ||
-              x instanceof DataView ||
-              x instanceof Promise
-            ? x
-            : undefined
+  if (x instanceof Date) {
+    return withProto(new Date(getTime.call(x)), x)
+  }
+  if (x instanceof RegExp) {
+    return withProto(new RegExp(x), x)
+  }
+  if (x instanceof ArrayBuffer) {
+    const bytes = new Uint8Array(x, 0, byteLengthOfBuffer.call(x))
+    return withProto(new Uint8Array(bytes).buffer, x)
+  }
+  if (typedArray) {
+    return withProto(new typedArrays[typedArray]!(x), x)
+  }
+  if (
+    x instanceof WeakMap ||
+    x instanceof WeakSet ||
+    x instanceof Error ||
+    x instanceof Number ||
+    x instanceof String ||
+    x instanceof DataView ||
+    x instanceof Promise
+  ) {
+    return x
+  }
+  return undefined
 }
 
 /**
