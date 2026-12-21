@@ -126,6 +126,9 @@ const createCollection = <T extends Collection, I>(
   return Object.seal(proxy(collection, options))
 }
 
+const hasEntry = (collection: Collection, key: unknown): boolean =>
+  collection.lookup[idIn(collection, key)] !== undefined
+
 const addEntry = (
   collection: Collection,
   id: string | symbol,
@@ -303,7 +306,7 @@ export function proxyMap<K, V>(
       return slot === undefined ? undefined : this.data[slot]
     },
     has(key: K) {
-      return this.lookup[idIn(this, key)] !== undefined
+      return hasEntry(this, key)
     },
     set(key: K, value: V) {
       assertProxy(this)
@@ -407,9 +410,6 @@ function* membersOf<T>(set: InternalProxySet<T>): Generator<T> {
     yield set.data[slot]!
   }
 }
-
-const hasMember = (set: InternalProxySet<unknown>, value: unknown): boolean =>
-  set.lookup[idIn(set, value)] !== undefined
 
 const addMember = <T>(set: InternalProxySet<T>, value: T): void => {
   const id = idIn(set, value, true)
@@ -582,7 +582,7 @@ export function proxySet<T>(
       return this.lookup.size
     },
     has(value: T) {
-      return hasMember(this, value)
+      return hasEntry(this, value)
     },
     add(value: T) {
       assertProxy(this)
@@ -633,7 +633,7 @@ export function proxySet<T>(
         }
       } else {
         for (const value of otherSet.keys()) {
-          if (hasMember(this, value)) {
+          if (hasEntry(this, value)) {
             result.add(value)
           }
         }
@@ -695,7 +695,7 @@ export function proxySet<T>(
       }
       for (const value of otherKeys) {
         const key = keyOf(value)
-        if (hasMember(this, value)) {
+        if (hasEntry(this, value)) {
           kept.delete(key)
         } else if (!kept.has(key)) {
           kept.set(key, value)
@@ -726,7 +726,7 @@ export function proxySet<T>(
         return false
       }
       for (const value of otherSet.keys()) {
-        if (!hasMember(this, value)) {
+        if (!hasEntry(this, value)) {
           return false
         }
       }
@@ -742,7 +742,7 @@ export function proxySet<T>(
         }
       } else {
         for (const value of otherSet.keys()) {
-          if (hasMember(this, value)) {
+          if (hasEntry(this, value)) {
             return false
           }
         }
