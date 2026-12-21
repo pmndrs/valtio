@@ -636,11 +636,9 @@ describe('applyChanges with a snapshot', () => {
     state.selected = state.items[0]!
     const snap = snapshot(state)
 
-    // the same key now holds the other item
     state.selected = state.items[1]!
     applyChanges(state, snap)
     expect(snapshot(state)).toEqual(snap)
-    // the other item is not written
     expect(state.items[1]!.name).toBe('b')
     expect(state.selected).not.toBe(state.items[1])
   })

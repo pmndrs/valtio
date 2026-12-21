@@ -140,7 +140,6 @@ describe('unstable_enhancers', () => {
   })
 
   it('replaces objectIs for the proxies of a call, nested ones too, and not for others', () => {
-    // a write that is equal ignoring case changes nothing
     const caseless: Enhancer = (blocks) => ({
       ...blocks,
       objectIs: (buildingBlocks, a, b) =>
@@ -630,7 +629,6 @@ describe('unstable_enhancers', () => {
   })
 
   it('delivers a write made by a key listener after the walk of the write that ran it', () => {
-    // a key listener that copies a to b, added through the block
     const echo: Enhancer = (blocks) => ({
       ...blocks,
       createProxy: (buildingBlocks, object) => {
