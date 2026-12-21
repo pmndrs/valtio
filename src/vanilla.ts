@@ -299,7 +299,7 @@ const deliver = (): unknown[] => {
   const errors: unknown[] = []
   batchState.delivering = true
   try {
-    // Every subscription runs for a write before any runs for a later write.
+    // A callback's write is delivered in the next round, so this round runs first.
     while (batchState.pending.size) {
       const round = batchState.pending
       batchState.pending = new Set()
