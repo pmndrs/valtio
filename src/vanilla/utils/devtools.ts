@@ -159,7 +159,7 @@ export function devtools<T extends object>(
       )
     }
     const snap = snapshot(proxyObject) as Record<string | symbol, unknown>
-    // The keys that JSON would leave out of the current state. Each value is
+    // The keys that JSON may leave out of the current state. Each value is
     // read from the descriptor, so that a getter doesn't run.
     const kept = stateKeys(snap)
       .map(
@@ -184,12 +184,7 @@ export function devtools<T extends object>(
       )
     applyChanges(
       proxyObject,
-      Object.assign(
-        // `Object.assign` leaves out `length`, which trailing holes need.
-        isArray ? new Array((state as unknown[]).length) : {},
-        Object.fromEntries(kept),
-        state,
-      ) as T,
+      Object.assign(isArray ? [] : {}, Object.fromEntries(kept), state) as T,
     )
   }
   // Subscribers see the state once it's fully applied.

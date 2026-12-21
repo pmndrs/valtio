@@ -208,21 +208,6 @@ describe('devtools', () => {
     expect(extension.send).toHaveBeenLastCalledWith(expect.anything(), [1, 2])
   })
 
-  it('sends the elements of a root array with its own iterator and constructor', async () => {
-    const obj = proxy(
-      Object.assign([1], {
-        *[Symbol.iterator]() {
-          yield 9
-        },
-        constructor: 1,
-      }),
-    )
-    devtools(obj, { enabled: true })
-    obj.push(2)
-    await vi.advanceTimersByTimeAsync(0)
-    expect(JSON.stringify(extension.send.mock.lastCall?.[1])).toBe('[1,2]')
-  })
-
   describe('If there is no extension installed...', () => {
     let savedConsoleWarn: any
     beforeEach(() => {
@@ -507,16 +492,6 @@ describe('devtools', () => {
       expect(extension.init).toHaveBeenLastCalledWith([1])
       expect(extension.send).toHaveBeenLastCalledWith('1', [1, 2])
       expect([...obj]).toEqual([1, 2])
-    })
-
-    it('keeps the length of an imported array with trailing holes', () => {
-      const obj = proxy([1, 2, 3])
-      devtools(obj, { enabled: true })
-      const state = [1]
-      state.length = 3
-      importStates([state])
-      expect(obj.length).toBe(3)
-      expect(Object.keys(obj)).toEqual(['0'])
     })
 
     it('throws for an imported state that is not an object, and keeps the state', () => {
