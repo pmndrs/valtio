@@ -62,13 +62,14 @@ type Hook = {
   installed: number
   subscriptions: Map<object, ProxySubscriptions>
   dirty: Set<Node>
+  queued?: boolean
 }
 
 const isObject = (x: unknown): x is object =>
   typeof x === 'object' && x !== null
 
-// The state can hold another snapshot's brand, which the keys leave out.
-const ownKeysOf = (x: object): Key[] =>
+// The brand of a snapshot, also one copied into the state, isn't data.
+const ownKeysOf = (x: object) =>
   Reflect.ownKeys(x).filter((key) => key !== snapshotBrand)
 
 const GETTER = Symbol()
@@ -122,8 +123,11 @@ const bump = (hook: Hook) => {
 // After a commit, a late read is subscribed and checked in a microtask.
 const markDirty = (hook: Hook, node: Node) => {
   if (hook.installed !== -1) {
-    if (!hook.dirty.size) {
+    hook.dirty.add(node)
+    if (!hook.queued) {
+      hook.queued = true
       queueMicrotask(() => {
+        hook.queued = false
         if (
           hook.installed !== -1 &&
           hook.dirty.size &&
@@ -133,7 +137,6 @@ const markDirty = (hook: Hook, node: Node) => {
         }
       })
     }
-    hook.dirty.add(node)
   }
 }
 

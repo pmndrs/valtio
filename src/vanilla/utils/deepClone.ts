@@ -56,7 +56,6 @@ const typedArrays = globalThis as unknown as Record<
 
 // A built-in can't be copied by its keys. The caller copies a Map and a Set.
 export const copyBuiltIn = (x: object): object | undefined => {
-  const typedArray = typedArrayTag.call(x)
   if (x instanceof Date) {
     return withProto(new Date(getTime.call(x)), x)
   }
@@ -67,6 +66,7 @@ export const copyBuiltIn = (x: object): object | undefined => {
     const bytes = new Uint8Array(x, 0, byteLengthOfBuffer.call(x))
     return withProto(new Uint8Array(bytes).buffer, x)
   }
+  const typedArray = typedArrayTag.call(x)
   if (typedArray) {
     return withProto(new typedArrays[typedArray]!(x), x)
   }

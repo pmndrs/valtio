@@ -15,8 +15,8 @@ type Message = {
   state?: any
 }
 
-// The snapshot brand is an own key of a snapshot, not of the state.
-const ownKeysOf = (x: object): (string | symbol)[] =>
+// The brand of a snapshot, also one copied into the state, isn't data.
+const ownKeysOf = (x: object) =>
   Reflect.ownKeys(x).filter((key) => key !== snapshotBrand)
 
 type Config = Parameters<
