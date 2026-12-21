@@ -240,25 +240,27 @@ const getChildState = (value: unknown): ProxyState | undefined =>
 const hasOwn = (obj: object, key: string | symbol): boolean =>
   Object.prototype.hasOwnProperty.call(obj, key)
 
-let runningGetter: readonly [get: AnyFunction, key: string | symbol] | undefined
-const warnedGetters = new WeakSet<AnyFunction>()
+let runningGetterForDev:
+  | readonly [get: AnyFunction, key: string | symbol]
+  | undefined
+const warnedGettersForDev = new WeakSet<AnyFunction>()
 // Per getter and key, so that the wrapper is the same in every snapshot.
-const watchedGetters = new WeakMap<
+const watchedGettersForDev = new WeakMap<
   AnyFunction,
   Map<string | symbol, AnyFunction>
 >()
 
 // A wrapper's getter, so that a wrapper copied into state isn't wrapped again.
-const unwatchedGetters = new WeakMap<AnyFunction, AnyFunction>()
+const unwatchedGettersForDev = new WeakMap<AnyFunction, AnyFunction>()
 
-const watchGetter = (
+const watchGetterForDev = (
   wrapped: AnyFunction,
   key: string | symbol,
 ): AnyFunction => {
-  const get = unwatchedGetters.get(wrapped) || wrapped
-  let byKey = watchedGetters.get(get)
+  const get = unwatchedGettersForDev.get(wrapped) || wrapped
+  let byKey = watchedGettersForDev.get(get)
   if (!byKey) {
-    watchedGetters.set(get, (byKey = new Map()))
+    watchedGettersForDev.set(get, (byKey = new Map()))
   }
   let watched = byKey.get(key)
   if (!watched) {
@@ -267,30 +269,30 @@ const watchGetter = (
       if (!isObject(this) || !hasOwn(this, snapshotBrand)) {
         return get.call(this)
       }
-      const prev = runningGetter
-      runningGetter = [get, key]
+      const prev = runningGetterForDev
+      runningGetterForDev = [get, key]
       try {
         const result = get.call(this)
         // A proxy that it returns would let the snapshot change the state.
         if (proxyStates.has(result)) {
-          warnInGetter(true)
+          warnInGetterForDev(true)
         }
         return result
       } finally {
-        runningGetter = prev
+        runningGetterForDev = prev
       }
     }
-    unwatchedGetters.set(watched, get)
+    unwatchedGettersForDev.set(watched, get)
     byKey.set(key, watched)
   }
   return watched
 }
 
-const warnInGetter = (returned?: boolean) => {
-  if (runningGetter && !warnedGetters.has(runningGetter[0])) {
-    warnedGetters.add(runningGetter[0])
+const warnInGetterForDev = (returned?: boolean) => {
+  if (runningGetterForDev && !warnedGettersForDev.has(runningGetterForDev[0])) {
+    warnedGettersForDev.add(runningGetterForDev[0])
     console.warn(
-      `The getter ${String(runningGetter[1])} ${returned ? "returned a proxy while it ran on a snapshot, so the snapshot can change the state through it, and reads of it aren't tracked" : "read a proxy while it ran on a snapshot, so the read isn't tracked"}. Read the state through \`this\`, not through a closure or an object marked with \`ref\`.`,
+      `The getter ${String(runningGetterForDev[1])} ${returned ? "returned a proxy while it ran on a snapshot, so the snapshot can change the state through it, and reads of it aren't tracked" : "read a proxy while it ran on a snapshot, so the read isn't tracked"}. Read the state through \`this\`, not through a closure or an object marked with \`ref\`.`,
     )
   }
 }
@@ -703,7 +705,7 @@ const createSnapshotDefault: BuildingBlocks['createSnapshot'] = (
         get:
           own.get &&
           (process.env.NODE_ENV !== 'production'
-            ? watchGetter(own.get, key)
+            ? watchGetterForDev(own.get, key)
             : own.get),
         enumerable,
         configurable: true,
@@ -862,7 +864,7 @@ const deletePropertyTrap = (target: object, key: string | symbol): boolean => {
 const handlerDefault: Readonly<ProxyHandler<object>> = Object.freeze({
   ...(process.env.NODE_ENV !== 'production' && {
     get(target: object, key: string | symbol, receiver: object) {
-      warnInGetter()
+      warnInGetterForDev()
       return Reflect.get(target, key, receiver)
     },
     // Assigning `__proto__` comes here too.
