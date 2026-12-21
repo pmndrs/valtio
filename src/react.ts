@@ -46,7 +46,6 @@ type Rendered = { root: Node }
 type ProxySubscriptions = {
   keySubscriptions: Map<Key, () => void>
   presence: [Node, Entry][]
-  whole: boolean
   unsubscribePresence?: (() => void) | undefined
   unsubscribeWhole?: (() => void) | undefined
 }
@@ -63,7 +62,6 @@ type Hook = {
   installed: number
   subscriptions: Map<object, ProxySubscriptions>
   dirty: Set<Node>
-  queued?: boolean
 }
 
 const isObject = (x: unknown): x is object =>
@@ -124,11 +122,8 @@ const bump = (hook: Hook) => {
 // After a commit, a late read is subscribed and checked in a microtask.
 const markDirty = (hook: Hook, node: Node) => {
   if (hook.installed !== -1) {
-    hook.dirty.add(node)
-    if (!hook.queued) {
-      hook.queued = true
+    if (!hook.dirty.size) {
       queueMicrotask(() => {
-        hook.queued = false
         if (
           hook.installed !== -1 &&
           hook.dirty.size &&
@@ -138,6 +133,7 @@ const markDirty = (hook: Hook, node: Node) => {
         }
       })
     }
+    hook.dirty.add(node)
   }
 }
 
@@ -297,13 +293,13 @@ const install = (hook: Hook, from: Node[], prune: boolean): boolean => {
   needs.forEach((need, proxyObject) => {
     const proxySubscriptions: ProxySubscriptions = hook.subscriptions.get(
       proxyObject,
-    ) || { keySubscriptions: new Map(), presence: [], whole: false }
+    ) || { keySubscriptions: new Map(), presence: [] }
     hook.subscriptions.set(proxyObject, proxySubscriptions)
     if (!prune) {
       need.presence = need.presence.length
         ? proxySubscriptions.presence.concat(need.presence)
         : proxySubscriptions.presence
-      need.whole ||= proxySubscriptions.whole
+      need.whole ||= !!proxySubscriptions.unsubscribeWhole
     }
     // A subscription per key, so a notification held by a batch isn't lost.
     const { keySubscriptions } = proxySubscriptions
@@ -347,12 +343,11 @@ const install = (hook: Hook, from: Node[], prune: boolean): boolean => {
           )
         : undefined
     }
-    if (need.whole !== proxySubscriptions.whole) {
+    if (!need.whole !== !proxySubscriptions.unsubscribeWhole) {
       proxySubscriptions.unsubscribeWhole?.()
       proxySubscriptions.unsubscribeWhole = need.whole
         ? subscribe(proxyObject, hook.listener)
         : undefined
-      proxySubscriptions.whole = need.whole
     }
   })
   hook.installed = installation
