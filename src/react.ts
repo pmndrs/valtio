@@ -451,7 +451,7 @@ const commit = (hook: Hook, root: Node, rerender: () => void) => {
   }
 }
 
-const listPaths = (root: Node): Key[][] => {
+const listPathsForDev = (root: Node): Key[][] => {
   const paths: Key[][] = []
   const seen = new Set<Node>()
   const walk = (node: Node, path: Key[]) => {
@@ -524,7 +524,7 @@ export function useSnapshot<T extends object>(proxyObject: T): Snapshot<T> {
   // React Compiler skips a hook that calls a hook conditionally.
   useDebugValue(
     root,
-    process.env.NODE_ENV !== 'production' ? listPaths : undefined,
+    process.env.NODE_ENV !== 'production' ? listPathsForDev : undefined,
   )
   return root.tracked as Snapshot<T>
 }
