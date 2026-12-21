@@ -6,6 +6,7 @@ import {
   subscribe,
 } from '../../vanilla.js'
 import type {} from '@redux-devtools/extension'
+import { applyChanges } from './applyChanges.js'
 
 // FIXME https://github.com/reduxjs/redux-devtools/issues/1097
 type Message = {
@@ -13,8 +14,6 @@ type Message = {
   payload?: any
   state?: any
 }
-
-const DEVTOOLS = Symbol()
 
 // The snapshot brand is an own key of a snapshot, not of the state.
 const stateKeys = (x: object) =>
@@ -148,35 +147,84 @@ export function devtools<T extends object>(
   }
 
   let isTimeTraveling = false
+  const applyRecorded = (state: unknown) => {
+    const isArray = Array.isArray(proxyObject)
+    if (
+      typeof state !== 'object' ||
+      state === null ||
+      Array.isArray(state) !== isArray
+    ) {
+      throw new Error(
+        'devtools() can only apply a recorded object to an object, or an array to an array',
+      )
+    }
+    const snap = snapshot(proxyObject) as Record<string | symbol, unknown>
+    // The keys that JSON may leave out of the current state. Each value is
+    // read from the descriptor, so that a getter doesn't run.
+    const kept = stateKeys(snap)
+      .map(
+        (key) =>
+          [key, Reflect.getOwnPropertyDescriptor(snap, key)!.value] as const,
+      )
+      .filter(
+        ([key, value]) =>
+          typeof key === 'symbol' ||
+          // applyChanges leaves `__proto__` as it is, and assigning it here
+          // would set the prototype.
+          (key !== '__proto__' &&
+            (isArray
+              ? key !== 'length' &&
+                !(
+                  /^(0|[1-9]\d*)$/.test(key) &&
+                  Number(key) < (snap.length as number)
+                )
+              : typeof value === 'function' ||
+                typeof value === 'symbol' ||
+                value === undefined)),
+      )
+    applyChanges(
+      proxyObject,
+      Object.assign(isArray ? [] : {}, Object.fromEntries(kept), state) as T,
+    )
+  }
+  // Subscribers see the state once it's fully applied.
+  const travel = (fn: () => void) => {
+    const before = snapshot(proxyObject)
+    try {
+      batchAsWrite(fn)
+    } finally {
+      // Set only after a change, whose notification consumes it.
+      if (snapshot(proxyObject) !== before) {
+        isTimeTraveling = true
+      }
+    }
+  }
   const connection = extension.connect({ name, ...rest })
   let prevSnap: unknown = snapshot(proxyObject)
   const unsubscribeState = subscribeCoalesced(proxyObject, () => {
     const nextSnap = snapshot(proxyObject)
+    // Consumed before the diff, which time travel doesn't need.
+    if (isTimeTraveling) {
+      isTimeTraveling = false
+      prevSnap = nextSnap
+      return
+    }
     const changes = diffSnapshots(prevSnap, nextSnap, proxyObject)
     prevSnap = nextSnap
     const action = changes
-      .filter(([_, path]) => path[0] !== DEVTOOLS)
       .map(([op, path]) => `${op}:${path.map(String).join('.')}`)
       .join(', ')
-
-    // Consumed before the check, since time travel can leave nothing to name.
-    if (isTimeTraveling) {
-      isTimeTraveling = false
-      return
-    }
 
     if (!action) {
       return
     }
 
-    const snapWithoutDevtools = Object.assign({}, nextSnap)
-    delete (snapWithoutDevtools as any)[DEVTOOLS]
     connection.send(
       {
         type: action,
         updatedAt: new Date().toLocaleString(),
       } as any,
-      snapWithoutDevtools,
+      nextSnap,
     )
   })
   const unsubscribeExtension = (
@@ -200,19 +248,30 @@ export function devtools<T extends object>(
       }
     }
     if (message.type === 'DISPATCH' && message.state) {
-      // Subscribers see the state once it's fully applied.
-      batchAsWrite(() => {
-        if (
-          message.payload?.type === 'JUMP_TO_ACTION' ||
-          message.payload?.type === 'JUMP_TO_STATE'
-        ) {
-          isTimeTraveling = true
-
-          const state = JSON.parse(message.state)
-          Object.assign(proxyObject, state)
-        }
-        ;(proxyObject as any)[DEVTOOLS] = message
-      })
+      if (
+        message.payload?.type === 'JUMP_TO_ACTION' ||
+        message.payload?.type === 'JUMP_TO_STATE'
+      ) {
+        travel(() =>
+          applyRecorded(
+            JSON.parse(message.state, (_key, value: unknown) => {
+              const path = (value as { $jsan?: unknown } | null)?.$jsan
+              // A jsan reference is `{ $jsan: path }`, which `applyChanges`
+              // would merge as data into the object at the path.
+              if (
+                typeof path === 'string' &&
+                path.startsWith('$') &&
+                Object.keys(value as object).length === 1
+              ) {
+                throw new Error(
+                  'devtools() cannot jump to a state recorded with references',
+                )
+              }
+              return value
+            }),
+          ),
+        )
+      }
     } else if (
       message.type === 'DISPATCH' &&
       message.payload?.type === 'COMMIT'
@@ -226,14 +285,12 @@ export function devtools<T extends object>(
       const computedStates =
         message.payload.nextLiftedState?.computedStates || []
 
-      isTimeTraveling = true
-
       // Subscribers see only the last state, once.
-      batchAsWrite(() => {
+      travel(() => {
         computedStates.forEach(({ state }: { state: any }, index: number) => {
           const action = actions[index] || 'No action found'
 
-          Object.assign(proxyObject, state)
+          applyRecorded(state)
 
           if (index === 0) {
             connection.init(snapshot(proxyObject))

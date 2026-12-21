@@ -293,6 +293,12 @@ To be called only for some keys of a proxy, or for keys being added or removed, 
 
 `devtools` names each action after the paths at which two snapshots differ, so a change undone within the same burst is not reported.
 
+## Time travel in `devtools`
+
+In v2, jumping to an action or a state, or importing states, assigned each top-level key with `Object.assign`. That replaced the nested proxies, left the keys that the recorded state lacks, such as the keys added since, and kept the length of a root array. [Time travel](../api/utils/devtools#time-travel) describes what it does in v3.
+
+Each change of a root array is sent to the extension as an array. In v2, it was sent as an object.
+
 ## Unsubscribe when you are done
 
 In v2, a proxy that you subscribed to but no longer referenced could be garbage collected together with its callback.
