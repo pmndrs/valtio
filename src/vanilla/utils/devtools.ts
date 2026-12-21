@@ -252,7 +252,20 @@ export function devtools<T extends object>(
         message.payload?.type === 'JUMP_TO_ACTION' ||
         message.payload?.type === 'JUMP_TO_STATE'
       ) {
-        travel(() => applyRecorded(JSON.parse(message.state)))
+        travel(() =>
+          applyRecorded(
+            JSON.parse(message.state, (key, value: unknown) => {
+              // jsan writes a reference under this key, which `applyChanges`
+              // would merge as data into the object it refers to.
+              if (key === '$jsan') {
+                throw new Error(
+                  'devtools() cannot jump to a state recorded with references',
+                )
+              }
+              return value
+            }),
+          ),
+        )
       }
     } else if (
       message.type === 'DISPATCH' &&

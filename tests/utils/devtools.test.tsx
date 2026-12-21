@@ -494,6 +494,14 @@ describe('devtools', () => {
       expect([...obj]).toEqual([1, 2])
     })
 
+    it('throws for a jump to a state recorded with references, and keeps the state', () => {
+      const shared = { v: 1 }
+      const obj = proxy({ a: shared, b: shared, n: 1 })
+      devtools(obj, { enabled: true })
+      expect(() => jumpTo({ a: { v: 1 }, b: { $jsan: '$.a' }, n: 0 })).toThrow()
+      expect(obj).toEqual({ a: { v: 1 }, b: { v: 1 }, n: 1 })
+    })
+
     it('throws for an imported state that is not an object, and keeps the state', () => {
       const obj = proxy({ n: 0 })
       devtools(obj, { enabled: true })
