@@ -34,7 +34,8 @@ describe('snapshot', () => {
   it('should keep snapshot properties configurable', async () => {
     const state = proxy({ foo: 1 })
     const snap1 = snapshot(state)
-    // Configurable, so that useSnapshot's proxy can return a tracked object.
+    // A non-configurable, non-writable property would make useSnapshot's
+    // tracking proxy copy the object, and we don't want that perf overhead.
     expect(Object.getOwnPropertyDescriptor(snap1, 'foo')).toEqual({
       configurable: true,
       enumerable: true,
@@ -577,7 +578,7 @@ describe('snapshot brand', () => {
     set.add(existing)
     expect(set.has(existing)).toBe(true)
 
-    // a lookup makes no proxy, so adding checks for the snapshot
+    // a lookup makes no proxy, so adding still checks for the snapshot
     const holder = { child: snapshot(proxy({ count: 0 })) }
     expect(set.has(holder)).toBe(false)
     expect(() => set.add(holder)).toThrow(message)

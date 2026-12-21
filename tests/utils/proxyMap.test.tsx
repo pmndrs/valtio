@@ -117,6 +117,7 @@ describe('proxyMap', () => {
         const map = proxyMap(value as any)
         const nativeMap = new Map(value as any)
 
+        // check for Symbol.toStringTag / toString
         expect(`${map}`).toBe(`${nativeMap}`)
 
         const expectOutputToMatch = () => {
@@ -138,6 +139,7 @@ describe('proxyMap', () => {
             })
           })
 
+          // cover loops
           const handleForEach = vi.fn()
           const handleForOf = vi.fn()
 
@@ -156,6 +158,7 @@ describe('proxyMap', () => {
         const [firstElementFromMap] = map
         const [firstElementFromNativeMap] = nativeMap
 
+        // Bypass Forbidden non-null assertion
         const keyFromMap = firstElementFromMap && firstElementFromMap[0]
         const keyFromNativeMap =
           firstElementFromNativeMap && firstElementFromNativeMap[0]
@@ -170,10 +173,12 @@ describe('proxyMap', () => {
         nativeMap.set('newKey', {})
         expectOutputToMatch()
 
+        // test value replacement
         map.set('newKey', 'newValue')
         nativeMap.set('newKey', 'newValue')
         expectOutputToMatch()
 
+        // test getter
         expect(map.get('newKey')).toBe(nativeMap.get('newKey'))
       })
     })
@@ -275,8 +280,10 @@ describe('proxyMap', () => {
           map: proxyMap(value as any),
         })
 
+        // pick a random value from the set
         const [firstValue] = state.map
 
+        // Bypass Forbidden non-null assertion
         const firstKey = firstValue && firstValue[0]
 
         const TestComponent = () => {
@@ -350,7 +357,8 @@ describe('proxyMap', () => {
       ).toBe(false)
     })
 
-    // As in the todo-with-proxyMap example, which mutates objects in place.
+    // The todo-with-proxyMap example stores objects and mutates them in place
+    // via get() and forEach(). The other ui tests here only store primitives.
     it('should proxy object values and notify when one is mutated', async () => {
       const state = proxy({
         todos: proxyMap<number, { name: string; completed: boolean }>(),
@@ -1228,7 +1236,8 @@ describe('proxyMap index in state', () => {
     }
     expect(seen).toEqual(['a', 'c', 'd'])
 
-    // Unlike a native Map, a key added after clear() isn't visited.
+    // clear() ends the iteration, also for a key added after it, which a
+    // native Map would visit
     seen.length = 0
     for (const key of map.keys()) {
       seen.push(key)

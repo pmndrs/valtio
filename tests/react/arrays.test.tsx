@@ -115,7 +115,8 @@ describe('updating values inside arrays', () => {
     expect(listRenderFn).toBeCalledTimes(2)
   })
 
-  // As in the todo example, whose custom hook (useTodos) filters the snapshot.
+  // The todo example derives its list inside a custom hook (useTodos) that
+  // filters the snapshot array rather than reading it directly.
   describe('derived through a custom hook', () => {
     const createTodoState = () =>
       proxy({

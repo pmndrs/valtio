@@ -94,6 +94,7 @@ describe('subscribe', () => {
   it('should not cause infinite loop', async () => {
     const obj = proxy({ count: 0 })
     const handler = vi.fn(() => {
+      // Reset count if above 5
       if (obj.count > 5) {
         obj.count = 0
       }

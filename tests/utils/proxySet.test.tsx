@@ -14,6 +14,7 @@ import {
 } from 'valtio'
 import { isProxySet, proxySet } from 'valtio/utils'
 
+// used to initialize proxySet during tests
 const initialValues = [
   {
     name: 'array',
@@ -71,6 +72,7 @@ const initialValues = [
   },
 ]
 
+// used to test various input types
 const inputValues = [
   {
     name: 'array',
@@ -128,6 +130,7 @@ describe('proxySet', () => {
         const set = proxySet<unknown>(value)
         const nativeSet = new Set<unknown>(value)
 
+        // check for Symbol.toStringTag / toString
         expect(`${set}`).toBe(`${nativeSet}`)
 
         const expectOutputToMatch = () => {
@@ -149,6 +152,7 @@ describe('proxySet', () => {
             })
           })
 
+          // cover loops
           const handleForEach = vi.fn()
           const handleForOf = vi.fn()
 
@@ -293,6 +297,8 @@ describe('proxySet', () => {
           set: proxySet<unknown>(value),
         })
 
+        // Delete every member in iteration order rather than one at random, so
+        // each run exercises all of them.
         const valuesToDelete = Array.from(state.set)
         const initialSize = valuesToDelete.length
 
@@ -911,7 +917,7 @@ describe('proxySet', () => {
     it('.intersection', () => {
       const odds = proxySet([1, 3, 5, 7, 9])
       const squares = proxySet([1, 4, 9])
-      const result = odds.intersection(squares)
+      const result = odds.intersection(squares) // Set(2) { 1, 9 }
       expect(result).toEqual(proxySet([1, 9]))
     })
 
@@ -919,7 +925,7 @@ describe('proxySet', () => {
     it('.union', () => {
       const evens = proxySet([2, 4, 6, 8])
       const squares = proxySet([1, 4, 9])
-      const result = evens.union(squares)
+      const result = evens.union(squares) // Set(6) { 2, 4, 6, 8, 1, 9 }
       expect(result).toEqual(proxySet([2, 4, 6, 8, 1, 9]))
     })
 
@@ -927,7 +933,7 @@ describe('proxySet', () => {
     it('.difference', () => {
       const odds = proxySet([1, 3, 5, 7, 9])
       const squares = proxySet([1, 4, 9])
-      const result = odds.difference(squares)
+      const result = odds.difference(squares) // Set(3) { 3, 5, 7 }
       expect(result).toEqual(proxySet([3, 5, 7]))
     })
 
@@ -935,7 +941,7 @@ describe('proxySet', () => {
     it('.symmetricDifference', () => {
       const evens = proxySet([2, 4, 6, 8])
       const squares = proxySet([1, 4, 9])
-      const result = evens.symmetricDifference(squares)
+      const result = evens.symmetricDifference(squares) // Set(5) { 2, 6, 8, 1, 9 }
       expect(result).toEqual(proxySet([2, 6, 8, 1, 9]))
     })
 
@@ -944,20 +950,20 @@ describe('proxySet', () => {
       it('The set of multiples of 4 (<20) is a subset of even numbers (<20)', () => {
         const fours = proxySet([4, 8, 12, 16])
         const evens = proxySet([2, 4, 6, 8, 10, 12, 14, 16, 18])
-        expect(fours.isSubsetOf(evens)).toBe(true)
+        expect(fours.isSubsetOf(evens)).toBe(true) // true
       })
 
       it('The set of prime numbers (<20) is not a subset of all odd numbers (<20), because 2 is prime but not odd', () => {
         const primes = proxySet([2, 3, 5, 7, 11, 13, 17, 19])
         const odds = proxySet([3, 5, 7, 9, 11, 13, 15, 17, 19])
-        expect(primes.isSubsetOf(odds)).toBe(false)
+        expect(primes.isSubsetOf(odds)).toBe(false) // false
       })
 
       it('Equivalent sets are subsets of each other', () => {
         const set1 = proxySet([1, 2, 3])
         const set2 = proxySet([1, 2, 3])
-        expect(set1.isSubsetOf(set2)).toBe(true)
-        expect(set2.isSubsetOf(set1)).toBe(true)
+        expect(set1.isSubsetOf(set2)).toBe(true) // true
+        expect(set2.isSubsetOf(set1)).toBe(true) // true
       })
     })
 
@@ -966,35 +972,37 @@ describe('proxySet', () => {
       it('The set of even numbers (<20) is a superset of multiples of 4 (<20)', () => {
         const evens = proxySet([2, 4, 6, 8, 10, 12, 14, 16, 18])
         const fours = proxySet([4, 8, 12, 16])
-        expect(evens.isSupersetOf(fours)).toBe(true)
+        expect(evens.isSupersetOf(fours)).toBe(true) // true
       })
 
       it('The set of all odd numbers (<20) is not a superset of prime numbers (<20), because 2 is prime but not odd', () => {
         const primes = proxySet([2, 3, 5, 7, 11, 13, 17, 19])
         const odds = proxySet([3, 5, 7, 9, 11, 13, 15, 17, 19])
-        expect(odds.isSupersetOf(primes)).toBe(false)
+        expect(odds.isSupersetOf(primes)).toBe(false) // false
       })
 
       it('Equivalent sets are supersets of each other', () => {
         const set1 = proxySet([1, 2, 3])
         const set2 = proxySet([1, 2, 3])
-        expect(set1.isSupersetOf(set2)).toBe(true)
-        expect(set2.isSupersetOf(set1)).toBe(true)
+        expect(set1.isSupersetOf(set2)).toBe(true) // true
+        expect(set2.isSupersetOf(set1)).toBe(true) // true
       })
     })
 
     // https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Set/isDisjointFrom#examples
     describe('.isDisjointFrom', () => {
       it('The set of perfect squares (<20) is disjoint from the set of prime numbers (<20)', () => {
+        // , because a perfect square is by definition decomposable into the product of two integers, while 1 is also not considered a prime number
         const primes = proxySet([2, 3, 5, 7, 11, 13, 17, 19])
         const squares = proxySet([1, 4, 9, 16])
-        expect(primes.isDisjointFrom(squares)).toBe(true)
+        expect(primes.isDisjointFrom(squares)).toBe(true) // true
       })
 
       it('The set of perfect squares (<20) is not disjoint from the set of composite numbers (<20)', () => {
+        // , because all non-1 perfect squares are by definition composite numbers
         const composites = proxySet([4, 6, 8, 9, 10, 12, 14, 15, 16, 18])
         const squares = proxySet([1, 4, 9, 16])
-        expect(composites.isDisjointFrom(squares)).toBe(false)
+        expect(composites.isDisjointFrom(squares)).toBe(false) // false
       })
     })
 
@@ -1077,7 +1085,8 @@ describe('proxySet', () => {
         expect(run(proxySet([1, 2]))).toEqual([1])
       })
 
-      // Node 22's native union copies this set first and gives [1].
+      // The spec gets the iterator and its `next` before it copies this set.
+      // Node 22's native union copies first and gives [1].
       it('should get the iterator of the other set and its next before it copies this set in union and symmetricDifference, as the spec does', () => {
         const run = (
           set: Set<number>,
@@ -1320,7 +1329,7 @@ describe('proxySet', () => {
           const result = set[method](other)
           return typeof result === 'boolean' ? result : result.size
         }
-        // only `a` is in the Set when it is asked
+        // only `a` is still in the Set when it is asked
         expect(run('isSubsetOf')).toBe(false)
         expect(run('intersection')).toBe(1)
         expect(run('difference')).toBe(1)
@@ -1369,13 +1378,13 @@ describe('proxySet', () => {
         const { proxy: revoked, revoke } = Proxy.revocable({}, {})
         revoke()
         const set = proxySet<unknown>([{}])
-        // asked through `has`, as this set is the smaller
+        // asking has
         const other = new Set<object>([revoked, {}])
         expect(set.isSubsetOf(other)).toBe(false)
         expect(set.isDisjointFrom(other)).toBe(true)
         expect(set.intersection(other).size).toBe(0)
         expect(set.difference(other).size).toBe(1)
-        // read through `keys`, as `other` is the smaller
+        // reading keys
         const larger = proxySet<unknown>([1, 2, 3])
         const only = new Set([revoked])
         expect(larger.isDisjointFrom(only)).toBe(true)
@@ -1729,7 +1738,8 @@ describe('proxySet index in state', () => {
     }
     expect(seen).toEqual(['a', 'c', 'd'])
 
-    // Unlike a native Set, a member added after clear() isn't visited.
+    // clear() ends the iteration, also for a member added after it, which a
+    // native Set would visit
     seen.length = 0
     for (const value of set) {
       seen.push(value)

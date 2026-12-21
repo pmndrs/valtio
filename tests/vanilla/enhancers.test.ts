@@ -140,6 +140,7 @@ describe('unstable_enhancers', () => {
   })
 
   it('replaces objectIs for the proxies of a call, nested ones too, and not for others', () => {
+    // a write that is equal ignoring case changes nothing
     const caseless: Enhancer = (blocks) => ({
       ...blocks,
       objectIs: (buildingBlocks, a, b) =>
@@ -629,6 +630,7 @@ describe('unstable_enhancers', () => {
   })
 
   it('delivers a write made by a key listener after the walk of the write that ran it', () => {
+    // a key listener that copies a to b, added through the block
     const echo: Enhancer = (blocks) => ({
       ...blocks,
       createProxy: (buildingBlocks, object) => {
@@ -791,7 +793,8 @@ describe('unstable_enhancers', () => {
     const state = proxy(target, { unstable_enhancers: [a] })
     const raw = { n: 0 }
     expect(Reflect.set(state, 'child', raw)).toBe(false)
-    // the failed write created raw's proxy, which keeps its first enhancers
+    // the first creation keeps the proxy, as documented; a proxy() call
+    // before the write gives it other enhancers
     proxy(raw, { unstable_enhancers: [b] })
     expect(b).not.toHaveBeenCalled()
   })
@@ -873,7 +876,8 @@ describe('unstable_enhancers', () => {
   })
 
   describe('a defineProperty trap of its own', () => {
-    // The trap skips Reflect.set's own definition, marked by target and key.
+    // A trap that links and notifies a definition, and skips the one that
+    // Valtio's set makes through Reflect.set, marked by target and key.
     const definer: Enhancer = (blocks, globalState) => {
       let mark: readonly [object, string | symbol] | undefined
       return {

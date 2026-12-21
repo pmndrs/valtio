@@ -209,6 +209,7 @@ describe('gotchas: synchronous updates', () => {
   })
 })
 
+// The v1 caveat about React.memo and object props no longer applies in v2.
 describe('gotchas: React.memo with object props', () => {
   beforeEach(() => {
     vi.useFakeTimers()
@@ -299,7 +300,8 @@ describe('gotchas: React.memo with object props', () => {
     expect(screen.getByText('value: b')).toBeInTheDocument()
     expect(parentRender).toHaveBeenCalledTimes(1)
 
-    // Inside act: on React 18, an update outside act renders again in tests.
+    // The write notifies synchronously, so make it inside act. On React 18,
+    // a store update outside act renders once more in tests.
     await act(async () => {
       state.second = 'c'
     })

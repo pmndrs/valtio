@@ -21,7 +21,8 @@ import { getGlobalState } from '../test-utils.js'
 
 const globalState = getGlobalState()
 
-// Counts every snapshot() call, valtio/react's too, as it shares the module.
+// Counts snapshot() calls, also those that valtio/react makes, which import
+// the same module.
 const onSnapshot = vi.hoisted(() => ({
   current: undefined as ((proxyObject: object) => void) | undefined,
 }))
@@ -38,6 +39,7 @@ vi.mock(import('valtio/vanilla'), async (importOriginal) => {
 
 type Item = { count: number }
 
+// The item-hook pattern: an item follows its key on the parent.
 // Keep in sync with docs/api/basic/useSnapshot.mdx
 const useItem = <T extends object>(parent: Record<string, T>, key: string) => {
   const subscribeKey = useCallback(
@@ -50,7 +52,6 @@ const useItem = <T extends object>(parent: Record<string, T>, key: string) => {
   useLayoutEffect(() => {
     const unsubscribe = subscribe(parent, rerender, { keys: [key] })
     if (parent[key] !== item) {
-      // replaced after this render read it
       rerender()
     }
     return unsubscribe
@@ -58,7 +59,8 @@ const useItem = <T extends object>(parent: Record<string, T>, key: string) => {
   return useSnapshot(item)
 }
 
-// A render and commit with their sync updates, as the first paint shows them.
+// Renders and commits synchronously, with the updates that the commit
+// schedules synchronously. That is what the first paint shows.
 const renderBeforePaint = (element: ReactNode): string => {
   const env = globalThis as {
     IS_REACT_ACT_ENVIRONMENT?: boolean | undefined
@@ -76,7 +78,8 @@ const renderBeforePaint = (element: ReactNode): string => {
   }
 }
 
-// One for each subscription, whether it hears the subtree or keys.
+// Counts the listeners on a proxy that are still there: one for each
+// subscription, whether it hears the subtree or keys.
 const countListeners = (p: object) => () => {
   const { listeners, keyListeners } = globalState.proxyStates.get(p)!
   const all = new Set(listeners)
@@ -436,7 +439,8 @@ describe('subscriptions', () => {
     "should show a write from a %s's layout effect to a key read for the first time before paint",
     (writer) => {
       const state = proxy({ count: 0 })
-      // A child writes before the reader subscribes, a later sibling after.
+      // A child's layout effect runs before the reader subscribes, and a
+      // later sibling's after.
       const Writer = () => {
         useLayoutEffect(() => {
           state.count = 1
@@ -524,6 +528,7 @@ describe('subscriptions', () => {
       return (
         <button
           onClick={() => {
+            // a late read
             void tracked.other
           }}
         >
@@ -566,7 +571,8 @@ describe('subscriptions', () => {
         state.items.push(1)
       })
       expect(screen.getByText('length: 101')).toBeInTheDocument()
-      // two for the render in development, and one cached for the items' check
+      // one render, which takes the snapshot twice in development, and checks
+      // that the items it reads are their proxy's current snapshot, a cached one
       expect(snapshots).toBe(3)
     } finally {
       onSnapshot.current = undefined
@@ -848,7 +854,8 @@ describe('subscriptions', () => {
       return (
         <button
           onClick={() => {
-            // the old snapshot's Date and ref, where the state holds proxies
+            // the Date and the ref of the old snapshot, where the state has
+            // proxies now
             read = [(tracked.at as Date).getTime(), tracked.item]
           }}
         >
@@ -1037,7 +1044,8 @@ describe('subscriptions', () => {
         <Reader />
       </Suspense>,
     )
-    // an unread change, so the next render takes a snapshot no commit installed
+    // a change that the component didn't read, so the next render takes
+    // a new snapshot that no commit installed
     act(() => {
       state.other = 1
     })
@@ -1109,7 +1117,8 @@ describe('subscriptions', () => {
     render(<App />)
     fireEvent.click(screen.getByText('switch'))
     await act(() => Promise.resolve())
-    // a's commit drops b's subscriptions, and the retry reads nothing new
+    // A commit of the old proxy removes the subscriptions of the other one,
+    // and the transition, which React renders again, reads nothing new.
     await act(async () => {
       a.x = 'a2'
     })
@@ -1140,7 +1149,8 @@ describe('subscriptions', () => {
       )
     }
     render(<Component />)
-    // a late read that reaches the item, but nothing under it, as a render can
+    // a read after the commit, which reaches the item and reads nothing
+    // under it, as a render that is still going on can before its child
     fireEvent.click(screen.getByText('a'))
     await act(() => Promise.resolve())
     expect(reached).toBeDefined()

@@ -38,7 +38,8 @@ describe('object', () => {
     expect(screen.getByText('count: 1')).toBeInTheDocument()
   })
 
-  // As in the counter example, which adds `nested` after creating the proxy.
+  // The counter example creates the proxy without `nested`, assigns it right
+  // after, and reads it optionally in the component.
   it('property added after creation', async () => {
     const obj = proxy<{ count: number; nested?: { ticks: number } }>({
       count: 0,

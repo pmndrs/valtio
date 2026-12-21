@@ -77,7 +77,7 @@ describe('subscribe with keys', () => {
     expect(onKept).not.toHaveBeenCalled()
     expect(onAll).toHaveBeenCalledTimes(1)
 
-    // the removed item isn't a child of the array
+    // the removed item is no longer a child of the array
     removed.count = 3
     expect(onAll).toHaveBeenCalledTimes(1)
   })
@@ -335,7 +335,8 @@ describe('recipe from the subscribe docs: find which keys changed', () => {
     const unsubscribeOwnKeys = subscribe(
       proxyObject,
       () => {
-        // Keys are followed first, so onKey may unsubscribe or throw safely.
+        // The subscriptions are updated before any key is reported, so that
+        // onKey can unsubscribe, and an error from it leaves no key unfollowed.
         const keys = new Set(Reflect.ownKeys(proxyObject))
         const changed: (string | symbol)[] = []
         unsubscribes.forEach((unsubscribe, key) => {
@@ -573,6 +574,7 @@ describe('recipe from the subscribe docs: find which keys changed', () => {
       state.b = 4
     })
     expect(other).toEqual(entries())
+    // writes made in a callback
     const unsubscribe = subscribe(
       state,
       () => {

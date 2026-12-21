@@ -147,7 +147,8 @@ describe('delivery order', () => {
   })
 })
 
-// Collects the errors that `write` rethrows in microtasks, so none is uncaught.
+// Runs write and returns the errors it rethrew in microtasks,
+// instead of letting them escape as uncaught errors.
 const reportedErrors = (write: () => void) => {
   const callbacks: (() => void)[] = []
   const spy = vi
