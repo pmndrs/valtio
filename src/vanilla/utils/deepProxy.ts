@@ -1,4 +1,4 @@
-import { isProxyObject, proxy, unstable_isRef } from '../../vanilla.js'
+import { proxy, unstable_isRef } from '../../vanilla.js'
 import type { Unstable_Enhancer as Enhancer } from '../../vanilla.js'
 import { isProxyMap, isProxySet, proxyMap, proxySet } from './collections.js'
 import { copyBuiltIn } from './deepClone.js'
@@ -109,11 +109,9 @@ export function unstable_deepProxy<T>(
       }
       if ('value' in desc) {
         const next = visit((value as Record<PropertyKey, unknown>)[key])
-        // writable until proxied, since proxy() skips a read-only key
+        // writable until proxied, since proxy() doesn't proxy a read-only key
         const writableUntilProxied =
-          !desc.writable &&
-          isObject(next) &&
-          (isTarget.has(next) || isProxyObject(next))
+          !desc.writable && isObject(next) && isTarget.has(next)
         const own = writableUntilProxied ? { ...desc, writable: true } : desc
         if (writableUntilProxied) {
           afterProxying.push(() =>

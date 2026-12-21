@@ -75,6 +75,10 @@ type Hook = {
 const isObject = (x: unknown): x is object =>
   typeof x === 'object' && x !== null
 
+// The state can hold another snapshot's brand, which the keys leave out.
+const ownKeysOf = (x: object): Key[] =>
+  Reflect.ownKeys(x).filter((key) => key !== snapshotBrand)
+
 // What an own getter is recorded as. It is never run to be compared.
 const GETTER = Symbol()
 // What a key that isn't an own key is recorded as.
@@ -112,10 +116,7 @@ const isStale = (node: Node, entry: Entry): boolean => {
       )
     case KEYS: {
       const prev = node.ownKeys!
-      // The state can hold another snapshot's brand, which prev leaves out.
-      const next = Reflect.ownKeys(proxyObject).filter(
-        (key) => key !== snapshotBrand,
-      )
+      const next = ownKeysOf(proxyObject)
       return prev.length !== next.length || prev.some((k, i) => k !== next[i])
     }
     case WHOLE:
@@ -227,13 +228,14 @@ const getNode = (hook: Hook, snap: object, proxyObject: object): Node => {
     },
     ownKeys(target) {
       if (!node.ownKeys) {
-        node.ownKeys = Reflect.ownKeys(target).filter(
-          (key) => key !== snapshotBrand,
-        )
+        node.ownKeys = ownKeysOf(target)
         record(hook, node, [KEYS])
       }
       return Reflect.ownKeys(target)
     },
+    // Other components share the snapshot, so a write to it is refused.
+    set: () => false,
+    deleteProperty: () => false,
   })
   hook.nodes.set(snap, node)
   trackedNodes.set(node.tracked, [hook, node])

@@ -155,7 +155,7 @@ Valtio tracks assignment and `delete` on a proxy. Other ways of changing it aren
 
 - `Object.defineProperty` on a proxy notifies no one. Define getters in the object you pass to `proxy()`: `subscribeKey` checks for a getter when you subscribe, so a property that becomes a getter later isn't followed.
 - Keep properties writable and configurable. If an array element isn't configurable, a shorter `length` stops before it, and Valtio no longer tracks that element.
-- Don't use a proxy as the prototype of another object. A write to that object goes through the proxy, which treats it as its own change.
+- An object that inherits from a proxy, as `Object.create(state)` makes, isn't tracked, but a write to it goes through the proxy's `set` trap. The value lands on that object and notifies no one, unless a setter of the proxy takes it, and the trap treats the value as for the proxy: it proxies a plain object, refuses a snapshot, and skips a value equal to the proxy's.
 
 ## Issue with imports when using a library other than `react` (i.e. solidjs)
 

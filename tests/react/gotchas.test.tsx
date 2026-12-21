@@ -1,7 +1,7 @@
 import { memo, useEffect, useState } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { proxy, subscribe, useSnapshot } from 'valtio'
+import { proxy, snapshot, subscribe, useSnapshot } from 'valtio'
 
 // Behavior described in docs/how-tos/some-gotchas.mdx
 describe('gotchas: property access decides the re-render scope', () => {
@@ -125,6 +125,33 @@ describe('gotchas: state versus tracked', () => {
     await act(() => vi.advanceTimersByTimeAsync(0))
     expect(renderFn).toBeCalledTimes(1)
     expect(screen.getByText('count: 0')).toBeInTheDocument()
+  })
+
+  it('should refuse writes to the tracked object, which other components share', () => {
+    const state = proxy<{ user: { name?: string; age?: number } }>({
+      user: { name: 'Ann' },
+    })
+    let tracked!: typeof state
+    const Component = () => {
+      tracked = useSnapshot(state) as typeof state
+      return <div>name: {tracked.user.name}</div>
+    }
+    render(<Component />)
+
+    expect(() => {
+      tracked.user.age = 30
+    }).toThrow(TypeError)
+    expect(() => {
+      delete tracked.user.name
+    }).toThrow(TypeError)
+    expect(snapshot(state)).toEqual({ user: { name: 'Ann' } })
+  })
+
+  it('should render a style object read from the snapshot', () => {
+    const state = proxy({ style: { color: 'red' } })
+    const Component = () => <div style={useSnapshot(state).style}>styled</div>
+    render(<Component />)
+    expect(screen.getByText('styled')).toHaveStyle({ color: 'rgb(255, 0, 0)' })
   })
 })
 

@@ -314,6 +314,56 @@ describe('deepClone', () => {
     expect(cloned.bytes.sum()).toBe(3)
   })
 
+  it('should copy a typed array and an ArrayBuffer without their species or slice', () => {
+    class Words extends Uint16Array {
+      static get [Symbol.species]() {
+        return Uint8Array
+      }
+    }
+    class Shared extends ArrayBuffer {
+      override slice() {
+        return this
+      }
+    }
+    const words = new Words([256, 511])
+    const shared = new Shared(1)
+    const cloned = deepClone({ words, shared })
+
+    expect(cloned.words).toBeInstanceOf(Words)
+    expect([...cloned.words]).toEqual([256, 511])
+    expect(cloned.words.buffer).not.toBe(words.buffer)
+    expect(cloned.shared).toBeInstanceOf(Shared)
+    expect(cloned.shared).not.toBe(shared)
+    new Uint8Array(cloned.shared)[0] = 1
+    expect(new Uint8Array(shared)[0]).toBe(0)
+  })
+
+  it('should read a Map and a Set without their forEach', () => {
+    class Registry extends Map<string, number> {
+      override forEach(): void {
+        throw new Error('forEach')
+      }
+    }
+    class Tags extends Set<string> {
+      override forEach(): void {}
+    }
+    const cloned = deepClone({
+      registry: new Registry([['a', 1]]),
+      tags: new Tags(['a']),
+    })
+
+    expect(cloned.registry.get('a')).toBe(1)
+    expect(cloned.tags.has('a')).toBe(true)
+  })
+
+  it('should throw for an ArrayBuffer without its internal data', () => {
+    const buffer = new Proxy(new ArrayBuffer(4), {
+      get: (target, key) =>
+        key === 'slice' ? () => new ArrayBuffer(4) : Reflect.get(target, key),
+    })
+    expect(() => deepClone({ buffer })).toThrow()
+  })
+
   it('should copy a typed array of another realm', () => {
     const bytes = runInNewContext('new Uint8Array([1, 2])') as Uint8Array
     const cloned = deepClone({ bytes })

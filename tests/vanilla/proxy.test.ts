@@ -1466,3 +1466,163 @@ describe('a setter that the object inherits', () => {
     expect(callback).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('a proxy under a read-only key when the parent is created', () => {
+  it('is linked, so the parent hears its writes', () => {
+    const child = proxy({ n: 0 })
+    const state = proxy(Object.freeze({ child }))
+    const callback = vi.fn()
+    subscribe(state, callback)
+    expect(snapshot(state).child.n).toBe(0)
+    child.n = 1
+    expect(callback).toHaveBeenCalledTimes(1)
+    expect(snapshot(state).child.n).toBe(1)
+  })
+
+  it('is linked once when the proxy is created again after a failed try', () => {
+    const child = proxy({ n: 0 })
+    const obj = Object.defineProperty({}, 'child', {
+      value: child,
+      enumerable: true,
+    }) as { child: { n: number }; nested?: unknown }
+    obj.nested = snapshot(proxy({}))
+    expect(() => proxy(obj)).toThrow()
+    obj.nested = null
+    const state = proxy(obj)
+    const callback = vi.fn()
+    subscribe(state, callback)
+    child.n = 1
+    expect(callback).toHaveBeenCalledTimes(1)
+  })
+
+  it('is linked in place of the one that a failed try linked', () => {
+    const first = proxy({ n: 0 })
+    const second = proxy({ n: 0 })
+    const obj = Object.defineProperty({}, 'child', {
+      value: first,
+      enumerable: true,
+      configurable: true,
+    }) as { child: { n: number }; nested?: unknown }
+    obj.nested = snapshot(proxy({}))
+    expect(() => proxy(obj)).toThrow()
+    Object.defineProperty(obj, 'child', { value: second })
+    obj.nested = null
+    const state = proxy(obj)
+    const callback = vi.fn()
+    subscribe(state, callback)
+    first.n = 1
+    expect(callback).not.toHaveBeenCalled()
+    second.n = 1
+    expect(callback).toHaveBeenCalledTimes(1)
+    expect(snapshot(state).child.n).toBe(1)
+  })
+
+  it('is unlinked when its key is deleted before the next try', () => {
+    const child = proxy({ n: 0 })
+    const obj = Object.defineProperty({}, 'child', {
+      value: child,
+      enumerable: true,
+      configurable: true,
+    }) as { child?: { n: number }; nested?: unknown }
+    obj.nested = snapshot(proxy({}))
+    expect(() => proxy(obj)).toThrow()
+    delete obj.child
+    obj.nested = null
+    const state = proxy(obj)
+    const callback = vi.fn()
+    subscribe(state, callback)
+    child.n = 1
+    expect(callback).not.toHaveBeenCalled()
+  })
+
+  it('is linked in a frozen array assigned later', () => {
+    const state = proxy({
+      items: [{ done: false }],
+      selection: [] as readonly { done: boolean }[],
+    })
+    state.selection = Object.freeze([state.items[0]!])
+    expect(snapshot(state).selection[0]!.done).toBe(false)
+    state.items[0]!.done = true
+    expect(snapshot(state).selection[0]!.done).toBe(true)
+  })
+})
+
+describe('a write to an object that inherits from the proxy', () => {
+  it('notifies nothing when it lands on that object', () => {
+    const state = proxy<Record<string, unknown>>({ x: 1 })
+    const callback = vi.fn()
+    subscribe(state, callback)
+    const snap = snapshot(state)
+    const heir = Object.create(state) as Record<string, unknown>
+    heir.x = 2
+    expect(Object.getOwnPropertyDescriptor(heir, 'x')?.value).toBe(2)
+    expect(state.x).toBe(1)
+    expect(callback).not.toHaveBeenCalled()
+    expect(snapshot(state)).toBe(snap)
+  })
+
+  it('notifies nothing for a write that lands on another receiver', () => {
+    const state = proxy({ x: 1 })
+    const callback = vi.fn()
+    subscribe(state, callback)
+    const receiver = {}
+    expect(Reflect.set(state, 'x', 2, receiver)).toBe(true)
+    expect(receiver).toEqual({ x: 2 })
+    expect(state.x).toBe(1)
+    expect(callback).not.toHaveBeenCalled()
+  })
+
+  it('notifies a setter that defines the key on the heir', () => {
+    let stored = 0
+    const state = proxy({
+      get value() {
+        return stored
+      },
+      set value(next) {
+        stored = next
+        Object.defineProperty(this, 'value', { value: next })
+      },
+    })
+    const callback = vi.fn()
+    subscribe(state, callback)
+    const heir = Object.create(state) as { value: number }
+    heir.value = 1
+    expect(state.value).toBe(1)
+    expect(callback).toHaveBeenCalledTimes(1)
+  })
+
+  it('notifies and links a value that a setter of the proxy takes', () => {
+    let stored: { n: number } | null = null
+    const state = proxy({
+      get selected() {
+        return stored
+      },
+      set selected(next) {
+        stored = next
+      },
+    })
+    const callback = vi.fn()
+    subscribe(state, callback)
+    const heir = Object.create(state) as { selected: { n: number } | null }
+    heir.selected = proxy({ n: 0 })
+    expect(callback).toHaveBeenCalledTimes(1)
+    state.selected!.n++
+    expect(callback).toHaveBeenCalledTimes(2)
+  })
+
+  it('notifies a write to a setter through a Proxy of the proxy, which is no heir', () => {
+    let stored = 0
+    const state = proxy({
+      get value() {
+        return stored
+      },
+      set value(next) {
+        stored = next
+      },
+    })
+    const callback = vi.fn()
+    subscribe(state, callback)
+    new Proxy(state, {}).value = 1
+    expect(callback).toHaveBeenCalledTimes(1)
+  })
+})

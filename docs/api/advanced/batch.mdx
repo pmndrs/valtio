@@ -24,6 +24,7 @@ batch(() => {
 - `batch(fn)` runs `fn` synchronously and returns its result.
 - Changes are visible immediately inside the batch, both on the proxy and in `snapshot()`.
 - Subscribers run once when the outermost `batch` returns. Nested `batch` calls join the outer one.
+- Inside a [`subscribe`](./subscribe) callback, `batch` returns before its subscribers run. As with any change made there, they run after the current callbacks, and their errors are rethrown with the errors of those callbacks.
 - Only the synchronous part of an `async` function is batched.
 - If subscribers throw, the errors are thrown together from `batch` as an `AggregateError`, after `fn` has completed and every subscriber has run. Without `batch`, they are rethrown in a microtask instead.
 - If `fn` throws, subscribers are still notified of the changes it made, and then the error is rethrown. If subscribers also throw, all errors are thrown together as an `AggregateError`, with the error from `fn` first.
