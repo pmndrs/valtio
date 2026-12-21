@@ -525,7 +525,7 @@ const otherSetFor = (
       return (function* () {
         for (const value of { [Symbol.iterator]: () => steps }) {
           const slot = self.lookup[idIn(self, value)]
-          // This set's form; a snapshot from `other` can't be stored.
+          // This set's own form of a member, which the result keeps.
           yield slot === undefined ? value : self.data[slot]
         }
       })()
