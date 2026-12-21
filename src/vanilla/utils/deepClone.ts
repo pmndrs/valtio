@@ -31,7 +31,7 @@ const isObject = (x: unknown): x is object =>
 const hasOwn = (obj: object, key: string | symbol): boolean =>
   Object.prototype.hasOwnProperty.call(obj, key)
 
-// The name of a typed array, also of another realm, or undefined otherwise.
+// Unlike instanceof, it finds a typed array of another realm too.
 const typedArrayTag: (this: object) => string | undefined =
   Reflect.getOwnPropertyDescriptor(
     Object.getPrototypeOf(Uint8Array.prototype),
@@ -54,8 +54,7 @@ const typedArrays = globalThis as unknown as Record<
   new (x: object) => object
 >
 
-// A built-in can't be copied key by key. A Map and a Set are left to the
-// caller, which visits what they hold.
+// A built-in can't be copied by its keys. The caller copies a Map and a Set.
 export const copyBuiltIn = (x: object): object | undefined => {
   const typedArray = typedArrayTag.call(x)
   return x instanceof Date
@@ -93,13 +92,14 @@ export const copyBuiltIn = (x: object): object | undefined => {
  * keys of a `Map` kept as they are. Their other own properties aren't copied,
  * so a `RegExp` starts at a `lastIndex` of 0, and the copy of a subclass
  * doesn't get the values of the original's fields. A typed array gets memory
- * of its own, so two that shared a buffer no longer do. A `Promise`, an `Error`, a `WeakMap`, a `WeakSet`, a `DataView`
- * and a boxed number or string are kept as they are. Another object is copied
- * with its prototype and its own keys, and a key that holds a value is
- * writable. So is another built-in, such as a boxed boolean or a
- * `SharedArrayBuffer`, whose methods then throw, so mark it with `ref` to keep
- * it. A getter stays a getter, and one copied from a snapshot has no setter,
- * since a snapshot leaves setters out.
+ * of its own, so the copies of two that share a buffer don't share one. A
+ * `Promise`, an `Error`, a `WeakMap`, a `WeakSet`, a `DataView` and a boxed
+ * number or string are kept as they are. Another object is copied with its
+ * prototype and its own keys, and a key that holds a value is writable. So is
+ * another built-in, such as a boxed boolean or a `SharedArrayBuffer`, whose
+ * methods then throw, so mark it with `ref` to keep it. A getter stays a
+ * getter, and one copied from a snapshot has no setter, since a snapshot
+ * leaves setters out.
  *
  * The type of the copy is writable deeply, which TypeScript can only
  * approximate: a getter without a setter and an object kept as it is, such as
@@ -166,8 +166,7 @@ export function deepClone<T>(
         own.value = visit((value as Record<PropertyKey, unknown>)[key])
         own.writable = true
       }
-      // Defined, not assigned, so that `__proto__` stays a key and no setter
-      // of a class runs.
+      // Defined, so that `__proto__` stays a key and no setter of a class runs.
       Object.defineProperty(copy, key, own)
     }
     return copy
