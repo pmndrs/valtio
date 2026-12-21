@@ -540,6 +540,49 @@ describe('subscriptions', () => {
     },
   )
 
+  it("should commit a write in a transition from a later sibling's layout effect once", async () => {
+    const state = proxy({ count: 0 })
+    let commits = 0
+    let childRenders = 0
+    const Child = () => {
+      childRenders++
+      return null
+    }
+    const Reader = () => {
+      const tracked = useSnapshot(state)
+      useLayoutEffect(() => {
+        commits++
+      })
+      return (
+        <div>
+          {`count: ${tracked.count}`}
+          <Child />
+        </div>
+      )
+    }
+    // The reader has subscribed its keys by then, and React subscribes later.
+    const Writer = () => {
+      useLayoutEffect(() => {
+        startTransition(() => {
+          state.count = 1
+        })
+      }, [])
+      return null
+    }
+    render(
+      <>
+        <Reader />
+        <Writer />
+      </>,
+    )
+    await act(() => Promise.resolve())
+    expect(screen.getByText('count: 1')).toBeInTheDocument()
+    // One for the mount and one for the write. React renders the write before
+    // the transition, which then finds the same snapshot and commits nothing.
+    expect(commits).toBe(2)
+    expect(childRenders).toBe(2)
+  })
+
   it('should re-render an in reader only when the key is added or deleted', () => {
     const state = proxy<{ value?: number }>({})
     const renderFn = vi.fn()
