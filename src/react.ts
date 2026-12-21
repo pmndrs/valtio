@@ -509,7 +509,7 @@ export function useSnapshot<T extends object>(proxyObject: T): Snapshot<T> {
     )
   }
   // A dispatch renders with the same state, and the changed snapshot commits.
-  const [hook, rerender] = useReducer((h: Hook) => h, undefined, createHook)
+  const [hook, rerender] = useReducer((h) => h, undefined, createHook)
   let inRender = true
   const { root } = useSyncExternalStore(
     hook.subscribe,
