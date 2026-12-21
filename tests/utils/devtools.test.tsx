@@ -502,6 +502,13 @@ describe('devtools', () => {
       expect(obj).toEqual({ a: { v: 1 }, b: { v: 1 }, n: 1 })
     })
 
+    it('jumps to a state with a $jsan key that is not a reference', () => {
+      const obj = proxy({ $jsan: 'mine', n: 1 })
+      devtools(obj, { enabled: true })
+      jumpTo({ $jsan: 'mine', n: 0 })
+      expect(obj.n).toBe(0)
+    })
+
     it('throws for an imported state that is not an object, and keeps the state', () => {
       const obj = proxy({ n: 0 })
       devtools(obj, { enabled: true })

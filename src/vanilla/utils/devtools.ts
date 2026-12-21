@@ -255,9 +255,13 @@ export function devtools<T extends object>(
         travel(() =>
           applyRecorded(
             JSON.parse(message.state, (key, value: unknown) => {
-              // jsan writes a reference under this key, which `applyChanges`
+              // jsan writes a reference as a path from `$`, which `applyChanges`
               // would merge as data into the object it refers to.
-              if (key === '$jsan') {
+              if (
+                key === '$jsan' &&
+                typeof value === 'string' &&
+                value.startsWith('$')
+              ) {
                 throw new Error(
                   'devtools() cannot jump to a state recorded with references',
                 )
