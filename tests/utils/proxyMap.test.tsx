@@ -482,6 +482,17 @@ describe('proxyMap', () => {
       )
     })
 
+    it('should leave getOrInsert out of the type of a snapshot', () => {
+      const snap = snapshot(proxyMap<string, number>())
+
+      // @ts-expect-error - a snapshot has no getOrInsert
+      expect(() => snap.getOrInsert('a', 1)).toThrow('not implemented')
+      // @ts-expect-error - a snapshot has no getOrInsertComputed
+      expect(() => snap.getOrInsertComputed('a', () => 1)).toThrow(
+        'not implemented',
+      )
+    })
+
     it('should not change snapshot with modifying the original proxy', async () => {
       const state = proxyMap([
         ['key1', {}],
