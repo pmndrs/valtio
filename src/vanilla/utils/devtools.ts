@@ -16,7 +16,7 @@ type Message = {
 }
 
 // The snapshot brand is an own key of a snapshot, not of the state.
-const stateKeys = (x: object) =>
+const ownKeysOf = (x: object): (string | symbol)[] =>
   Reflect.ownKeys(x).filter((key) => key !== snapshotBrand)
 
 type Config = Parameters<
@@ -94,14 +94,14 @@ const diffSnapshots = (
       return
     }
     comparedPrevs.add(prev)
-    stateKeys(next).forEach((key) => {
+    ownKeysOf(next).forEach((key) => {
       if (hasOwn(prev, key)) {
         visit(prev[key], next[key], live[key], [...path, key])
       } else {
         changes.push(['set', [...path, key]])
       }
     })
-    stateKeys(prev).forEach((key) => {
+    ownKeysOf(prev).forEach((key) => {
       if (!hasOwn(next, key)) {
         changes.push(['delete', [...path, key]])
       }
@@ -160,7 +160,7 @@ export function devtools<T extends object>(
     }
     const snap = snapshot(proxyObject) as Record<string | symbol, unknown>
     // The keys that JSON may leave out, with values read so no getter runs.
-    const kept = stateKeys(snap)
+    const kept = ownKeysOf(snap)
       .map(
         (key) =>
           [key, Reflect.getOwnPropertyDescriptor(snap, key)!.value] as const,

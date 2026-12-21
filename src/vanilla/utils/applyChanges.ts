@@ -44,6 +44,7 @@ const assertNoCollection = (snap: AnyObject): void => {
   }
 }
 
+// Whether an assignment to the key finds an accessor, own or inherited.
 const hasAccessor = (obj: object | null, key: string | symbol): boolean => {
   for (; obj; obj = Object.getPrototypeOf(obj)) {
     const desc = Reflect.getOwnPropertyDescriptor(obj, key)
