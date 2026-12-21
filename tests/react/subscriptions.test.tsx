@@ -78,10 +78,10 @@ const renderBeforePaint = (element: ReactNode): string => {
   }
 }
 
-// Renders at default priority, as an app's first render does, and returns the
-// text when the task that commits ends, which is what a paint then shows.
-// React subscribes in the passive effects, which run in a later task.
-const renderBeforePaintAtDefaultPriority = async (
+// Renders in a transition, which no React version commits synchronously, and
+// returns the text when the task that commits ends, which is what a paint then
+// shows.
+const renderBeforePaintInTransition = async (
   element: ReactNode,
 ): Promise<string> => {
   const env = globalThis as {
@@ -93,12 +93,27 @@ const renderBeforePaintAtDefaultPriority = async (
   const root = createRoot(container)
   try {
     return await new Promise<string>((resolve) => {
-      const observer = new MutationObserver(() => {
-        observer.disconnect()
-        resolve(container.textContent || '')
-      })
-      observer.observe(container, { childList: true, subtree: true })
-      root.render(element)
+      const EndOfTask = () => {
+        useLayoutEffect(() => {
+          // Outlasts the time slice of the scheduler, so that every React
+          // version runs the passive effects, where it subscribes, in a later
+          // task.
+          const end = performance.now() + 10
+          while (performance.now() < end) {
+            // spin
+          }
+          queueMicrotask(() => resolve(container.textContent || ''))
+        }, [])
+        return null
+      }
+      startTransition(() =>
+        root.render(
+          <>
+            {element}
+            <EndOfTask />
+          </>,
+        ),
+      )
     })
   } finally {
     root.unmount()
@@ -515,7 +530,7 @@ describe('subscriptions', () => {
         )
       }
       expect(
-        await renderBeforePaintAtDefaultPriority(
+        await renderBeforePaintInTransition(
           <>
             <Reader />
             {writer === 'later sibling' && <Writer />}
