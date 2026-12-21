@@ -406,7 +406,11 @@ const initializeProxyDefault: BuildingBlocks['initializeProxy'] = (
 ) => {
   // Cleared first, so that a cycle of failed proxies doesn't retry forever.
   proxyState.initializeFailed = false
-  const { target, proxy: proxyObject } = proxyState
+  const { target, proxy: proxyObject, children } = proxyState
+  // A failed run can leave a link under a key that is gone.
+  for (const key of children.keys()) {
+    buildingBlocks.removeChild(buildingBlocks, proxyState, key)
+  }
   try {
     Reflect.ownKeys(target).forEach((key) => {
       const desc = Reflect.getOwnPropertyDescriptor(target, key)
@@ -415,9 +419,7 @@ const initializeProxyDefault: BuildingBlocks['initializeProxy'] = (
           // Ignored, so that a Proxy object that refuses a write doesn't throw.
           Reflect.set(proxyObject, key, Reflect.get(target, key))
         } else {
-          // A read-only key can't be written, so its proxy is linked as it is,
-          // also in place of the one that a failed try linked.
-          buildingBlocks.removeChild(buildingBlocks, proxyState, key)
+          // A read-only key can't be written, so its proxy is linked as it is.
           buildingBlocks.addChild(buildingBlocks, proxyState, key, desc.value)
         }
       }

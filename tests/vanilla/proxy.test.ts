@@ -1517,6 +1517,24 @@ describe('a proxy under a read-only key when the parent is created', () => {
     expect(snapshot(state).child.n).toBe(1)
   })
 
+  it('is unlinked when its key is deleted before the next try', () => {
+    const child = proxy({ n: 0 })
+    const obj = Object.defineProperty({}, 'child', {
+      value: child,
+      enumerable: true,
+      configurable: true,
+    }) as { child?: { n: number }; nested?: unknown }
+    obj.nested = snapshot(proxy({}))
+    expect(() => proxy(obj)).toThrow()
+    delete obj.child
+    obj.nested = null
+    const state = proxy(obj)
+    const callback = vi.fn()
+    subscribe(state, callback)
+    child.n = 1
+    expect(callback).not.toHaveBeenCalled()
+  })
+
   it('is linked in a frozen array assigned later', () => {
     const state = proxy({
       items: [{ done: false }],
