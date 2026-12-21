@@ -337,7 +337,7 @@ const reportErrors = (errors: readonly unknown[]) => {
   )
 }
 
-// A batch of one: all that a write notifies, nested writes too, queue first.
+// A batch of one, so a key listener's write is queued before any callback runs.
 const withDelivery = (buildingBlocks: BuildingBlocks): BuildingBlocks => {
   const { notifyUpdate } = buildingBlocks
   return Object.freeze({
