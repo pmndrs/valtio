@@ -3,7 +3,6 @@ import {
   useEffect,
   useLayoutEffect,
   useReducer,
-  useState,
   useSyncExternalStore,
 } from 'react'
 import {
@@ -55,7 +54,6 @@ type ProxySubscriptions = {
 type Hook = {
   changed?: Rendered | undefined
   notify?: (() => void) | undefined
-  rerender: () => void
   listener: () => void
   subscribe: (notify: () => void) => () => void
   nodes: WeakMap<object, Node>
@@ -120,7 +118,7 @@ const isStale = (node: Node, entry: Entry): boolean => {
 
 const bump = (hook: Hook) => {
   hook.changed ||= { ...hook.rendered! }
-  ;(hook.notify || hook.rerender)()
+  hook.notify!()
 }
 
 // After a commit, a late read is subscribed and checked in a microtask.
@@ -407,9 +405,8 @@ const checkPending = (hook: Hook) => {
   }
 }
 
-const createHook = (rerender: () => void): Hook => {
+const createHook = (): Hook => {
   const hook: Hook = {
-    rerender,
     listener: () => bump(hook),
     subscribe: (notify) => {
       hook.notify = notify
@@ -450,7 +447,9 @@ const getRendered = (hook: Hook): Rendered => {
   return hook.changed || hook.rendered!
 }
 
-const commit = (hook: Hook, root: Node) => {
+const commit = (hook: Hook, root: Node, rerender: () => void) => {
+  // React subscribes in a passive effect, and until then a dispatch renders.
+  hook.notify ||= rerender
   hook.committed = root
   if (install(hook, [root], true)) {
     bump(hook)
@@ -509,8 +508,8 @@ export function useSnapshot<T extends object>(proxyObject: T): Snapshot<T> {
       'useSnapshot() no longer accepts an options argument. Updates are synchronous.',
     )
   }
-  const [, rerender] = useReducer((n: number) => n + 1, 0)
-  const [hook] = useState(() => createHook(rerender))
+  // A dispatch renders with the same state, and the changed snapshot commits.
+  const [hook, rerender] = useReducer((h: Hook) => h, undefined, createHook)
   let inRender = true
   const { root } = useSyncExternalStore(
     hook.subscribe,
@@ -518,12 +517,12 @@ export function useSnapshot<T extends object>(proxyObject: T): Snapshot<T> {
     () => takeSnapshot(hook, proxyObject),
   )
   inRender = false
-  useLayoutEffect(() => commit(hook, root))
+  useLayoutEffect(() => commit(hook, root, rerender))
   // Kept while Suspense hides it, so that a write can render it again.
   useEffect(() => {
     // Fast Refresh runs the cleanup after the layout effect has installed.
     if (hook.installed === -1) {
-      commit(hook, hook.rendered!.root)
+      commit(hook, hook.rendered!.root, rerender)
     }
     return () => uninstall(hook)
   }, [hook])

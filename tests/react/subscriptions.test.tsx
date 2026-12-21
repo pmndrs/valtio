@@ -78,6 +78,34 @@ const renderBeforePaint = (element: ReactNode): string => {
   }
 }
 
+// Renders at default priority, as an app's first render does, and returns the
+// text when the task that commits ends, which is what a paint then shows.
+// React subscribes in the passive effects, which run in a later task.
+const renderBeforePaintAtDefaultPriority = async (
+  element: ReactNode,
+): Promise<string> => {
+  const env = globalThis as {
+    IS_REACT_ACT_ENVIRONMENT?: boolean | undefined
+  }
+  const prev = env.IS_REACT_ACT_ENVIRONMENT
+  env.IS_REACT_ACT_ENVIRONMENT = false
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  try {
+    return await new Promise<string>((resolve) => {
+      const observer = new MutationObserver(() => {
+        observer.disconnect()
+        resolve(container.textContent || '')
+      })
+      observer.observe(container, { childList: true, subtree: true })
+      root.render(element)
+    })
+  } finally {
+    root.unmount()
+    env.IS_REACT_ACT_ENVIRONMENT = prev
+  }
+}
+
 // Counts the listeners on a proxy that are still there: one for each
 // subscription, whether it hears the subtree or keys.
 const countListeners = (p: object) => () => {
@@ -458,6 +486,36 @@ describe('subscriptions', () => {
       }
       expect(
         renderBeforePaint(
+          <>
+            <Reader />
+            {writer === 'later sibling' && <Writer />}
+          </>,
+        ),
+      ).toBe('count: 1')
+    },
+  )
+
+  it.each(['child', 'later sibling'])(
+    "should show a write from a %s's layout effect before paint when the render isn't synchronous",
+    async (writer) => {
+      const state = proxy({ count: 0 })
+      const Writer = () => {
+        useLayoutEffect(() => {
+          state.count = 1
+        }, [])
+        return null
+      }
+      const Reader = () => {
+        const tracked = useSnapshot(state)
+        return (
+          <div>
+            {`count: ${tracked.count}`}
+            {writer === 'child' && <Writer />}
+          </div>
+        )
+      }
+      expect(
+        await renderBeforePaintAtDefaultPriority(
           <>
             <Reader />
             {writer === 'later sibling' && <Writer />}
