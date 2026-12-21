@@ -509,6 +509,16 @@ describe('devtools', () => {
       expect([...obj]).toEqual([1, 2])
     })
 
+    it('keeps the length of an imported array with trailing holes', () => {
+      const obj = proxy([1, 2, 3])
+      devtools(obj, { enabled: true })
+      const state = [1]
+      state.length = 3
+      importStates([state])
+      expect(obj.length).toBe(3)
+      expect(Object.keys(obj)).toEqual(['0'])
+    })
+
     it('throws for an imported state that is not an object, and keeps the state', () => {
       const obj = proxy({ n: 0 })
       devtools(obj, { enabled: true })

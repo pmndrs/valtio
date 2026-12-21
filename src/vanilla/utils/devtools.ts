@@ -184,7 +184,12 @@ export function devtools<T extends object>(
       )
     applyChanges(
       proxyObject,
-      Object.assign(isArray ? [] : {}, Object.fromEntries(kept), state) as T,
+      Object.assign(
+        // `Object.assign` leaves out `length`, which trailing holes need.
+        isArray ? new Array((state as unknown[]).length) : {},
+        Object.fromEntries(kept),
+        state,
+      ) as T,
     )
   }
   // Subscribers see the state once it's fully applied.
