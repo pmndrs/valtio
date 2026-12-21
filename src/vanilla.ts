@@ -337,7 +337,7 @@ const reportErrors = (errors: readonly unknown[]) => {
   )
 }
 
-// A write is a batch of one, so all that it notifies queue before any runs.
+// A batch of one, so a key listener's write also queues before any runs.
 const withDelivery = (buildingBlocks: BuildingBlocks): BuildingBlocks => {
   const { notifyUpdate } = buildingBlocks
   return Object.freeze({
@@ -667,8 +667,8 @@ const createSnapshotDefault: BuildingBlocks['createSnapshot'] = (
     // Holes at the end set no index, so the length is copied first.
     snap.length = target.length
   }
-  // Every key but an array's length is configurable, so that a proxy's get
-  // trap can return another object, as useSnapshot's does (#1220).
+  // Every key but an array's length is configurable, so that a Proxy over the
+  // snapshot can return another object, as useSnapshot's does (#1220).
   Object.defineProperty(snap, snapshotBrand, {
     value: getObjectId(target),
     configurable: true,
@@ -795,7 +795,7 @@ const setTrap = (
   ) {
     return !refusesSet(target, key, value)
   }
-  // A write for another receiver lands on it, unless a setter takes it.
+  // A write for another receiver lands there, unless a setter takes it.
   const reachesProxy = receiver === proxyState.proxy || findsSetter(target, key)
   const result = Reflect.set(target, key, nextValue, receiver)
   const nextDesc = Reflect.getOwnPropertyDescriptor(target, key)

@@ -159,7 +159,7 @@ export function devtools<T extends object>(
       )
     }
     const snap = snapshot(proxyObject) as Record<string | symbol, unknown>
-    // The keys that JSON may leave out, read without running a getter.
+    // The keys that JSON may leave out, with values read so no getter runs.
     const kept = stateKeys(snap)
       .map(
         (key) =>
@@ -168,7 +168,7 @@ export function devtools<T extends object>(
       .filter(
         ([key, value]) =>
           typeof key === 'symbol' ||
-          // applyChanges skips it, and assigning it would set the prototype.
+          // applyChanges skips `__proto__`; assigning it sets the prototype.
           (key !== '__proto__' &&
             (isArray
               ? key !== 'length' &&

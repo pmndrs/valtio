@@ -60,7 +60,7 @@ const idIn = (
         return id
       }
     }
-    // Its id might be read later, so it can't be stored.
+    // An unfound key's id might be readable later, so it can't be stored.
     if (isWrite) {
       throw error
     }
@@ -435,7 +435,7 @@ const nativeSizes = [Set.prototype, Map.prototype].map(
 const mayHaveForms = (value: unknown): boolean =>
   typeof value === 'symbol' || Object(value) === value
 
-// Reads `other` as native methods do; a native one's keys also match by id.
+// Reads `other` as native methods do; for a native one, `has` also checks ids.
 const otherSetFor = (
   self: InternalProxySet<any>,
   other: RSetLike<unknown>,
@@ -495,12 +495,13 @@ const otherSetFor = (
       ids = readIds()
     }
     const id = idIn(self, value)
+    // `other`'s `has` decides for `value` itself, so only another form counts.
     return ids!.has(id) && ids!.get(id) !== value
   }
-  // Its functions are called with Reflect.apply, since one may lack `call`.
+  // `other`'s functions are called with Reflect.apply, as one may lack `call`.
   return {
     size,
-    // unless its `size` is not its own, which the native methods go by
+    // only if `size` is its native size, which the native methods go by
     isNative: !!nativeSize && size === Reflect.apply(nativeSize, other, []),
     has: (value) =>
       !!Reflect.apply(has, other, [value]) ||
@@ -524,7 +525,7 @@ const otherSetFor = (
       return (function* () {
         for (const value of { [Symbol.iterator]: () => steps }) {
           const slot = self.lookup[idIn(self, value)]
-          // Its own member, so that no proxy is made of the object in `other`.
+          // This set's form; a snapshot from `other` can't be stored.
           yield slot === undefined ? value : self.data[slot]
         }
       })()
@@ -666,7 +667,7 @@ export function proxySet<T>(
           try {
             id = keyId(key)
           } catch {
-            // A key whose id can't be read matches itself among the members.
+            // A key whose id can't be read matches itself in the copied values.
             id = ids[values.indexOf(key as T)]
           }
           removed.add(id)
@@ -687,7 +688,7 @@ export function proxySet<T>(
       const keyOf = isProxyObject(this)
         ? (value: unknown) => idIn(this, value)
         : (value: unknown) => value
-      // A copy, as in the spec, so that a member taken out is never stored.
+      // Built as a copy, as in the spec, so a member it drops is never stored.
       const kept = new Map<unknown, unknown>()
       for (const value of membersOf(this)) {
         kept.set(keyOf(value), value)

@@ -428,10 +428,10 @@ const createHook = (rerender: () => void): Hook => {
   return hook
 }
 
-// Every render takes the current snapshot, so that a first read is current.
+// Every render takes the current snapshot, so that a newly read key is current.
 const takeSnapshot = (hook: Hook, proxyObject: object): Rendered => {
   const root = getNode(hook, snapshot(proxyObject), proxyObject)
-  // React can repeat or discard a render, which these writes allow for.
+  // React can repeat or discard a render, which the writes below allow for.
   if (hook.changed || hook.rendered?.root !== root) {
     // A change gets a new one for the same snapshot too, so that React commits.
     hook.rendered = { root }
