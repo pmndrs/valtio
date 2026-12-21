@@ -32,7 +32,7 @@ state.delete(1)
 state.size // ---> 0
 ```
 
-Reading the first entry of an iteration, as with `state.keys().next()`, is cheap. Going past it lists all the entries, so a loop that stops early costs about as much as a full one.
+Reading the first entry of an iteration, as with `state.keys().next()`, is cheap. Going past it lists all the entries, so a loop that stops early costs about as much as a full one. An iteration that is running when `clear` empties the map ends there, where a native `Map` goes on to visit the entries added after the `clear`.
 
 ## Nesting
 
