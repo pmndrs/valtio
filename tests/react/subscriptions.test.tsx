@@ -78,6 +78,49 @@ const renderBeforePaint = (element: ReactNode): string => {
   }
 }
 
+// Renders in a transition, which no React version commits synchronously, and
+// returns the text when the task that commits ends, which is what a paint then
+// shows.
+const renderBeforePaintInTransition = async (
+  element: ReactNode,
+): Promise<string> => {
+  const env = globalThis as {
+    IS_REACT_ACT_ENVIRONMENT?: boolean | undefined
+  }
+  const prev = env.IS_REACT_ACT_ENVIRONMENT
+  env.IS_REACT_ACT_ENVIRONMENT = false
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  try {
+    return await new Promise<string>((resolve) => {
+      const EndOfTask = () => {
+        useLayoutEffect(() => {
+          // Outlasts the time slice of the scheduler, so that every React
+          // version runs the passive effects, where it subscribes, in a later
+          // task.
+          const end = performance.now() + 10
+          while (performance.now() < end) {
+            // spin
+          }
+          queueMicrotask(() => resolve(container.textContent || ''))
+        }, [])
+        return null
+      }
+      startTransition(() =>
+        root.render(
+          <>
+            {element}
+            <EndOfTask />
+          </>,
+        ),
+      )
+    })
+  } finally {
+    root.unmount()
+    env.IS_REACT_ACT_ENVIRONMENT = prev
+  }
+}
+
 // Counts the listeners on a proxy that are still there: one for each
 // subscription, whether it hears the subtree or keys.
 const countListeners = (p: object) => () => {
@@ -466,6 +509,78 @@ describe('subscriptions', () => {
       ).toBe('count: 1')
     },
   )
+
+  it.each(['child', 'later sibling'])(
+    "should show a write from a %s's layout effect before paint when the render isn't synchronous",
+    async (writer) => {
+      const state = proxy({ count: 0 })
+      const Writer = () => {
+        useLayoutEffect(() => {
+          state.count = 1
+        }, [])
+        return null
+      }
+      const Reader = () => {
+        const tracked = useSnapshot(state)
+        return (
+          <div>
+            {`count: ${tracked.count}`}
+            {writer === 'child' && <Writer />}
+          </div>
+        )
+      }
+      expect(
+        await renderBeforePaintInTransition(
+          <>
+            <Reader />
+            {writer === 'later sibling' && <Writer />}
+          </>,
+        ),
+      ).toBe('count: 1')
+    },
+  )
+
+  it("should commit a write in a transition from a later sibling's layout effect once", () => {
+    const state = proxy({ count: 0 })
+    let commits = 0
+    let childRenders = 0
+    const Child = () => {
+      childRenders++
+      return null
+    }
+    const Reader = () => {
+      const tracked = useSnapshot(state)
+      useLayoutEffect(() => {
+        commits++
+      })
+      return (
+        <div>
+          {`count: ${tracked.count}`}
+          <Child />
+        </div>
+      )
+    }
+    // The reader has subscribed its keys by then, and React subscribes later.
+    const Writer = () => {
+      useLayoutEffect(() => {
+        startTransition(() => {
+          state.count = 1
+        })
+      }, [])
+      return null
+    }
+    render(
+      <>
+        <Reader />
+        <Writer />
+      </>,
+    )
+    expect(screen.getByText('count: 1')).toBeInTheDocument()
+    // One for the mount and one for the write. React renders the write before
+    // the transition, which then finds the same snapshot and commits nothing.
+    expect(commits).toBe(2)
+    expect(childRenders).toBe(2)
+  })
 
   it('should re-render an in reader only when the key is added or deleted', () => {
     const state = proxy<{ value?: number }>({})
