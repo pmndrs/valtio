@@ -10,8 +10,7 @@ const { use } = ReactExports
 const use2 = <T,>(x: T): Awaited<T> =>
   x instanceof Promise ? use(x) : (x as Awaited<T>)
 
-// The click suspends a component. Its update must run inside an awaited
-// act, or React never retries the suspended render in tests.
+// React retries a suspended render in tests only inside an awaited act.
 const clickInAwaitedAct = (text: string) =>
   // eslint-disable-next-line testing-library/no-unnecessary-act
   act(async () => {

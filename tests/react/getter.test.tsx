@@ -98,7 +98,6 @@ describe('getter', () => {
   })
 
   it('should render updated values from getter-returned closures', async () => {
-    // In v2, function identity alone can trigger this render.
     const state = proxy({
       count: 1,
       get select() {
@@ -506,8 +505,7 @@ describe('getter', () => {
     await act(() => vi.advanceTimersByTimeAsync(0))
     expect(screen.getByText('A count: 2')).toBeInTheDocument()
     expect(screen.getByText('B count: 2')).toBeInTheDocument()
-    // two components, each rendered twice by Strict Mode, and nothing caches
-    // the result
+    // two components, each rendered twice by Strict Mode, with no cache
     expect(computeDouble).toBeCalledTimes(4)
   })
 
@@ -548,8 +546,7 @@ describe('getter', () => {
     await act(() => vi.advanceTimersByTimeAsync(0))
     expect(screen.getByText('A count: 2')).toBeInTheDocument()
     expect(screen.getByText('B count: 2')).toBeInTheDocument()
-    // two components, each rendered twice by Strict Mode, and nothing caches
-    // the result
+    // two components, each rendered twice by Strict Mode, with no cache
     expect(computeDouble).toBeCalledTimes(4)
   })
 })

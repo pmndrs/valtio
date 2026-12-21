@@ -793,8 +793,7 @@ describe('unstable_enhancers', () => {
     const state = proxy(target, { unstable_enhancers: [a] })
     const raw = { n: 0 }
     expect(Reflect.set(state, 'child', raw)).toBe(false)
-    // the first creation keeps the proxy, as documented; a proxy() call
-    // before the write gives it other enhancers
+    // the failed write created raw's proxy, which keeps its first enhancers
     proxy(raw, { unstable_enhancers: [b] })
     expect(b).not.toHaveBeenCalled()
   })
@@ -876,8 +875,7 @@ describe('unstable_enhancers', () => {
   })
 
   describe('a defineProperty trap of its own', () => {
-    // A trap that links and notifies a definition, and skips the one that
-    // Valtio's set makes through Reflect.set, marked by target and key.
+    // It skips the definition that Reflect.set makes, marked by target and key.
     const definer: Enhancer = (blocks, globalState) => {
       let mark: readonly [object, string | symbol] | undefined
       return {

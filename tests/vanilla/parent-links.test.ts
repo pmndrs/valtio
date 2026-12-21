@@ -17,8 +17,7 @@ const collectGarbage = async () => {
   gc()
 }
 
-// One collection isn't guaranteed to reclaim an object, so this retries
-// over a few turns. An object that stays reachable still fails.
+// One collection may not reclaim an object, so this retries over a few turns.
 const expectCollected = async (ref: WeakRef<object>) => {
   await collectGarbage()
   for (let i = 0; i < 10 && ref.deref(); i++) {
@@ -101,8 +100,7 @@ describe('versions pushed through parent links', () => {
     c.next = a
     snapshot(c)
     leaf.count = 1
-    // A version walk from a reaches c through b before it reaches the
-    // leaf, so it used to leave c's version stale.
+    // A version walk from a reaches c through b before it reaches the leaf.
     expect(snapshot(a).next.leaf.count).toBe(1)
     expect(snapshot(c).next?.next.leaf.count).toBe(1)
   })
@@ -244,7 +242,7 @@ describe('garbage collection', () => {
     state.a.count = 1
     expect(callback).toHaveBeenCalledTimes(1)
     unsubscribe!()
-    // the unsubscribe function itself still refers to the parent
+    // the unsubscribe function itself refers to the parent
     unsubscribe = undefined
     await expectCollected(parentRef!)
     state.a.count = 2

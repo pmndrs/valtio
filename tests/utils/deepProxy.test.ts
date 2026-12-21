@@ -67,7 +67,6 @@ describe('deepProxy – core behavior', () => {
     expect(() => cloned.map.set('d', 4)).not.toThrow()
   })
 
-  // Complex object with both proxySet and proxyMap
   it('should handle complex objects with both proxySet and proxyMap', () => {
     const original = proxy({
       name: 'test',
@@ -88,29 +87,23 @@ describe('deepProxy – core behavior', () => {
     expect(cloned.name).toBe('test')
     expect(cloned.count).toBe(42)
 
-    // proxySet
     expect([...cloned.set]).toEqual([1, 2, 3])
 
-    // proxyMap
     expect(cloned.map.get('a')).toBe(1)
     expect(cloned.map.get('b')).toEqual({ nested: true })
 
-    // nested proxySet inside proxyMap
     const nestedSet = cloned.map.get('c')
     expect([...nestedSet]).toEqual(['x', 'y', 'z'])
     expect(typeof nestedSet.add).toBe('function')
 
-    // nested object with proxySet
     expect([...cloned.nested.anotherSet]).toEqual(['a', 'b', 'c'])
 
-    // reactivity preserved
     expect(() => cloned.set.add(4)).not.toThrow()
     expect(() => cloned.map.set('d', 4)).not.toThrow()
     expect(() => cloned.map.get('c').add('w')).not.toThrow()
     expect(() => cloned.nested.anotherSet.add('d')).not.toThrow()
   })
 
-  // Edge cases
   it('should handle empty proxySet and proxyMap', () => {
     const original = proxy({
       emptySet: proxySet<number>(),
@@ -127,9 +120,6 @@ describe('deepProxy – core behavior', () => {
   })
 })
 
-// -----------------
-// Extra edge cases
-// -----------------
 describe('deepProxy – additional edge cases', () => {
   it('handles a simple circurlar ref', () => {
     const a: any = { name: 'a' }
@@ -759,7 +749,6 @@ describe('deepProxy – additional edge cases', () => {
     expect(cloned.nested.date).toBe(date)
     expect(cloned.nested.u8).toBe(u8)
 
-    // functionality intact
     expect(cloned.date.getUTCFullYear()).toBe(2020)
     expect(cloned.re.test('XYZabc')).toBe(true)
     expect(cloned.u8[0]).toBe(123)

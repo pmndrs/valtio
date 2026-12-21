@@ -75,7 +75,6 @@ describe('proxy creation', () => {
 })
 
 describe('proxy nested values', () => {
-  // Preserve JavaScript replacement semantics, including own keys and aliases.
   it('should proxy nested objects present at creation', () => {
     const state = proxy({ nested: { count: 0 } })
     expect(isProxyObject(state.nested)).toBe(true)
@@ -1046,9 +1045,7 @@ describe('proxy arrays', () => {
     expect([...state]).toEqual([3, 2, 1])
   })
 
-  // The todo example removes an item with
-  // `store.todos = store.todos.filter(...)`, replacing the array with a plain
-  // copy whose members are already proxies.
+  // As in the todo example's `store.todos = store.todos.filter(...)`.
   it('should preserve member identity when replaced by a filtered copy', async () => {
     const state = proxy({ items: [{ id: 1 }, { id: 2 }, { id: 3 }] })
     const survivor = state.items[1]
@@ -1102,8 +1099,6 @@ describe('proxy deletion', () => {
     expect(handler).toBeCalledTimes(1)
   })
 
-  // Deleting a key that was never present changes nothing, so like setting
-  // an unchanged value, it notifies nobody.
   it('should not notify when deleting an absent property', async () => {
     const state = proxy<{ count?: number }>({})
     const handler = vi.fn()

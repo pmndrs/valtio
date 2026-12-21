@@ -16,25 +16,22 @@ import type { Snapshot } from './vanilla.js'
 
 type Key = string | symbol
 
-// What a read saw, as an entry in the log of the node it was made on.
-const VALUE = 0 // a key's own value, the proxy it stands for, GETTER or NONE
-const IN = 1 // whether a key is in the node
-const OWN = 2 // whether a key is an own key of the node
-const KEYS = 3 // the list of own keys
-const WHOLE = 4 // the whole node, whose snapshot must stay the same
+const VALUE = 0
+const IN = 1
+const OWN = 2
+const KEYS = 3
+const WHOLE = 4
 
 type Entry =
   | readonly [kind: typeof VALUE | typeof IN | typeof OWN, key: Key]
   | readonly [kind: typeof KEYS | typeof WHOLE]
 
-// A snapshot and its proxy. Its reads last as long as the snapshot.
 type Node = {
   snap: object
   proxy: object
   tracked: object
   values: Map<Key, unknown>
   inResults: Map<Key, boolean>
-  // whether each own key read is enumerable, undefined if it isn't there
   ownResults: Map<Key, boolean | undefined>
   ownKeys?: Key[]
   whole?: boolean
@@ -45,30 +42,29 @@ type Node = {
   installedLength: number
 }
 
-// What a render gets from useSyncExternalStore: the root of its snapshot.
 type Rendered = { root: Node }
 
 type ProxySubscriptions = {
   keySubscriptions: Map<Key, () => void>
-  presence: [Node, Entry][] // the reads of whether keys are there
+  presence: [Node, Entry][]
   whole: boolean
   unsubscribePresence?: (() => void) | undefined
   unsubscribeWhole?: (() => void) | undefined
 }
 
 type Hook = {
-  changed?: Rendered | undefined // a copy of rendered, once a read has changed
+  changed?: Rendered | undefined
   notify?: (() => void) | undefined
   rerender: () => void
   listener: () => void
-  subscribe: (notify: () => void) => () => void // for useSyncExternalStore
+  subscribe: (notify: () => void) => () => void
   nodes: WeakMap<object, Node>
-  rendered?: Rendered // of the latest render
-  committed?: Node | undefined // of the latest commit
+  rendered?: Rendered
+  committed?: Node | undefined
   installs: number
-  installed: number // the installation that the subscriptions are of, or -1
+  installed: number
   subscriptions: Map<object, ProxySubscriptions>
-  dirty: Set<Node> // nodes that have entries that aren't installed
+  dirty: Set<Node>
   queued?: boolean
 }
 
@@ -79,9 +75,7 @@ const isObject = (x: unknown): x is object =>
 const ownKeysOf = (x: object): Key[] =>
   Reflect.ownKeys(x).filter((key) => key !== snapshotBrand)
 
-// What an own getter is recorded as. It is never run to be compared.
 const GETTER = Symbol()
-// What a key that isn't an own key is recorded as.
 const NONE = Symbol()
 
 // Live state is read through descriptors, so that no getter of a proxy runs.
@@ -129,7 +123,6 @@ const bump = (hook: Hook) => {
   ;(hook.notify || hook.rerender)()
 }
 
-// After a commit, a late read is subscribed and checked in a microtask.
 const markDirty = (hook: Hook, node: Node) => {
   if (hook.installed !== -1) {
     hook.dirty.add(node)
@@ -250,7 +243,6 @@ const unsubscribeAll = (proxySubscriptions: ProxySubscriptions) => {
   proxySubscriptions.unsubscribeWhole?.()
 }
 
-// Subscribes to the reads under `from`, and returns whether a new one is stale.
 const install = (hook: Hook, from: Node[], prune: boolean): boolean => {
   const prevInstallation = hook.installed
   const installation = prune ? ++hook.installs : prevInstallation
@@ -263,13 +255,11 @@ const install = (hook: Hook, from: Node[], prune: boolean): boolean => {
       return
     }
     seen.add(node)
-    // A node that a commit only passes on is used whole. A microtask can't
-    // tell, since a render still going on, or a later read, can read under it.
+    // Only a commit knows that a node is passed on unread, so it's used whole.
     if (prune && node.hasParent && !node.log.length) {
       node.whole = true
       node.log.push([WHOLE])
     }
-    // Without prune, only the entries that aren't installed yet are added.
     const start = wasInstalled ? node.installedLength : 0
     for (let i = prune ? 0 : start; i < node.log.length; i++) {
       const entry = node.log[i]!
@@ -310,7 +300,6 @@ const install = (hook: Hook, from: Node[], prune: boolean): boolean => {
     ) || { keySubscriptions: new Map(), presence: [], whole: false }
     hook.subscriptions.set(proxyObject, proxySubscriptions)
     if (!prune) {
-      // Without new presence reads, the list is kept as it is, not copied.
       need.presence = need.presence.length
         ? proxySubscriptions.presence.concat(need.presence)
         : proxySubscriptions.presence
@@ -379,7 +368,6 @@ const uninstall = (hook: Hook) => {
   hook.committed = undefined
 }
 
-// Marks the hook as changed if a read that no commit installed is stale.
 const checkPending = (hook: Hook) => {
   const { root } = hook.rendered!
   if (hook.changed || (root === hook.committed && !hook.dirty.size)) {
@@ -398,7 +386,7 @@ const checkPending = (hook: Hook) => {
     ) {
       return true
     }
-    // Only the entries that aren't installed yet are compared.
+    // An installed entry is subscribed, so its change has notified already.
     const start = node.installedAt === hook.installed ? node.installedLength : 0
     for (let i = start; i < node.log.length; i++) {
       if (isStale(node, node.log[i]!)) {
@@ -438,26 +426,23 @@ const createHook = (rerender: () => void): Hook => {
   return hook
 }
 
-// Each render takes the current snapshot, so that a key read for the first
-// time has its current value, also in a render that no change caused.
+// A snapshot per render, so that a key read for the first time is current.
 const takeSnapshot = (hook: Hook, proxyObject: object): Rendered => {
   const root = getNode(hook, snapshot(proxyObject), proxyObject)
-  // Tracking has to write during render, here and where a read is recorded.
   // React can repeat or discard a render, which these writes allow for.
   if (hook.changed || hook.rendered?.root !== root) {
     // A change gets a new one for the same snapshot too, so that React commits.
     hook.rendered = { root }
     hook.changed = undefined
   }
-  // A reused node that no commit installs now has its reads subscribed anew.
+  // A node reused from an earlier render has reads that aren't installed.
   if (root.installedAt !== hook.installed) {
     markDirty(hook, root)
   }
   return hook.rendered!
 }
 
-// Outside render, React only compares the result with what the render got,
-// so a copy tells it that a read has changed.
+// Outside render, React compares only the identity, so a copy shows a change.
 const getRendered = (hook: Hook): Rendered => {
   checkPending(hook)
   return hook.changed || hook.rendered!

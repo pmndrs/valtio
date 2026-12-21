@@ -159,8 +159,7 @@ export function devtools<T extends object>(
       )
     }
     const snap = snapshot(proxyObject) as Record<string | symbol, unknown>
-    // The keys that JSON may leave out of the current state. Each value is
-    // read from the descriptor, so that a getter doesn't run.
+    // The keys that JSON may leave out, read without running a getter.
     const kept = stateKeys(snap)
       .map(
         (key) =>
@@ -169,8 +168,7 @@ export function devtools<T extends object>(
       .filter(
         ([key, value]) =>
           typeof key === 'symbol' ||
-          // applyChanges leaves `__proto__` as it is, and assigning it here
-          // would set the prototype.
+          // applyChanges keeps it, and assigning it would set the prototype.
           (key !== '__proto__' &&
             (isArray
               ? key !== 'length' &&
@@ -256,8 +254,7 @@ export function devtools<T extends object>(
           applyRecorded(
             JSON.parse(message.state, (_key, value: unknown) => {
               const path = (value as { $jsan?: unknown } | null)?.$jsan
-              // A jsan reference is `{ $jsan: path }`, which `applyChanges`
-              // would merge as data into the object at the path.
+              // A jsan reference, which applyChanges would merge as data.
               if (
                 typeof path === 'string' &&
                 path.startsWith('$') &&

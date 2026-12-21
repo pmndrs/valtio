@@ -3,8 +3,7 @@ import { act, render } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { proxy, subscribe, useSnapshot } from 'valtio'
 
-// Counts snapshot() calls, also those that valtio/react makes, which import
-// the same module.
+// Counts every snapshot() call, valtio/react's too, as it shares the module.
 const counter = vi.hoisted(() => ({ snapshots: 0 }))
 vi.mock(import('valtio/vanilla'), async (importOriginal) => {
   const actual = await importOriginal()
@@ -17,8 +16,7 @@ vi.mock(import('valtio/vanilla'), async (importOriginal) => {
   }
 })
 
-// The shape of #1160: N item components, and a write that changes one item.
-// Run it with `BENCH=1 pnpm vitest run tests/perf/leafWrite.test.tsx`.
+// Run with `BENCH=1 pnpm vitest run tests/perf/leafWrite.test.tsx` (#1160).
 
 type Item = { count: number }
 type State = { items: Record<string, Item> }
@@ -33,7 +31,6 @@ const createState = (size: number) =>
     ),
   })
 
-// Each item calls useSnapshot(state) and reads items[id].count.
 const mountRootHooks = (state: State, renders: { count: number }) => {
   const Row = ({ id }: { id: string }) => {
     const tracked = useSnapshot(state)
@@ -49,8 +46,6 @@ const mountRootHooks = (state: State, renders: { count: number }) => {
   )
 }
 
-// Each item follows its key and calls useSnapshot on its item, and the list
-// reads the keys.
 const mountItemHooks = (state: State, renders: { count: number }) => {
   const useItem = (parent: Record<string, Item>, key: string) => {
     const item = parent[key]!

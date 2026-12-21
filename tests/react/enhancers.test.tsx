@@ -3,8 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { proxy, useSnapshot } from 'valtio'
 import type { Unstable_Enhancer as Enhancer } from 'valtio'
 
-// A defineProperty trap that notifies the key and the own keys. It doesn't
-// link children, which this test doesn't need.
+// It doesn't link children, which this test doesn't need.
 const definer: Enhancer = (blocks, globalState) => ({
   ...blocks,
   handler: {

@@ -202,7 +202,6 @@ describe('getters with replacement', () => {
   })
 
   it('renders updated getter-returned closure values after replacement', async () => {
-    // In v2, function identity alone can trigger this render.
     const state = proxy({
       obj: { count: 1 },
       get select() {

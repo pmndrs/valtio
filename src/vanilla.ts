@@ -240,7 +240,6 @@ const getChildState = (value: unknown): ProxyState | undefined =>
 const hasOwn = (obj: object, key: string | symbol): boolean =>
   Object.prototype.hasOwnProperty.call(obj, key)
 
-// In development, a getter of a snapshot that reads a proxy warns once.
 let runningGetter: readonly [get: AnyFunction, key: string | symbol] | undefined
 const warnedGetters = new WeakSet<AnyFunction>()
 // Per getter and key, so that the wrapper is the same in every snapshot.
@@ -300,8 +299,7 @@ const deliver = (): unknown[] => {
   const errors: unknown[] = []
   batchState.delivering = true
   try {
-    // Writes made by callbacks go to the next round, so that every
-    // subscription runs for a write before any runs for a later one.
+    // Every subscription runs for a write before any runs for a later write.
     while (batchState.pending.size) {
       const round = batchState.pending
       batchState.pending = new Set()
@@ -339,8 +337,7 @@ const reportErrors = (errors: readonly unknown[]) => {
   )
 }
 
-// A write is delivered as a batch of one, so that every subscription that it
-// notifies, also through a key listener's write, is queued before any runs.
+// A write is a batch of one, so all that it notifies queue before any runs.
 const withDelivery = (buildingBlocks: BuildingBlocks): BuildingBlocks => {
   const { notifyUpdate } = buildingBlocks
   return Object.freeze({
@@ -373,7 +370,7 @@ const createProxyDefault: BuildingBlocks['createProxy'] = (
   const proxyState: ProxyState = {
     target,
     buildingBlocks,
-    proxy: target, // set below, once the Proxy is made
+    proxy: target,
     version: versionHolder[0],
     linked: false,
     initializing: true,
@@ -448,7 +445,6 @@ const canProxyDefault: BuildingBlocks['canProxy'] = (_, x) =>
 
 const objectIsDefault: BuildingBlocks['objectIs'] = (_, a, b) => Object.is(a, b)
 
-// A proxy whose initialization failed is initialized again first.
 const getProxy = (target: object): object | undefined => {
   const proxyState = targetStates.get(target)
   if (proxyState?.initializeFailed) {
@@ -671,8 +667,7 @@ const createSnapshotDefault: BuildingBlocks['createSnapshot'] = (
     // Holes at the end set no index, so the length is copied first.
     snap.length = target.length
   }
-  // Its properties, apart from an array's length, are configurable, so that
-  // a proxy over it, as useSnapshot makes, can return another object (#1220).
+  // Configurable, so that a proxy over it can return another object (#1220).
   Object.defineProperty(snap, snapshotBrand, {
     value: getObjectId(target),
     configurable: true,
@@ -690,8 +685,7 @@ const createSnapshotDefault: BuildingBlocks['createSnapshot'] = (
     ) as PropertyDescriptor
     const enumerable = own.enumerable as boolean
     if ('value' in own) {
-      // The child linked at the write, so that the snapshot follows what is
-      // tracked, also a proxy marked with ref() after it was stored.
+      // The child linked at the write, which a later ref() doesn't unlink.
       const entry = proxyState.children.get(key)
       const childState =
         entry && entry[0].proxy === own.value
@@ -778,8 +772,7 @@ const setTrap = (
   const prevDesc = Reflect.getOwnPropertyDescriptor(target, key)
   const isArray = Array.isArray(target)
   const prevLength = isArray ? (target as unknown[]).length : 0
-  // A shorter length removes indices without this trap, so they are listed
-  // before the write, which throws for an invalid length.
+  // A shorter length drops indices without this trap, so they are listed first.
   const removedIndices =
     isArray &&
     key === 'length' &&
@@ -801,15 +794,13 @@ const setTrap = (
   ) {
     return !refusesSet(target, key, value)
   }
-  // A write for another receiver, such as an heir, lands on that receiver,
-  // unless a setter takes it.
+  // A write for another receiver lands on it, unless a setter takes it.
   const reachesProxy = receiver === proxyState.proxy || findsSetter(target, key)
   const result = Reflect.set(target, key, nextValue, receiver)
   const nextDesc = Reflect.getOwnPropertyDescriptor(target, key)
   // A failed write can change the key, as a shorter length can.
   const held = (result && reachesProxy) || heldChanged(prevDesc, nextDesc)
-  // While initializing, the value that the key keeps is linked even if the
-  // object refuses the write.
+  // While initializing, the key's value is linked even if the write is refused.
   if (held || proxyState.initializing) {
     buildingBlocks.removeChild(buildingBlocks, proxyState, key)
     buildingBlocks.addChild(
@@ -885,7 +876,7 @@ const handlerDefault: Readonly<ProxyHandler<object>> = Object.freeze({
   set: setTrap,
 })
 
-// What an enhancer gets: the defaults without withDelivery.
+// Without withDelivery, so that it wraps what the enhancers return.
 const defaultBuildingBlocks: BuildingBlocks = Object.freeze({
   createProxy: createProxyDefault,
   newProxy: newProxyDefault,

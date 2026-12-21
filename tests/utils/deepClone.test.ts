@@ -4,7 +4,6 @@ import { proxy, ref, snapshot, unstable_isRef } from 'valtio'
 import { deepClone } from 'valtio/utils'
 
 describe('deepClone', () => {
-  // Basic data types
   it('should handle primitive values', () => {
     expect(deepClone(42)).toBe(42)
     expect(deepClone('hello')).toBe('hello')
@@ -18,7 +17,7 @@ describe('deepClone', () => {
     const cloned = deepClone(original)
 
     expect(cloned).toEqual(original)
-    expect(cloned).not.toBe(original) // Different reference
+    expect(cloned).not.toBe(original)
   })
 
   it('should clone nested objects', () => {
@@ -34,7 +33,7 @@ describe('deepClone', () => {
     const cloned = deepClone(original)
 
     expect(cloned).toEqual(original)
-    expect(cloned.b).not.toBe(original.b) // Different reference for nested objects
+    expect(cloned.b).not.toBe(original.b)
     expect(cloned.b.d).not.toBe(original.b.d)
   })
 
@@ -47,7 +46,6 @@ describe('deepClone', () => {
     expect(cloned[2]).not.toBe(original[2])
   })
 
-  // Valtio specific tests
   it('should clone proxy objects', () => {
     const original = proxy({ a: 1, b: 2 })
     const cloned = deepClone(original)

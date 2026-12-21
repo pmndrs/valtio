@@ -76,6 +76,4 @@ describe('performance with nested objects', () => {
     const slope = logSlope(DEPTHS, medians)
     expect(slope).toBeLessThan(0.1)
   })
-
-  // TODO add more performance tests
 })

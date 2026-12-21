@@ -18,8 +18,7 @@ const hasOwn = (obj: object, key: string | symbol): boolean =>
 
 const isSnapshot = (x: object): boolean => hasOwn(x, snapshotBrand)
 
-// Plain objects, plain arrays and snapshots, also from another realm, are
-// data. A subclass of Array isn't.
+// Plain objects and arrays of any realm, and snapshots, but no Array subclass.
 const isData = (x: unknown): x is AnyObject => {
   if (!isObject(x) || isProxyObject(x) || unstable_isRef(x)) {
     return false
@@ -103,7 +102,6 @@ const keysOf = (obj: object): [key: string | symbol, isValue: boolean][] =>
   })
 
 const apply = (proxyObject: AnyObject, data: AnyObject): void => {
-  // each object of `data` that is merged, with the proxies it went into
   const merged = new Map<object, Set<object>>()
   const copies = new Map<object, object>()
   // Collected first, so that an error found before them changes nothing.
@@ -149,7 +147,7 @@ const apply = (proxyObject: AnyObject, data: AnyObject): void => {
       merged.set(next, (targets = new Set()))
     }
     if (targets.has(target)) {
-      // a cycle
+      // merged already, through a cycle or a shared object
       return
     }
     targets.add(target)
@@ -199,8 +197,7 @@ const apply = (proxyObject: AnyObject, data: AnyObject): void => {
         (isSnapshot(value)
           ? isSnapshotOf(value, current as object)
           : !isCollection(current as AnyObject)) &&
-        // A proxy marked with ref after the target stored it is a child, as
-        // the target's snapshot shows. Checked last, so that it is made then.
+        // A proxy marked with ref after it was stored is a child in snapshots.
         (!unstable_isRef(current) ||
           holdsSnapshotOf(snapshot(target), key, current as object))
       ) {

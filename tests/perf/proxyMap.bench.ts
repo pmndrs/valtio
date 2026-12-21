@@ -2,7 +2,6 @@ import { bench, describe } from 'vitest'
 import { snapshot } from 'valtio'
 import { proxyMap } from 'valtio/utils'
 
-// Helper function to generate test data
 function generateTestData(size: number): [number, number][] {
   const data: [any, any][] = []
   for (let i = 0; i < size; i++) {

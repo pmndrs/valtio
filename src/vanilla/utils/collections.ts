@@ -13,9 +13,6 @@ const iteratorId = Symbol()
 // For the brand's key, which proxy() refuses, and a lookup's snapshot holds.
 const brandId = Symbol()
 
-// An object, its proxy and its snapshots share an id, but a snapshot marked
-// with `ref` is only itself. Other values but symbols get a string that keeps
-// types apart, with NaN and -0 as in a Map.
 const keyId = (key: unknown): string | symbol => {
   // A hand-made object can hold any symbol under the brand, so it is escaped.
   const id: unknown =
@@ -29,6 +26,7 @@ const keyId = (key: unknown): string | symbol => {
         ? brandId
         : id
   }
+  // Keeps types apart, and matches NaN and -0 as a Map does.
   return `${typeof id}:${id === 0 ? 0 : id}`
 }
 
@@ -39,10 +37,6 @@ type Collection = {
   [Symbol.toStringTag]: string
 }
 
-// The id of `key` in `collection`. An object whose id can't be read, such as
-// a revoked proxy, is found as itself among the stored keys, as in a Map.
-// Another one matches none, and can't be stored, as its id could be read
-// later.
 const idIn = (
   collection: Collection,
   key: unknown,
@@ -51,6 +45,7 @@ const idIn = (
   try {
     return keyId(key)
   } catch (error) {
+    // A key whose id can't be read, such as a revoked proxy, matches itself.
     const { data, lookup } = collection
     for (const id of Reflect.ownKeys(lookup)) {
       const slot = lookup[id]
@@ -65,6 +60,7 @@ const idIn = (
         return id
       }
     }
+    // Its id might be read later, so it can't be stored.
     if (isWrite) {
       throw error
     }
@@ -102,8 +98,7 @@ const clearCollection = (collection: Collection): void => {
   }
 }
 
-// Filled and hidden before proxy(), so that the proxy has its final keys from
-// the start.
+// Filled and hidden before proxy(), so that the proxy has its final keys.
 const createCollection = <T extends Collection, I>(
   collection: T,
   items: Iterable<I> | null | undefined,
@@ -131,15 +126,13 @@ const createCollection = <T extends Collection, I>(
   return Object.seal(proxy(collection, options))
 }
 
-// A map's lookup also holds the key of each slot, passed as `keyRef`.
 const addEntry = (
   collection: Collection,
   id: string | symbol,
   value: unknown,
   keyRef?: { key: unknown },
 ): void => {
-  // The internals are read in the batch too, since a get trap of an enhancer
-  // may write.
+  // Read in the batch too, since a get trap of an enhancer may write.
   batchAsWrite(() => {
     const { data, lookup } = collection
     const slot = data.length
@@ -153,7 +146,6 @@ const addEntry = (
   })
 }
 
-// A map passes `isMap`, so that the key of the slot is deleted too.
 const deleteEntry = (
   collection: Collection,
   key: unknown,
@@ -185,8 +177,7 @@ const deleteEntry = (
   return true
 }
 
-// As in a Map, an entry added during the iteration is visited, and one deleted
-// before its turn isn't. Unlike a Map, one added after a clear isn't.
+// As a Map's iterator, but an entry added after a clear isn't visited.
 function* slotsOf(collection: Collection): Generator<number> {
   const data = collection.data
   // so that reading only the first entry doesn't list the others
@@ -209,7 +200,7 @@ function* slotsOf(collection: Collection): Generator<number> {
       yield slot
     }
   }
-  // the entries added during the iteration
+  // the entries added during the iteration, which ownKeys didn't list
   for (let slot = end; slot < data.length; slot++) {
     if (collection.data !== data) {
       return
@@ -220,10 +211,7 @@ function* slotsOf(collection: Collection): Generator<number> {
   }
 }
 
-// proxyMap
-
-// The entries as the data of a map holds them, also when its methods are
-// replaced, as the native methods read a Map
+// Reads the data, as native methods do, not methods that may be replaced.
 function* entriesOf<K, V>(map: InternalProxyMap<K, V>): Generator<[K, V]> {
   for (const slot of slotsOf(map)) {
     yield [map.lookup[slot]!.key, map.data[slot]!]
@@ -371,8 +359,6 @@ export function proxyMap<K, V>(
   ) as unknown as ProxyMap<K, V>
 }
 
-// proxySet
-
 type SetLookup = {
   size: number
   first: number
@@ -415,8 +401,7 @@ export function isProxySet(obj: object): boolean {
   return isProxyCollection(obj, 'Set')
 }
 
-// The members as the data of a set holds them, also when its methods are
-// replaced, as the native methods read a Set
+// Reads the data, as native methods do, not methods that may be replaced.
 function* membersOf<T>(set: InternalProxySet<T>): Generator<T> {
   for (const slot of slotsOf(set)) {
     yield set.data[slot]!
@@ -436,15 +421,12 @@ const addMember = <T>(set: InternalProxySet<T>, value: T): void => {
 
 type OtherSet = {
   size: number
-  // A native Set or Map, which may hold an object with its proxy or snapshots
   isNative: boolean
   has(value: unknown): boolean
   keys(): IterableIterator<unknown>
 }
 
-// The `size` getters of Set and Map take a Set or a Map of any realm and
-// throw for anything else, a collection of Valtio included, without running
-// its code.
+// Brand checks for a Set or a Map of any realm, which run none of its code.
 const nativeSizes = [Set.prototype, Map.prototype].map(
   (proto) => Object.getOwnPropertyDescriptor(proto, 'size')!.get!,
 )
@@ -453,10 +435,7 @@ const nativeSizes = [Set.prototype, Map.prototype].map(
 const mayHaveForms = (value: unknown): boolean =>
   typeof value === 'symbol' || Object(value) === value
 
-// Reads `other` as the native methods read a set-like. A native Set or Map
-// finds an object member only by the object, so when its `has` misses an
-// object, its keys are read to find the object's original, proxy or snapshot
-// by id. Its `has` still decides for the object itself.
+// Reads `other` as the native methods do, and finds other forms by id.
 const otherSetFor = (
   self: InternalProxySet<any>,
   other: RSetLike<unknown>,
@@ -488,9 +467,7 @@ const otherSetFor = (
       return false
     }
   })
-  // The key of each id of an object or a symbol, read with its `keys`, as the
-  // methods that walk them read them, or the map itself once two keys have
-  // the id. A key whose id can't be read has no other form, so it is left out.
+  // The key of each id, or the map itself once two keys share the id.
   const readIds = () => {
     const map = new Map<string | symbol, unknown>()
     for (const key of {
@@ -500,7 +477,7 @@ const otherSetFor = (
       try {
         id = mayHaveForms(key) ? keyId(key) : undefined
       } catch {
-        // left out
+        // A key whose id can't be read has no other form.
       }
       if (id !== undefined) {
         map.set(id, map.has(id) && map.get(id) !== key ? map : key)
@@ -510,13 +487,9 @@ const otherSetFor = (
   }
   let ids: Map<string | symbol, unknown> | undefined
   let idsSize: number | undefined
-  // Whether a key of `other` is another form of `value`, as its `has` decides
-  // for `value` itself. The keys are read at the first miss, and again when
-  // its size has changed since, which only its own code can do in the call.
-  // Reading them at each miss would see a change that keeps the size too, but
-  // would take quadratic time when its `has` is its own.
   const hasOtherForm = (value: unknown): boolean => {
     const currentSize = Reflect.apply(nativeSize!, other, [])
+    // Ids are read again only when the size changes, keeping this linear.
     if (currentSize !== idsSize) {
       idsSize = currentSize
       ids = readIds()
@@ -524,8 +497,7 @@ const otherSetFor = (
     const id = idIn(self, value)
     return ids!.has(id) && ids!.get(id) !== value
   }
-  // The functions of `other` are called with `Reflect.apply`, as the spec
-  // calls them, since one may have no `call` of its own.
+  // Called with Reflect.apply, as the spec does, since one may lack `call`.
   return {
     size,
     // unless its `size` is not its own, which the native methods go by
@@ -533,9 +505,8 @@ const otherSetFor = (
     has: (value) =>
       !!Reflect.apply(has, other, [value]) ||
       (!!nativeSize && mayHaveForms(value) && hasOtherForm(value)),
-    // Its own member, so that no proxy is made of the object in `other`. The
-    // iterator and its `next` are got at once, as the spec gets them.
     keys() {
+      // The iterator and its `next` are got now, as the spec gets them.
       const iterator: Iterator<unknown> = Reflect.apply(keys, other, [])
       if (Object(iterator) !== iterator) {
         throw new TypeError(message)
@@ -553,6 +524,7 @@ const otherSetFor = (
       return (function* () {
         for (const value of { [Symbol.iterator]: () => steps }) {
           const slot = self.lookup[idIn(self, value)]
+          // Its own member, so that no proxy is made of the object in `other`.
           yield slot === undefined ? value : self.data[slot]
         }
       })()
@@ -682,12 +654,10 @@ export function proxySet<T>(
     },
     difference(other: RSetLike<unknown>): Set<T> {
       const otherSet = otherSetFor(this, other)
-      // As in the spec, the members are checked as they were, even if `has`
-      // changes this set. Only those left are added.
+      // As in the spec, the members before `has` can change this set.
       const values = Array.from(membersOf(this))
       const ids = values.map((value) => idIn(this, value))
-      // by id, since `keys` may have taken a member out of this set, and a key
-      // whose id can't be read by itself among the members as they were
+      // By id, since `keys` may have taken a member out of this set.
       let removed: Set<unknown> | undefined
       if (values.length > otherSet.size) {
         removed = new Set()
@@ -712,12 +682,11 @@ export function proxySet<T>(
     symmetricDifference(other: RSetLike<unknown>): Set<any> {
       const otherSet = otherSetFor(this, other)
       const otherKeys = otherSet.keys()
-      // As in the spec, on a copy of this set, kept until the end, so that a
-      // member taken out is never stored. A snapshot returns a plain Set,
-      // which keeps the forms of an object apart, as in `union`.
+      // A plain Set from a snapshot keeps the forms of an object apart.
       const keyOf = isProxyObject(this)
         ? (value: unknown) => idIn(this, value)
         : (value: unknown) => value
+      // A copy, as in the spec, so that a member taken out is never stored.
       const kept = new Map<unknown, unknown>()
       for (const value of membersOf(this)) {
         kept.set(keyOf(value), value)
@@ -750,8 +719,7 @@ export function proxySet<T>(
     },
     isSupersetOf(other: RSetLike<unknown>) {
       const otherSet = otherSetFor(this, other)
-      // An object, its proxy and its snapshots are one member here, but may be
-      // several in a native Set or Map, which so may be larger.
+      // A native set can hold a member in several forms, so it can be larger.
       if (this.lookup.size < otherSet.size && !otherSet.isNative) {
         return false
       }

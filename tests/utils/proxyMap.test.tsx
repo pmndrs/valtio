@@ -139,7 +139,6 @@ describe('proxyMap', () => {
             })
           })
 
-          // cover loops
           const handleForEach = vi.fn()
           const handleForOf = vi.fn()
 
@@ -173,12 +172,10 @@ describe('proxyMap', () => {
         nativeMap.set('newKey', {})
         expectOutputToMatch()
 
-        // test value replacement
         map.set('newKey', 'newValue')
         nativeMap.set('newKey', 'newValue')
         expectOutputToMatch()
 
-        // test getter
         expect(map.get('newKey')).toBe(nativeMap.get('newKey'))
       })
     })
@@ -280,7 +277,6 @@ describe('proxyMap', () => {
           map: proxyMap(value as any),
         })
 
-        // pick a random value from the set
         const [firstValue] = state.map
 
         // Bypass Forbidden non-null assertion
@@ -357,8 +353,7 @@ describe('proxyMap', () => {
       ).toBe(false)
     })
 
-    // The todo-with-proxyMap example stores objects and mutates them in place
-    // via get() and forEach(). The other ui tests here only store primitives.
+    // As in the todo-with-proxyMap example, which mutates objects in place.
     it('should proxy object values and notify when one is mutated', async () => {
       const state = proxy({
         todos: proxyMap<number, { name: string; completed: boolean }>(),
@@ -1236,8 +1231,7 @@ describe('proxyMap index in state', () => {
     }
     expect(seen).toEqual(['a', 'c', 'd'])
 
-    // clear() ends the iteration, also for a key added after it, which a
-    // native Map would visit
+    // Unlike a native Map, a key added after clear() isn't visited.
     seen.length = 0
     for (const key of map.keys()) {
       seen.push(key)

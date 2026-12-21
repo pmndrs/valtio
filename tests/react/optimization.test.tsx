@@ -47,7 +47,6 @@ describe('optimization', () => {
     expect(renderFn).toBeCalledTimes(1)
 
     // The assignment replaces the object, so the key that was read changes.
-    // applyChanges() writes only what differs instead.
     fireEvent.click(screen.getByText('button-zero'))
 
     await act(() => vi.advanceTimersByTimeAsync(0))

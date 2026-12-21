@@ -109,7 +109,7 @@ export function unstable_deepProxy<T>(
       }
       if ('value' in desc) {
         const next = visit((value as Record<PropertyKey, unknown>)[key])
-        // writable until proxied, since proxy() doesn't proxy a read-only key
+        // proxy() doesn't proxy the value of a read-only key
         const writableUntilProxied =
           !desc.writable && isObject(next) && isTarget.has(next)
         const own = writableUntilProxied ? { ...desc, writable: true } : desc
@@ -118,7 +118,7 @@ export function unstable_deepProxy<T>(
             Object.defineProperty(target, key, { writable: false }),
           )
         }
-        // a key back to a copy that is still being built
+        // a key back to an unfinished copy, written once both are proxied
         if (own.writable && isObject(next) && visiting.has(next)) {
           Object.defineProperty(target, key, { ...own, value: undefined })
           backRefs.push([target, key, next])
