@@ -357,17 +357,14 @@ const withDelivery = (buildingBlocks: BuildingBlocks): BuildingBlocks => {
   } satisfies BuildingBlocks)
 }
 
-const snapshotError = () =>
-  new Error(
-    'Cannot assign a Valtio snapshot into a proxy. Copy it with deepClone(), merge it with applyChanges(), or wrap it with ref() to store it as is.',
-  )
-
 const createProxyDefault: BuildingBlocks['createProxy'] = (
   buildingBlocks,
   target,
 ) => {
   if (hasOwn(target, snapshotBrand)) {
-    throw snapshotError()
+    throw new Error(
+      'Cannot assign a Valtio snapshot into a proxy. Copy it with deepClone(), merge it with applyChanges(), or wrap it with ref() to store it as is.',
+    )
   }
   const proxyState: ProxyState = {
     target,
