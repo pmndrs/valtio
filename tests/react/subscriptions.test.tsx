@@ -540,7 +540,7 @@ describe('subscriptions', () => {
     },
   )
 
-  it("should commit a write in a transition from a later sibling's layout effect once", async () => {
+  it("should commit a write in a transition from a later sibling's layout effect once", () => {
     const state = proxy({ count: 0 })
     let commits = 0
     let childRenders = 0
@@ -575,7 +575,6 @@ describe('subscriptions', () => {
         <Writer />
       </>,
     )
-    await act(() => Promise.resolve())
     expect(screen.getByText('count: 1')).toBeInTheDocument()
     // One for the mount and one for the write. React renders the write before
     // the transition, which then finds the same snapshot and commits nothing.
