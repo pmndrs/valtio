@@ -145,11 +145,11 @@ Before adding a comment, look for a better home, in this order: a name, a test, 
 - Keep a comment to one line, rarely two. One that needs a paragraph belongs in one of the homes above.
 - Write for the code as it stands. Words such as "still", "no longer" or "instead" describe a change, which belongs in the commit message.
 - Don't explain code that isn't there. Why something was removed belongs in the commit message, and a test guards it.
+- Tests may comment more freely than the rules above allow. A comment there can explain the scenario, why a fixture or input is set up the way it is, or what an assertion guards, in a few lines if that helps. Write it for the code as it stands.
 - Don't restate a name or a type, and don't repeat a fact in several places.
 - `TODO`, `FIXME` and `HACK` are fine for an unresolved issue.
 - Public APIs, unstable ones included, have JSDoc for editor documentation: the behavior, the parameters, the return value, the caveats and an example, in as few lines as that takes. It explains what a caller must know, not how the implementation works. The docs hold guides and edge cases.
 - A symbol that no entry point exports gets comments, not JSDoc.
-- These rules apply to tests too.
 
 ### Tests
 
