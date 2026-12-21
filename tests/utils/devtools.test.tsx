@@ -482,6 +482,26 @@ describe('devtools', () => {
       expect(obj['4294967295']).toBe('kept')
     })
 
+    it('leaves an own __proto__ key of a root array as it is', async () => {
+      const proto = { 0: 99 }
+      const obj = proxy(
+        Object.defineProperty([1], '__proto__', {
+          value: proto,
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        }),
+      )
+      devtools(obj, { enabled: true })
+      obj.push(2)
+      await vi.advanceTimersByTimeAsync(0)
+      jumpTo([1])
+      expect([...obj]).toEqual([1])
+      expect(Object.getOwnPropertyDescriptor(obj, '__proto__')?.value).toEqual(
+        proto,
+      )
+    })
+
     it('shortens a root array to each imported state', () => {
       const obj = proxy([1, 2, 3])
       devtools(obj, { enabled: true })

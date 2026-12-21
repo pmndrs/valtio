@@ -171,15 +171,18 @@ export function devtools<T extends object>(
       .filter(
         ([key, value]) =>
           typeof key === 'symbol' ||
-          (isArray
-            ? key !== 'length' &&
-              !(
-                /^(0|[1-9]\d*)$/.test(key) &&
-                Number(key) < (snap.length as number)
-              )
-            : typeof value === 'function' ||
-              typeof value === 'symbol' ||
-              value === undefined),
+          // applyChanges leaves `__proto__` as it is, and assigning it here
+          // would set the prototype.
+          (key !== '__proto__' &&
+            (isArray
+              ? key !== 'length' &&
+                !(
+                  /^(0|[1-9]\d*)$/.test(key) &&
+                  Number(key) < (snap.length as number)
+                )
+              : typeof value === 'function' ||
+                typeof value === 'symbol' ||
+                value === undefined)),
       )
     applyChanges(
       proxyObject,
