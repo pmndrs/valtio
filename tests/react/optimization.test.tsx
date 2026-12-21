@@ -129,7 +129,6 @@ describe('optimization', () => {
     expect(() => proxy(item)).toThrow(
       'Cannot assign a Valtio snapshot into a proxy.',
     )
-    // ref() keeps what it is given
     destination.value = ref(item)
     expect(destination.value).toBe(item)
 
@@ -159,7 +158,6 @@ describe('optimization', () => {
     const source = proxy({
       items: [{ label: 'a' }],
       get labels() {
-        // reads only the length
         return Array.from({ length: this.items.length }, (_, index) => ({
           index,
         }))

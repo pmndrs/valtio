@@ -875,7 +875,7 @@ describe('unstable_enhancers', () => {
   })
 
   describe('a defineProperty trap of its own', () => {
-    // It skips the definition that Reflect.set makes, marked by target and key.
+    // The trap skips Reflect.set's own definition, marked by target and key.
     const definer: Enhancer = (blocks, globalState) => {
       let mark: readonly [object, string | symbol] | undefined
       return {

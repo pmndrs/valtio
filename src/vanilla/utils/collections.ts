@@ -489,7 +489,7 @@ const otherSetFor = (
   let idsSize: number | undefined
   const hasOtherForm = (value: unknown): boolean => {
     const currentSize = Reflect.apply(nativeSize!, other, [])
-    // Ids are read again only when the size changes, keeping this linear.
+    // The ids are read again when the size changes, missing a same-size change.
     if (currentSize !== idsSize) {
       idsSize = currentSize
       ids = readIds()

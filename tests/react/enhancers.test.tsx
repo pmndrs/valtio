@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { proxy, useSnapshot } from 'valtio'
 import type { Unstable_Enhancer as Enhancer } from 'valtio'
 
-// It doesn't link children, which this test doesn't need.
+// The trap doesn't link children, which this test doesn't need.
 const definer: Enhancer = (blocks, globalState) => ({
   ...blocks,
   handler: {

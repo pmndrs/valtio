@@ -1369,13 +1369,13 @@ describe('proxySet', () => {
         const { proxy: revoked, revoke } = Proxy.revocable({}, {})
         revoke()
         const set = proxySet<unknown>([{}])
-        // asking has
+        // asked through `has`, as this set is the smaller
         const other = new Set<object>([revoked, {}])
         expect(set.isSubsetOf(other)).toBe(false)
         expect(set.isDisjointFrom(other)).toBe(true)
         expect(set.intersection(other).size).toBe(0)
         expect(set.difference(other).size).toBe(1)
-        // reading keys
+        // read through `keys`, as `other` is the smaller
         const larger = proxySet<unknown>([1, 2, 3])
         const only = new Set([revoked])
         expect(larger.isDisjointFrom(only)).toBe(true)
