@@ -123,6 +123,7 @@ const bump = (hook: Hook) => {
   ;(hook.notify || hook.rerender)()
 }
 
+// After a commit, a late read is subscribed and checked in a microtask.
 const markDirty = (hook: Hook, node: Node) => {
   if (hook.installed !== -1) {
     hook.dirty.add(node)
@@ -182,7 +183,7 @@ const getNode = (hook: Hook, snap: object, proxyObject: object): Node => {
       const own = ownValue(target, key)
       if (!node.values.has(key)) {
         const live = isObject(own) && ownValue(proxyObject, key)
-        // Only the proxy's current snapshot is tracked, and others are returned.
+        // Only the proxy's current snapshot is tracked; others are returned.
         const newChild =
           own !== live &&
           isProxyObject(live) &&
@@ -255,7 +256,7 @@ const install = (hook: Hook, from: Node[], prune: boolean): boolean => {
       return
     }
     seen.add(node)
-    // Only a commit knows that a node is passed on unread, so it's used whole.
+    // A render in progress can read under it, so only a commit uses it whole.
     if (prune && node.hasParent && !node.log.length) {
       node.whole = true
       node.log.push([WHOLE])
@@ -305,7 +306,7 @@ const install = (hook: Hook, from: Node[], prune: boolean): boolean => {
         : proxySubscriptions.presence
       need.whole ||= proxySubscriptions.whole
     }
-    // A subscription per key, so that a notification held by a batch isn't lost.
+    // A subscription per key, so a notification held by a batch isn't lost.
     const { keySubscriptions } = proxySubscriptions
     need.keys.forEach((key) => {
       if (!keySubscriptions.has(key)) {
@@ -386,7 +387,7 @@ const checkPending = (hook: Hook) => {
     ) {
       return true
     }
-    // An installed entry is subscribed, so its change has notified already.
+    // An installed entry is subscribed, so its change notifies on its own.
     const start = node.installedAt === hook.installed ? node.installedLength : 0
     for (let i = start; i < node.log.length; i++) {
       if (isStale(node, node.log[i]!)) {
@@ -426,7 +427,7 @@ const createHook = (rerender: () => void): Hook => {
   return hook
 }
 
-// A snapshot per render, so that a key read for the first time is current.
+// Every render takes the current snapshot, so that a first read is current.
 const takeSnapshot = (hook: Hook, proxyObject: object): Rendered => {
   const root = getNode(hook, snapshot(proxyObject), proxyObject)
   // React can repeat or discard a render, which these writes allow for.
@@ -435,7 +436,7 @@ const takeSnapshot = (hook: Hook, proxyObject: object): Rendered => {
     hook.rendered = { root }
     hook.changed = undefined
   }
-  // A node reused from an earlier render has reads that aren't installed.
+  // A reused node doesn't record its old reads again, so it is marked here.
   if (root.installedAt !== hook.installed) {
     markDirty(hook, root)
   }

@@ -335,7 +335,7 @@ describe('recipe from the subscribe docs: find which keys changed', () => {
     const unsubscribeOwnKeys = subscribe(
       proxyObject,
       () => {
-        // Updated before onKey runs, so that it can unsubscribe or throw.
+        // Keys are followed first, so onKey may unsubscribe or throw safely.
         const keys = new Set(Reflect.ownKeys(proxyObject))
         const changed: (string | symbol)[] = []
         unsubscribes.forEach((unsubscribe, key) => {

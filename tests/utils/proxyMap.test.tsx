@@ -117,7 +117,6 @@ describe('proxyMap', () => {
         const map = proxyMap(value as any)
         const nativeMap = new Map(value as any)
 
-        // check for Symbol.toStringTag / toString
         expect(`${map}`).toBe(`${nativeMap}`)
 
         const expectOutputToMatch = () => {
@@ -157,7 +156,6 @@ describe('proxyMap', () => {
         const [firstElementFromMap] = map
         const [firstElementFromNativeMap] = nativeMap
 
-        // Bypass Forbidden non-null assertion
         const keyFromMap = firstElementFromMap && firstElementFromMap[0]
         const keyFromNativeMap =
           firstElementFromNativeMap && firstElementFromNativeMap[0]
@@ -279,7 +277,6 @@ describe('proxyMap', () => {
 
         const [firstValue] = state.map
 
-        // Bypass Forbidden non-null assertion
         const firstKey = firstValue && firstValue[0]
 
         const TestComponent = () => {

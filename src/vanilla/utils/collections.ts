@@ -132,7 +132,7 @@ const addEntry = (
   value: unknown,
   keyRef?: { key: unknown },
 ): void => {
-  // Read in the batch too, since a get trap of an enhancer may write.
+  // The internals are read in the batch, as an enhancer's get trap may write.
   batchAsWrite(() => {
     const { data, lookup } = collection
     const slot = data.length
@@ -435,7 +435,7 @@ const nativeSizes = [Set.prototype, Map.prototype].map(
 const mayHaveForms = (value: unknown): boolean =>
   typeof value === 'symbol' || Object(value) === value
 
-// Reads `other` as the native methods do, and finds other forms by id.
+// Reads `other` as native methods do; a native one's keys also match by id.
 const otherSetFor = (
   self: InternalProxySet<any>,
   other: RSetLike<unknown>,
@@ -497,7 +497,7 @@ const otherSetFor = (
     const id = idIn(self, value)
     return ids!.has(id) && ids!.get(id) !== value
   }
-  // Called with Reflect.apply, as the spec does, since one may lack `call`.
+  // Its functions are called with Reflect.apply, since one may lack `call`.
   return {
     size,
     // unless its `size` is not its own, which the native methods go by
@@ -506,7 +506,7 @@ const otherSetFor = (
       !!Reflect.apply(has, other, [value]) ||
       (!!nativeSize && mayHaveForms(value) && hasOtherForm(value)),
     keys() {
-      // The iterator and its `next` are got now, as the spec gets them.
+      // The iterator and its `next` are got at once, as the spec gets them.
       const iterator: Iterator<unknown> = Reflect.apply(keys, other, [])
       if (Object(iterator) !== iterator) {
         throw new TypeError(message)
@@ -654,7 +654,7 @@ export function proxySet<T>(
     },
     difference(other: RSetLike<unknown>): Set<T> {
       const otherSet = otherSetFor(this, other)
-      // As in the spec, the members before `has` can change this set.
+      // As in the spec, members are copied before `has` can change this set.
       const values = Array.from(membersOf(this))
       const ids = values.map((value) => idIn(this, value))
       // By id, since `keys` may have taken a member out of this set.
@@ -666,6 +666,7 @@ export function proxySet<T>(
           try {
             id = keyId(key)
           } catch {
+            // A key whose id can't be read matches itself among the members.
             id = ids[values.indexOf(key as T)]
           }
           removed.add(id)

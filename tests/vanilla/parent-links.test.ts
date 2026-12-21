@@ -100,7 +100,7 @@ describe('versions pushed through parent links', () => {
     c.next = a
     snapshot(c)
     leaf.count = 1
-    // A version walk from a reaches c through b before it reaches the leaf.
+    // A walk from a reaches c through b before the leaf, so c could go stale.
     expect(snapshot(a).next.leaf.count).toBe(1)
     expect(snapshot(c).next?.next.leaf.count).toBe(1)
   })

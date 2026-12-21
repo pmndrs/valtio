@@ -128,7 +128,6 @@ describe('proxySet', () => {
         const set = proxySet<unknown>(value)
         const nativeSet = new Set<unknown>(value)
 
-        // check for Symbol.toStringTag / toString
         expect(`${set}`).toBe(`${nativeSet}`)
 
         const expectOutputToMatch = () => {

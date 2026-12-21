@@ -168,7 +168,7 @@ export function devtools<T extends object>(
       .filter(
         ([key, value]) =>
           typeof key === 'symbol' ||
-          // applyChanges keeps it, and assigning it would set the prototype.
+          // applyChanges skips it, and assigning it would set the prototype.
           (key !== '__proto__' &&
             (isArray
               ? key !== 'length' &&
@@ -236,7 +236,7 @@ export function devtools<T extends object>(
     if (message.type === 'ACTION' && message.payload) {
       try {
         const state = JSON.parse(message.payload)
-        // batchAsWrite reports subscriber errors, so they don't reach the catch.
+        // batchAsWrite reports subscriber errors, so none reaches the catch.
         batchAsWrite(() => Object.assign(proxyObject, state))
       } catch (e) {
         console.error(

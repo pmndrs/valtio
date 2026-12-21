@@ -299,7 +299,7 @@ describe('gotchas: React.memo with object props', () => {
     expect(screen.getByText('value: b')).toBeInTheDocument()
     expect(parentRender).toHaveBeenCalledTimes(1)
 
-    // Inside act, as on React 18 a store update outside act renders once more.
+    // Inside act: on React 18, an update outside act renders again in tests.
     await act(async () => {
       state.second = 'c'
     })

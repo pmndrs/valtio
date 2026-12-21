@@ -50,6 +50,7 @@ const useItem = <T extends object>(parent: Record<string, T>, key: string) => {
   useLayoutEffect(() => {
     const unsubscribe = subscribe(parent, rerender, { keys: [key] })
     if (parent[key] !== item) {
+      // replaced after this render read it
       rerender()
     }
     return unsubscribe
@@ -435,7 +436,7 @@ describe('subscriptions', () => {
     "should show a write from a %s's layout effect to a key read for the first time before paint",
     (writer) => {
       const state = proxy({ count: 0 })
-      // As a child, it writes before the reader subscribes; as a sibling, after.
+      // A child writes before the reader subscribes, a later sibling after.
       const Writer = () => {
         useLayoutEffect(() => {
           state.count = 1
@@ -1140,7 +1141,7 @@ describe('subscriptions', () => {
       )
     }
     render(<Component />)
-    // a read after the commit that reaches the item and reads nothing under it
+    // a late read that reaches the item, but nothing under it, as a render can
     fireEvent.click(screen.getByText('a'))
     await act(() => Promise.resolve())
     expect(reached).toBeDefined()
