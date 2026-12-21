@@ -573,7 +573,6 @@ describe('recipe from the subscribe docs: find which keys changed', () => {
       state.b = 4
     })
     expect(other).toEqual(entries())
-    // writes made in a callback
     const unsubscribe = subscribe(
       state,
       () => {

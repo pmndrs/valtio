@@ -667,7 +667,8 @@ const createSnapshotDefault: BuildingBlocks['createSnapshot'] = (
     // Holes at the end set no index, so the length is copied first.
     snap.length = target.length
   }
-  // Keys but an array's length are configurable, for a proxy over it (#1220).
+  // Every key but an array's length is configurable, so that a proxy's get
+  // trap can return another object, as useSnapshot's does (#1220).
   Object.defineProperty(snap, snapshotBrand, {
     value: getObjectId(target),
     configurable: true,

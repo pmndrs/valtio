@@ -524,7 +524,6 @@ describe('subscriptions', () => {
       return (
         <button
           onClick={() => {
-            // a late read
             void tracked.other
           }}
         >
