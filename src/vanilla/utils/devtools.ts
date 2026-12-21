@@ -15,8 +15,6 @@ type Message = {
   state?: any
 }
 
-const DEVTOOLS = Symbol()
-
 // The snapshot brand is an own key of a snapshot, not of the state.
 const stateKeys = (x: object) =>
   Reflect.ownKeys(x).filter((key) => key !== snapshotBrand)
@@ -190,16 +188,17 @@ export function devtools<T extends object>(
     )
   }
   // Subscribers see the state once it's fully applied.
-  const batchMarked = (fn: () => void) =>
-    batchAsWrite(() => {
-      try {
-        fn()
-      } finally {
-        // A new object, so that the flag is consumed even if fn throws or
-        // changes nothing.
-        ;(proxyObject as Record<symbol, unknown>)[DEVTOOLS] = {}
+  const travel = (fn: () => void) => {
+    const before = snapshot(proxyObject)
+    try {
+      batchAsWrite(fn)
+    } finally {
+      // Set only after a change, whose notification consumes it.
+      if (snapshot(proxyObject) !== before) {
+        isTimeTraveling = true
       }
-    })
+    }
+  }
   const connection = extension.connect({ name, ...rest })
   let prevSnap: unknown = snapshot(proxyObject)
   const unsubscribeState = subscribeCoalesced(proxyObject, () => {
@@ -213,7 +212,6 @@ export function devtools<T extends object>(
     const changes = diffSnapshots(prevSnap, nextSnap, proxyObject)
     prevSnap = nextSnap
     const action = changes
-      .filter(([_, path]) => path[0] !== DEVTOOLS)
       .map(([op, path]) => `${op}:${path.map(String).join('.')}`)
       .join(', ')
 
@@ -221,17 +219,12 @@ export function devtools<T extends object>(
       return
     }
 
-    const sent = Object.assign(
-      Array.isArray(nextSnap) ? new Array(nextSnap.length) : {},
-      nextSnap,
-    )
-    delete (sent as Record<symbol, unknown>)[DEVTOOLS]
     connection.send(
       {
         type: action,
         updatedAt: new Date().toLocaleString(),
       } as any,
-      sent,
+      nextSnap,
     )
   })
   const unsubscribeExtension = (
@@ -255,15 +248,12 @@ export function devtools<T extends object>(
       }
     }
     if (message.type === 'DISPATCH' && message.state) {
-      batchMarked(() => {
-        if (
-          message.payload?.type === 'JUMP_TO_ACTION' ||
-          message.payload?.type === 'JUMP_TO_STATE'
-        ) {
-          isTimeTraveling = true
-          applyRecorded(JSON.parse(message.state))
-        }
-      })
+      if (
+        message.payload?.type === 'JUMP_TO_ACTION' ||
+        message.payload?.type === 'JUMP_TO_STATE'
+      ) {
+        travel(() => applyRecorded(JSON.parse(message.state)))
+      }
     } else if (
       message.type === 'DISPATCH' &&
       message.payload?.type === 'COMMIT'
@@ -277,10 +267,8 @@ export function devtools<T extends object>(
       const computedStates =
         message.payload.nextLiftedState?.computedStates || []
 
-      isTimeTraveling = true
-
       // Subscribers see only the last state, once.
-      batchMarked(() => {
+      travel(() => {
         computedStates.forEach(({ state }: { state: any }, index: number) => {
           const action = actions[index] || 'No action found'
 

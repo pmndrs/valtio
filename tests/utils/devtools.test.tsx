@@ -388,9 +388,7 @@ describe('devtools', () => {
     consoleError.mockRestore()
   })
 
-  // Jumping to the state the proxy already holds changes nothing, leaving only
-  // the internal devtools marker, which must not be reported as an action.
-  it('should not send when the only change is the devtools marker', async () => {
+  it('should not send for a jump to the state that the proxy holds', async () => {
     const obj = proxy({ count: 0 })
     devtools(obj, { enabled: true })
 
@@ -596,10 +594,10 @@ describe('devtools', () => {
         }),
       )
       devtools(obj, { enabled: true })
-      importStates([{ n: 0 }])
+      importStates([{ n: 1 }])
       await vi.advanceTimersByTimeAsync(0)
       broken = false
-      obj.n = 1
+      obj.n = 2
       await vi.advanceTimersByTimeAsync(0)
       expect(extension.send).toHaveBeenCalledTimes(1)
     })
@@ -657,6 +655,16 @@ describe('devtools', () => {
       obj.n = 2
       await vi.advanceTimersByTimeAsync(0)
       expect(extension.send).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not notify for a jump or an IMPORT_STATE that changes nothing', () => {
+      const obj = proxy({ n: 0 })
+      devtools(obj, { enabled: true })
+      const seen = vi.fn()
+      subscribe(obj, seen)
+      jumpTo({ n: 0 })
+      importStates([{ n: 0 }])
+      expect(seen).not.toHaveBeenCalled()
     })
 
     it('sends the next change after an IMPORT_STATE that changes nothing', async () => {
