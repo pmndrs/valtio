@@ -201,18 +201,18 @@ export function devtools<T extends object>(
   let prevSnap: unknown = snapshot(proxyObject)
   const unsubscribeState = subscribeCoalesced(proxyObject, () => {
     const nextSnap = snapshot(proxyObject)
+    // Consumed before the diff, which time travel doesn't need.
+    if (isTimeTraveling) {
+      isTimeTraveling = false
+      prevSnap = nextSnap
+      return
+    }
     const changes = diffSnapshots(prevSnap, nextSnap, proxyObject)
     prevSnap = nextSnap
     const action = changes
       .filter(([_, path]) => path[0] !== DEVTOOLS)
       .map(([op, path]) => `${op}:${path.map(String).join('.')}`)
       .join(', ')
-
-    // Consumed before the check, since time travel can leave nothing to name.
-    if (isTimeTraveling) {
-      isTimeTraveling = false
-      return
-    }
 
     if (!action) {
       return

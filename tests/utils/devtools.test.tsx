@@ -563,6 +563,27 @@ describe('devtools', () => {
       expect(obj.n).toBe(0)
     })
 
+    it('sends the next change after an IMPORT_STATE, without reading a getter', async () => {
+      let broken = true
+      const obj = proxy(
+        Object.defineProperty({ n: 0 }, 'checked', {
+          get() {
+            if (broken) {
+              throw new Error('broken')
+            }
+            return 0
+          },
+        }),
+      )
+      devtools(obj, { enabled: true })
+      importStates([{ n: 0 }])
+      await vi.advanceTimersByTimeAsync(0)
+      broken = false
+      obj.n = 1
+      await vi.advanceTimersByTimeAsync(0)
+      expect(extension.send).toHaveBeenCalledTimes(1)
+    })
+
     it('keeps the symbol keys, and the undefined and symbol values', async () => {
       const key = Symbol()
       const tag = Symbol()
