@@ -249,7 +249,7 @@ const setEntry = <K, V>(
 // The map that `forEach` passes is the snapshot too.
 type MapSnapshot<K, V> = Omit<
   Map<K, V>,
-  'set' | 'delete' | 'clear' | 'forEach'
+  'set' | 'delete' | 'clear' | 'forEach' | 'getOrInsert' | 'getOrInsertComputed'
 > & {
   forEach(
     cb: (value: V, key: K, map: MapSnapshot<K, V>) => void,
