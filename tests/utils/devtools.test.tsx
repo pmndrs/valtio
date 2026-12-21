@@ -547,6 +547,22 @@ describe('devtools', () => {
       expect(set).not.toHaveBeenCalled()
     })
 
+    it('does not read a getter while it applies a recorded state', () => {
+      const obj = proxy(
+        Object.defineProperty({ n: 0 }, 'checked', {
+          get(this: { n: number }) {
+            if (this.n === 1) {
+              throw new Error('n is 1')
+            }
+            return this.n
+          },
+        }),
+      )
+      devtools(obj, { enabled: true })
+      importStates([{ n: 1 }, { n: 0 }])
+      expect(obj.n).toBe(0)
+    })
+
     it('keeps the symbol keys, and the undefined and symbol values', async () => {
       const key = Symbol()
       const tag = Symbol()

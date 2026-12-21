@@ -161,9 +161,13 @@ export function devtools<T extends object>(
       )
     }
     const snap = snapshot(proxyObject) as Record<string | symbol, unknown>
-    // The keys that JSON would leave out of the current state.
+    // The keys that JSON would leave out of the current state. Each value is
+    // read from the descriptor, so that a getter doesn't run.
     const kept = stateKeys(snap)
-      .map((key) => [key, snap[key]] as const)
+      .map(
+        (key) =>
+          [key, Reflect.getOwnPropertyDescriptor(snap, key)!.value] as const,
+      )
       .filter(
         ([key, value]) =>
           typeof key === 'symbol' ||
