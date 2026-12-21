@@ -750,6 +750,17 @@ const heldChanged = (
   return prev.get !== next.get || prev.set !== next.set
 }
 
+// Whether a setter takes a write to the key, found as an assignment finds it.
+const findsSetter = (obj: object | null, key: string | symbol): boolean => {
+  for (; obj; obj = Reflect.getPrototypeOf(obj)) {
+    const desc = Reflect.getOwnPropertyDescriptor(obj, key)
+    if (desc) {
+      return !('value' in desc)
+    }
+  }
+  return false
+}
+
 const setTrap = (
   target: object,
   key: string | symbol,
@@ -790,16 +801,13 @@ const setTrap = (
   ) {
     return !refusesSet(target, key, value)
   }
-  // A write to an heir lands on the heir, unless a setter takes it.
-  const toHeir =
-    receiver !== proxyState.proxy &&
-    Object.prototype.isPrototypeOf.call(proxyState.proxy, receiver)
+  // A write for another receiver, such as an heir, lands on that receiver,
+  // unless a setter takes it.
+  const reachesProxy = receiver === proxyState.proxy || findsSetter(target, key)
   const result = Reflect.set(target, key, nextValue, receiver)
   const nextDesc = Reflect.getOwnPropertyDescriptor(target, key)
   // A failed write can change the key, as a shorter length can.
-  const held =
-    (result && !(toHeir && hasOwn(receiver, key))) ||
-    heldChanged(prevDesc, nextDesc)
+  const held = (result && reachesProxy) || heldChanged(prevDesc, nextDesc)
   // While initializing, the value that the key keeps is linked even if the
   // object refuses the write.
   if (held || proxyState.initializing) {

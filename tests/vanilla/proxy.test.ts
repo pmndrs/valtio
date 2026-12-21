@@ -1561,6 +1561,36 @@ describe('a write to an object that inherits from the proxy', () => {
     expect(snapshot(state)).toBe(snap)
   })
 
+  it('notifies nothing for a write that lands on another receiver', () => {
+    const state = proxy({ x: 1 })
+    const callback = vi.fn()
+    subscribe(state, callback)
+    const receiver = {}
+    expect(Reflect.set(state, 'x', 2, receiver)).toBe(true)
+    expect(receiver).toEqual({ x: 2 })
+    expect(state.x).toBe(1)
+    expect(callback).not.toHaveBeenCalled()
+  })
+
+  it('notifies a setter that defines the key on the heir', () => {
+    let stored = 0
+    const state = proxy({
+      get value() {
+        return stored
+      },
+      set value(next) {
+        stored = next
+        Object.defineProperty(this, 'value', { value: next })
+      },
+    })
+    const callback = vi.fn()
+    subscribe(state, callback)
+    const heir = Object.create(state) as { value: number }
+    heir.value = 1
+    expect(state.value).toBe(1)
+    expect(callback).toHaveBeenCalledTimes(1)
+  })
+
   it('notifies and links a value that a setter of the proxy takes', () => {
     let stored: { n: number } | null = null
     const state = proxy({
