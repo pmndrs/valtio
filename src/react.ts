@@ -256,7 +256,8 @@ const install = (hook: Hook, from: Node[], prune: boolean): boolean => {
       return
     }
     seen.add(node)
-    // A render in progress can read under it, so only a commit uses it whole.
+    // A node that a commit only passes on is used whole. A microtask can't
+    // tell, since a render going on, or a later read, can read under it.
     if (prune && node.hasParent && !node.log.length) {
       node.whole = true
       node.log.push([WHOLE])
@@ -387,7 +388,7 @@ const checkPending = (hook: Hook) => {
     ) {
       return true
     }
-    // An installed entry is subscribed, so its change notifies on its own.
+    // An installed entry's subscription covers its change, also a held one.
     const start = node.installedAt === hook.installed ? node.installedLength : 0
     for (let i = start; i < node.log.length; i++) {
       if (isStale(node, node.log[i]!)) {
