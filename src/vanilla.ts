@@ -790,14 +790,16 @@ const setTrap = (
   ) {
     return !refusesSet(target, key, value)
   }
-  // A write to an heir lands on the heir, which the proxy doesn't hold.
+  // A write to an heir lands on the heir, unless a setter takes it.
   const toHeir =
     receiver !== proxyState.proxy &&
     Object.prototype.isPrototypeOf.call(proxyState.proxy, receiver)
   const result = Reflect.set(target, key, nextValue, receiver)
   const nextDesc = Reflect.getOwnPropertyDescriptor(target, key)
   // A failed write can change the key, as a shorter length can.
-  const held = (result && !toHeir) || heldChanged(prevDesc, nextDesc)
+  const held =
+    (result && !(toHeir && hasOwn(receiver, key))) ||
+    heldChanged(prevDesc, nextDesc)
   // While initializing, the value that the key keeps is linked even if the
   // object refuses the write.
   if (held || proxyState.initializing) {

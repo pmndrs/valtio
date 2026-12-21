@@ -357,9 +357,11 @@ describe('deepClone', () => {
   })
 
   it('should throw for an ArrayBuffer without its internal data', () => {
-    expect(() =>
-      deepClone({ buffer: new Proxy(new ArrayBuffer(4), {}) }),
-    ).toThrow()
+    const buffer = new Proxy(new ArrayBuffer(4), {
+      get: (target, key) =>
+        key === 'slice' ? () => new ArrayBuffer(4) : Reflect.get(target, key),
+    })
+    expect(() => deepClone({ buffer })).toThrow()
   })
 
   it('should copy a typed array of another realm', () => {
