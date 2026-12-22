@@ -245,11 +245,12 @@ export function devtools<T extends object>(
         )
       }
     }
-    if (message.type === 'DISPATCH' && message.state) {
-      if (
-        message.payload?.type === 'JUMP_TO_ACTION' ||
-        message.payload?.type === 'JUMP_TO_STATE'
-      ) {
+    if (message.type !== 'DISPATCH') {
+      return
+    }
+    const type = message.payload?.type
+    if (message.state) {
+      if (type === 'JUMP_TO_ACTION' || type === 'JUMP_TO_STATE') {
         travel(() =>
           applyRecorded(
             JSON.parse(message.state, (_key, value: unknown) => {
@@ -269,15 +270,9 @@ export function devtools<T extends object>(
           ),
         )
       }
-    } else if (
-      message.type === 'DISPATCH' &&
-      message.payload?.type === 'COMMIT'
-    ) {
+    } else if (type === 'COMMIT') {
       connection.init(snapshot(proxyObject))
-    } else if (
-      message.type === 'DISPATCH' &&
-      message.payload?.type === 'IMPORT_STATE'
-    ) {
+    } else if (type === 'IMPORT_STATE') {
       const actions = message.payload.nextLiftedState?.actionsById
       const computedStates =
         message.payload.nextLiftedState?.computedStates || []
