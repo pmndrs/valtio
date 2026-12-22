@@ -75,7 +75,7 @@ const ownKeysOf = (x: object) =>
 const GETTER = Symbol()
 const NONE = Symbol()
 
-// Live state is read through descriptors, so that no getter of a proxy runs.
+// Read through the descriptor, so that a getter is told apart and doesn't run.
 const ownValue = (obj: object, key: Key): unknown => {
   const desc = Reflect.getOwnPropertyDescriptor(obj, key)
   return desc ? ('value' in desc ? desc.value : GETTER) : NONE
@@ -90,7 +90,7 @@ const isStale = (node: Node, entry: Entry): boolean => {
     case VALUE: {
       const key = entry[1]
       const value = ownValue(proxyObject, key)
-      // A redefined getter is a new function, as the current snapshot shows.
+      // A snapshot can wrap the getter, so compare it with another snapshot's.
       return (
         !Object.is(node.values.get(key), value) ||
         (value === GETTER &&
@@ -253,8 +253,8 @@ const install = (hook: Hook, from: Node[], prune: boolean): boolean => {
       return
     }
     seen.add(node)
-    // A node that a commit only passes on is used whole. A microtask can't
-    // tell, since a render going on, or a later read, can read under it.
+    // A nested object with no reads under it at the commit is used whole. A
+    // microtask can't tell, since a render or a later read can read under it.
     if (prune && node.hasParent && !node.log.length) {
       node.whole = true
       node.log.push([WHOLE])
@@ -384,7 +384,7 @@ const checkPending = (hook: Hook) => {
     ) {
       return true
     }
-    // An installed entry's subscription covers its change, also a held one.
+    // Subscriptions report an installed entry's change, after a batch if held.
     const start = node.installedAt === hook.installed ? node.installedLength : 0
     for (let i = start; i < node.log.length; i++) {
       if (isStale(node, node.log[i]!)) {
@@ -426,9 +426,10 @@ const createHook = (): Hook => {
 // Every render takes the current snapshot, so that a newly read key is current.
 const takeSnapshot = (hook: Hook, proxyObject: object): Rendered => {
   const root = getNode(hook, snapshot(proxyObject), proxyObject)
-  // React can repeat or discard a render, which the writes below allow for.
+  // A repeated render gets the same object. One that a discarded render made
+  // counts as a change, so no change is lost.
   if (hook.changed || hook.rendered?.root !== root) {
-    // A change gets a new one for the same snapshot too, so that React commits.
+    // A change gets a new object for the same snapshot too, so React commits.
     hook.rendered = { root }
     hook.changed = undefined
   }
@@ -516,7 +517,7 @@ export function useSnapshot<T extends object>(proxyObject: T): Snapshot<T> {
   )
   inRender = false
   useLayoutEffect(() => commit(hook, root, rerender))
-  // Kept while Suspense hides it, so that a write can render it again.
+  // Suspense hides a component without this cleanup, so a write can render it.
   useEffect(() => {
     // Fast Refresh runs the cleanup after the layout effect has installed.
     if (hook.installed === -1) {
