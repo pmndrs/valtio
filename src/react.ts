@@ -46,7 +46,6 @@ type Rendered = { root: Node }
 type ProxySubscriptions = {
   keySubscriptions: Map<Key, () => void>
   presence: [Node, Entry][]
-  whole: boolean
   unsubscribePresence?: (() => void) | undefined
   unsubscribeWhole?: (() => void) | undefined
 }
@@ -69,8 +68,8 @@ type Hook = {
 const isObject = (x: unknown): x is object =>
   typeof x === 'object' && x !== null
 
-// The state can hold another snapshot's brand, which the keys leave out.
-const ownKeysOf = (x: object): Key[] =>
+// The brand of a snapshot, also one copied into the state, isn't data.
+const ownKeysOf = (x: object) =>
   Reflect.ownKeys(x).filter((key) => key !== snapshotBrand)
 
 const GETTER = Symbol()
@@ -297,13 +296,13 @@ const install = (hook: Hook, from: Node[], prune: boolean): boolean => {
   needs.forEach((need, proxyObject) => {
     const proxySubscriptions: ProxySubscriptions = hook.subscriptions.get(
       proxyObject,
-    ) || { keySubscriptions: new Map(), presence: [], whole: false }
+    ) || { keySubscriptions: new Map(), presence: [] }
     hook.subscriptions.set(proxyObject, proxySubscriptions)
     if (!prune) {
       need.presence = need.presence.length
         ? proxySubscriptions.presence.concat(need.presence)
         : proxySubscriptions.presence
-      need.whole ||= proxySubscriptions.whole
+      need.whole ||= !!proxySubscriptions.unsubscribeWhole
     }
     // A subscription per key, so a notification held by a batch isn't lost.
     const { keySubscriptions } = proxySubscriptions
@@ -347,12 +346,11 @@ const install = (hook: Hook, from: Node[], prune: boolean): boolean => {
           )
         : undefined
     }
-    if (need.whole !== proxySubscriptions.whole) {
+    if (!need.whole !== !proxySubscriptions.unsubscribeWhole) {
       proxySubscriptions.unsubscribeWhole?.()
       proxySubscriptions.unsubscribeWhole = need.whole
         ? subscribe(proxyObject, hook.listener)
         : undefined
-      proxySubscriptions.whole = need.whole
     }
   })
   hook.installed = installation
@@ -456,7 +454,7 @@ const commit = (hook: Hook, root: Node, rerender: () => void) => {
   }
 }
 
-const listPaths = (root: Node): Key[][] => {
+const listPathsForDev = (root: Node): Key[][] => {
   const paths: Key[][] = []
   const seen = new Set<Node>()
   const walk = (node: Node, path: Key[]) => {
@@ -529,7 +527,7 @@ export function useSnapshot<T extends object>(proxyObject: T): Snapshot<T> {
   // React Compiler skips a hook that calls a hook conditionally.
   useDebugValue(
     root,
-    process.env.NODE_ENV !== 'production' ? listPaths : undefined,
+    process.env.NODE_ENV !== 'production' ? listPathsForDev : undefined,
   )
   return root.tracked as Snapshot<T>
 }

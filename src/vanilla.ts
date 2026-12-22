@@ -357,17 +357,14 @@ const withDelivery = (buildingBlocks: BuildingBlocks): BuildingBlocks => {
   } satisfies BuildingBlocks)
 }
 
-const snapshotError = () =>
-  new Error(
-    'Cannot assign a Valtio snapshot into a proxy. Copy it with deepClone(), merge it with applyChanges(), or wrap it with ref() to store it as is.',
-  )
-
 const createProxyDefault: BuildingBlocks['createProxy'] = (
   buildingBlocks,
   target,
 ) => {
   if (hasOwn(target, snapshotBrand)) {
-    throw snapshotError()
+    throw new Error(
+      'Cannot assign a Valtio snapshot into a proxy. Copy it with deepClone(), merge it with applyChanges(), or wrap it with ref() to store it as is.',
+    )
   }
   const proxyState: ProxyState = {
     target,
@@ -747,9 +744,9 @@ const heldChanged = (
   return prev.get !== next.get || prev.set !== next.set
 }
 
-// Whether a setter takes a write to the key, found as an assignment finds it.
-const findsSetter = (obj: object | null, key: string | symbol): boolean => {
-  for (; obj; obj = Reflect.getPrototypeOf(obj)) {
+// Whether an assignment to the key finds an accessor, own or inherited.
+const hasAccessor = (obj: object | null, key: string | symbol): boolean => {
+  for (; obj; obj = Object.getPrototypeOf(obj)) {
     const desc = Reflect.getOwnPropertyDescriptor(obj, key)
     if (desc) {
       return !('value' in desc)
@@ -798,7 +795,7 @@ const setTrap = (
     return !refusesSet(target, key, value)
   }
   // A write for another receiver lands there, unless a setter takes it.
-  const reachesProxy = receiver === proxyState.proxy || findsSetter(target, key)
+  const reachesProxy = receiver === proxyState.proxy || hasAccessor(target, key)
   const result = Reflect.set(target, key, nextValue, receiver)
   const nextDesc = Reflect.getOwnPropertyDescriptor(target, key)
   // A failed write can change the key, as a shorter length can.

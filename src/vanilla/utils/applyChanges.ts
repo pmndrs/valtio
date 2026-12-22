@@ -44,6 +44,7 @@ const assertNoCollection = (snap: AnyObject): void => {
   }
 }
 
+// Whether an assignment to the key finds an accessor, own or inherited.
 const hasAccessor = (obj: object | null, key: string | symbol): boolean => {
   for (; obj; obj = Object.getPrototypeOf(obj)) {
     const desc = Reflect.getOwnPropertyDescriptor(obj, key)
@@ -112,31 +113,32 @@ const apply = (proxyObject: AnyObject, data: AnyObject): void => {
     if (!isData(value)) {
       return value
     }
-    let result = copies.get(value) as AnyObject | undefined
-    if (!result) {
-      if (isSnapshot(value)) {
-        assertNoCollection(value)
-      }
-      result = Array.isArray(value)
-        ? // the length keeps the holes at the end
-          new Array(value.length)
-        : Object.create(Object.getPrototypeOf(value))
-      copies.set(value, result!)
-      for (const [key, isValue] of keysOf(value)) {
-        // Defined, not assigned, so that no setter of a class runs.
-        Object.defineProperty(
-          result,
-          key,
-          isValue
-            ? {
-                value: copy(value[key]),
-                writable: true,
-                enumerable: true,
-                configurable: true,
-              }
-            : Reflect.getOwnPropertyDescriptor(value, key)!,
-        )
-      }
+    const found = copies.get(value)
+    if (found) {
+      return found
+    }
+    if (isSnapshot(value)) {
+      assertNoCollection(value)
+    }
+    const result: object = Array.isArray(value)
+      ? // the length keeps the holes at the end
+        new Array(value.length)
+      : Object.create(Object.getPrototypeOf(value))
+    copies.set(value, result)
+    for (const [key, isValue] of keysOf(value)) {
+      // Defined, not assigned, so that no setter of a class runs.
+      Object.defineProperty(
+        result,
+        key,
+        isValue
+          ? {
+              value: copy(value[key]),
+              writable: true,
+              enumerable: true,
+              configurable: true,
+            }
+          : Reflect.getOwnPropertyDescriptor(value, key)!,
+      )
     }
     return result
   }
