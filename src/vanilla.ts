@@ -344,16 +344,8 @@ const withDelivery = (buildingBlocks: BuildingBlocks): BuildingBlocks => {
   const { notifyUpdate } = buildingBlocks
   return Object.freeze({
     ...buildingBlocks,
-    notifyUpdate: (blocks, proxyState, keys) => {
-      ++batchState.depth
-      try {
-        notifyUpdate(blocks, proxyState, keys)
-      } finally {
-        --batchState.depth
-        // also when a block throws, so that a later write doesn't deliver these
-        reportErrors(deliverIfOutermost())
-      }
-    },
+    notifyUpdate: (blocks, proxyState, keys) =>
+      runBatch(() => notifyUpdate(blocks, proxyState, keys), false),
   } satisfies BuildingBlocks)
 }
 
