@@ -74,7 +74,7 @@ const createCollection = <T extends Collection, I>(
   addItem: (collection: T, item: I) => void,
   options: ProxyOptions | undefined,
 ): T => {
-  if (items) {
+  if (items !== null && items !== undefined) {
     if (typeof items[Symbol.iterator] !== 'function') {
       throw new TypeError(
         `proxy${collection[Symbol.toStringTag]}() requires an iterable as its first argument.`,

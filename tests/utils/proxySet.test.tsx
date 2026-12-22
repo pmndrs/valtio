@@ -210,6 +210,18 @@ describe('proxySet', () => {
         value: 123,
       },
       {
+        name: 'false',
+        value: false,
+      },
+      {
+        name: 'zero',
+        value: 0,
+      },
+      {
+        name: 'NaN',
+        value: NaN,
+      },
+      {
         name: 'symbol',
         value: Symbol(),
       },

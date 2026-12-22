@@ -444,11 +444,14 @@ describe('proxyMap', () => {
     })
   })
 
-  it('should throw TypeError when initial entries is not iterable', () => {
-    expect(() => proxyMap(123 as any)).toThrow(
-      'proxyMap() requires an iterable as its first argument.',
-    )
-  })
+  it.each([123, 0, NaN, false])(
+    'should throw TypeError when initial entries is %s, which is not iterable',
+    (value) => {
+      expect(() => proxyMap(value as any)).toThrow(
+        'proxyMap() requires an iterable as its first argument.',
+      )
+    },
+  )
 
   describe('snapshot', () => {
     it('should capture collection data before any snapshot getter is read', () => {

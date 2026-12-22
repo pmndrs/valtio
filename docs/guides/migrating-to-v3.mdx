@@ -367,6 +367,8 @@ tracked.selected.has(tracked.items[0])
 If a `proxyMap` used an object and its proxy as two different keys, they are one key in v3.
 To match them, v3 inspects the key, so `has`, `get`, `set` and `delete` can throw for a key that can't be inspected, such as a `Proxy` that was revoked. In v2, a `proxyMap` found such a key, and a `proxySet` already threw.
 
+**A falsy initial value that isn't iterable throws.** In v2, `proxyMap` and `proxySet` made an empty collection for `false`, `0` or `NaN`. In v3, they throw a `TypeError`, as a native `Map` and `Set` do. `null` and `undefined` still make an empty one, so replace `proxySet(enabled && items)` with `proxySet(enabled ? items : null)`.
+
 **They notify less often.**
 
 - `set` with the value that the key already has, and `clear` on an empty collection, don't notify. In v2, they did.
