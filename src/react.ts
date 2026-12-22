@@ -157,7 +157,7 @@ const record = (node: Node, entry: Entry) => {
   if (node.log) {
     node.log.push(entry)
   } else {
-    // Most nodes have one entry, and a push makes room for many.
+    // A push to an empty array makes room for many, and most logs are short.
     node.log = [entry]
   }
   markDirty(node)
@@ -272,7 +272,8 @@ const getSubscription = (
   const hooks: SharedSubscription['hooks'] = new Map()
   const unsubscribe = subscribe(
     proxyObject,
-    () =>
+    () => {
+      const errors: unknown[] = []
       hooks.forEach((presence, hook) => {
         try {
           if (
@@ -282,12 +283,16 @@ const getSubscription = (
             bump(hook)
           }
         } catch (error) {
-          // React throws for an endless update, and the next hooks go on.
-          queueMicrotask(() => {
-            throw error
-          })
+          errors.push(error)
         }
-      }),
+      })
+      // Thrown last, so that an endless update of one hook stops no other.
+      if (errors.length) {
+        throw errors.length > 1
+          ? new AggregateError(errors, 'components failed to update')
+          : errors[0]
+      }
+    },
     key === WHOLE
       ? undefined
       : key === KEYS
@@ -340,7 +345,9 @@ const install = (hook: Hook, from: Node[], prune: boolean): boolean => {
         subscriptions.add(subscription)
         subscription.hooks.set(hook, key === KEYS ? [] : undefined)
       }
-      subscription.hooks.get(hook)?.push([node, entry])
+      if (key === KEYS) {
+        subscription.hooks.get(hook)!.push([node, entry])
+      }
     }
     fresh.push([node, start])
     node.installedAt = installation
@@ -543,7 +550,7 @@ export function useSnapshot<T extends object>(proxyObject: T): Snapshot<T> {
 export function trackWhole<T>(obj: T): T {
   const node = (obj as { [NODE]?: Node } | null | undefined)?.[NODE]
   // An object that inherits from a tracked object finds the node of that one.
-  if (node?.tracked === obj && !node.whole) {
+  if (node && node.tracked === obj && !node.whole) {
     node.whole = true
     record(node, [WHOLE])
   }

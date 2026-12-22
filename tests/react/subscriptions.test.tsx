@@ -1533,19 +1533,17 @@ describe('subscriptions', () => {
     expect(listeners()).toBe(0)
   })
 
-  it('should re-render the other components that read a key when React throws for one of them', async () => {
+  it('should re-render the other components that read a key when React throws for one of them, and throw from batch', async () => {
     const env = globalThis as {
       IS_REACT_ACT_ENVIRONMENT?: boolean | undefined
     }
     const prev = env.IS_REACT_ACT_ENVIRONMENT
     env.IS_REACT_ACT_ENVIRONMENT = false
-    const errors: unknown[] = []
-    const onError = (error: unknown) => errors.push(error)
-    process.on('uncaughtException', onError)
     const container = document.createElement('div')
     const root = createRoot(container)
     try {
       const state = proxy({ count: 0 })
+      const errors: unknown[] = []
       const Reader = () => <div>{useSnapshot(state).count},</div>
       // More updates in a row than React allows, so it throws for the first
       // component that is notified after the last allowed one.
@@ -1553,7 +1551,13 @@ describe('subscriptions', () => {
         const tracked = useSnapshot(state)
         useLayoutEffect(() => {
           if (state.count > 0 && state.count < 80) {
-            ++state.count
+            try {
+              batch(() => {
+                ++state.count
+              })
+            } catch (error) {
+              errors.push(error)
+            }
           }
         })
         return <div>{tracked.count}</div>
@@ -1569,10 +1573,9 @@ describe('subscriptions', () => {
       state.count = 1
       await new Promise((resolve) => setTimeout(resolve, 50))
       expect(container).toHaveTextContent('80,80')
-      expect(errors).not.toEqual([])
+      expect(errors).toEqual([expect.any(AggregateError)])
     } finally {
       root.unmount()
-      process.off('uncaughtException', onError)
       env.IS_REACT_ACT_ENVIRONMENT = prev
     }
   })

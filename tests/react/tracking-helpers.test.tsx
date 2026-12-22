@@ -101,5 +101,7 @@ describe('trackWhole', () => {
     const snap = snapshot(state)
     expect(trackWhole(snap)).toBe(snap)
     expect(trackWhole(1)).toBe(1)
+    expect(trackWhole(null)).toBe(null)
+    expect(trackWhole(undefined)).toBe(undefined)
   })
 })
