@@ -1173,9 +1173,13 @@ describe('subscriptions', () => {
     expect(screen.getByText('a ready')).toBeInTheDocument()
   })
 
-  it.each(['a value', 'an object'])(
+  type State = { count: number; item: { done: boolean } }
+  it.each<[string, (state: State) => void, [number, boolean]]>([
+    ['a value', (state) => void (state.count = 1), [1, false]],
+    ['an object', (state) => void (state.item.done = true), [0, true]],
+  ])(
     'should commit the current state when %s changes after a transition rendered it',
-    (written) => {
+    (_, write, expected) => {
       const state = proxy({ count: 0, item: { done: false } })
       const committed: [number, boolean][] = []
       const Reader = () => {
@@ -1189,13 +1193,7 @@ describe('subscriptions', () => {
       // Writes after the reader has rendered. The reader subscribes only at
       // the commit, so the write doesn't notify it.
       const Writer = () => {
-        useState(() => {
-          if (written === 'a value') {
-            state.count = 1
-          } else {
-            state.item.done = true
-          }
-        })
+        useState(() => write(state))
         return null
       }
       const App = () => {
@@ -1213,9 +1211,7 @@ describe('subscriptions', () => {
       }
       render(<App />)
       fireEvent.click(screen.getByText('show'))
-      expect(committed).toEqual([
-        written === 'a value' ? [1, false] : [0, true],
-      ])
+      expect(committed).toEqual([expected])
     },
   )
 

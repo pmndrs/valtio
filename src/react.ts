@@ -381,7 +381,7 @@ const checkPending = (hook: Hook) => {
     ) {
       return true
     }
-    // Subscriptions report an installed entry's change, after a batch if held.
+    // An installed entry's subscription reports its change, after any batch.
     const start = node.installedAt === hook.installed ? node.installedLength : 0
     for (let i = start; i < node.log.length; i++) {
       if (isStale(node, node.log[i]!)) {
@@ -423,8 +423,8 @@ const createHook = (): Hook => {
 // Every render takes the current snapshot, so that a newly read key is current.
 const takeSnapshot = (hook: Hook, proxyObject: object): Rendered => {
   const root = getNode(hook, snapshot(proxyObject), proxyObject)
-  // A repeated render gets the same object. One that a discarded render made
-  // counts as a change, so no change is lost.
+  // A repeated render reuses the object. One left by a discarded render differs
+  // from the committed one, so React sees a change and commits it.
   if (hook.changed || hook.rendered?.root !== root) {
     // A change gets a new object for the same snapshot too, so React commits.
     hook.rendered = { root }
