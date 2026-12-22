@@ -694,6 +694,42 @@ describe('subscriptions', () => {
     }
   })
 
+  it('should not check late reads again for each write of a burst', () => {
+    let snapshots = 0
+    onSnapshot.current = () => {
+      ++snapshots
+    }
+    try {
+      const state = proxy({
+        count: 0,
+        items: Array.from({ length: 10 }, () => ({ done: false })),
+      })
+      const Component = () => {
+        const tracked = useSnapshot(state)
+        return (
+          <button
+            onClick={() => {
+              // late reads, each checked by its snapshot until it is subscribed
+              tracked.items.forEach(() => {})
+              snapshots = 0
+              for (let i = 0; i < 100; i++) {
+                ++state.count
+              }
+            }}
+          >
+            count: {tracked.count}
+          </button>
+        )
+      }
+      render(<Component />)
+      fireEvent.click(screen.getByText('count: 0'))
+      expect(screen.getByText('count: 100')).toBeInTheDocument()
+      expect(snapshots).toBeLessThan(100)
+    } finally {
+      onSnapshot.current = undefined
+    }
+  })
+
   it('should take no snapshot of a proxy marked with ref that it reads', () => {
     let snapshots = 0
     onSnapshot.current = () => {

@@ -41,7 +41,7 @@ type Node = {
   installedLength: number
 }
 
-type Rendered = { root: Node }
+type Rendered = { root: Node; changed?: true }
 
 type ProxySubscriptions = {
   keySubscriptions: Map<Key, () => void>
@@ -115,12 +115,12 @@ const isStale = (node: Node, entry: Entry): boolean => {
 }
 
 // React compares only the identity, so a new object is a change to it.
-const renewRendered = (hook: Hook) => {
-  hook.rendered = { ...hook.rendered! }
+const markChanged = (hook: Hook) => {
+  hook.rendered = { root: hook.rendered!.root, changed: true }
 }
 
 const bump = (hook: Hook) => {
-  renewRendered(hook)
+  markChanged(hook)
   hook.notify!()
 }
 
@@ -379,9 +379,9 @@ const createHook = (): Hook => {
 // Every render takes the current snapshot, so that a newly read key is current.
 const takeSnapshot = (hook: Hook, proxyObject: object): Rendered => {
   const root = getNode(hook, snapshot(proxyObject), proxyObject)
-  // A repeated render reuses the object. A new one left by a discarded render
-  // differs from the committed one, so React sees a change and commits it.
-  if (hook.rendered?.root !== root) {
+  // A repeated render reuses the object. One left by a discarded render differs
+  // from the committed one, so React sees a change and commits it.
+  if (hook.rendered?.root !== root || hook.rendered.changed) {
     hook.rendered = { root }
   }
   // A reused node doesn't record its old reads again, so it is marked here.
@@ -392,9 +392,10 @@ const takeSnapshot = (hook: Hook, proxyObject: object): Rendered => {
 }
 
 // Outside render, an entry that no subscription covers yet can be stale.
-const getRendered = (hook: Hook): Rendered => {
-  const { root } = hook.rendered!
-  if (root === hook.committed && !hook.dirty.size) {
+const checkRendered = (hook: Hook): Rendered => {
+  const { root, changed } = hook.rendered!
+  // A known change isn't looked for again, as every notification comes here.
+  if (changed || (root === hook.committed && !hook.dirty.size)) {
     return hook.rendered!
   }
   const seen = new Set<Node>()
@@ -425,7 +426,7 @@ const getRendered = (hook: Hook): Rendered => {
     return false
   }
   if ([root, ...hook.dirty].some(visit)) {
-    renewRendered(hook)
+    markChanged(hook)
   }
   return hook.rendered!
 }
@@ -496,7 +497,7 @@ export function useSnapshot<T extends object>(proxyObject: T): Snapshot<T> {
   let inRender = true
   const { root } = useSyncExternalStore(
     hook.subscribe,
-    () => (inRender ? takeSnapshot(hook, proxyObject) : getRendered(hook)),
+    () => (inRender ? takeSnapshot(hook, proxyObject) : checkRendered(hook)),
     () => takeSnapshot(hook, proxyObject),
   )
   inRender = false
