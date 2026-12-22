@@ -81,7 +81,7 @@ A component that looks up an object read from `useSnapshot` re-renders when that
 
 A snapshot marked with `ref` is a key of its own. It doesn't match the state object that it was taken from. Mark it before it is used as a key: marking it later makes it a different key, and the map no longer finds its entry.
 
-A key that throws when its properties are read, such as a `Proxy` that was revoked, isn't supported: `has`, `get`, `set` and `delete` throw for it. Delete a key before you revoke it, since only `clear` removes its entry afterwards.
+A key that can't be inspected, such as a `Proxy` that was revoked, isn't supported: `has`, `get`, `set` and `delete` can throw for it. Delete a key before you revoke it. Afterwards, `clear` still removes its entry.
 
 ## `isProxyMap`
 

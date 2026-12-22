@@ -88,7 +88,7 @@ A component that looks up an object read from `useSnapshot` re-renders when that
 
 A snapshot marked with `ref` is a member of its own. It doesn't match the state object that it was taken from.
 
-A member that throws when its properties are read, such as a `Proxy` that was revoked, isn't supported: `has`, `add` and `delete` throw for it, and so does a set method that looks it up. Delete a member before you revoke it, since only `clear` removes it afterwards.
+A member that can't be inspected, such as a `Proxy` that was revoked, isn't supported: `has`, `add`, `delete` and the set methods can throw for it. Delete a member before you revoke it. Afterwards, `clear` still removes it.
 
 `union`, `intersection`, `difference` and `symmetricDifference` return a new `proxySet`. On a snapshot they return a plain `Set`, which holds the snapshot's own members.
 

@@ -342,7 +342,7 @@ const runBatch = <T>(fn: () => T, throwErrors: boolean): T => {
       ? new AggregateError([error, ...errors], 'batch failed')
       : new AggregateError(errors, 'subscribe callback failed')
   }
-  // A write outside batch() doesn't throw for a subscriber, so methods complete.
+  // Outside batch(), a write doesn't throw for a subscriber, so methods finish.
   errors.forEach((e) =>
     queueMicrotask(() => {
       throw e

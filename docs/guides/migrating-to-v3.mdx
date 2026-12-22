@@ -365,7 +365,7 @@ tracked.selected.has(tracked.items[0])
 ```
 
 If a `proxyMap` used an object and its proxy as two different keys, they are one key in v3.
-To match them, v3 reads a property of the key, so a key that throws for that, such as a `Proxy` that was revoked, makes `has`, `get`, `set` and `delete` throw. In v2, a `proxyMap` found such a key.
+To match them, v3 inspects the key, so `has`, `get`, `set` and `delete` can throw for a key that can't be inspected, such as a `Proxy` that was revoked. In v2, a `proxyMap` found such a key, and a `proxySet` already threw.
 
 **They notify less often.**
 
