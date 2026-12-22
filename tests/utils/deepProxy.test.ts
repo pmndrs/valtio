@@ -8,6 +8,7 @@ import {
   unstable_isRef,
 } from 'valtio'
 import {
+  deepClone,
   unstable_deepProxy as deepProxy,
   isProxyMap,
   isProxySet,
@@ -870,6 +871,24 @@ describe('deepProxy – additional edge cases', () => {
     expect(snap.child).toBe(snapshot(child))
     expect(snap.map.get('a')).toBe(snapshot(child))
     expect([...snap.set][0]).toBe(snapshot(child))
+  })
+
+  it('throws for a snapshot, and takes a copy of it or one marked with ref', () => {
+    const snap = snapshot(proxy({ n: 1 }))
+    const mapSnap = snapshot(proxyMap([['a', 1]]))
+    for (const obj of [snap, { snap }, new Map([['a', snap]]), mapSnap]) {
+      expect(() => deepProxy(obj)).toThrow('Cannot assign a Valtio snapshot')
+    }
+
+    const kept = ref(snapshot(proxy({ n: 1 })))
+    const state = deepProxy({
+      copy: deepClone(snap),
+      map: deepClone(mapSnap),
+      kept,
+    })
+    expect(state.copy).toEqual({ n: 1 })
+    expect(state.map.get('a')).toBe(1)
+    expect(state.kept).toBe(kept)
   })
 
   it('throws for a snapshot that a custom isRef selects, as proxy() does', () => {
