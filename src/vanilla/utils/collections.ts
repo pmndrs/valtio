@@ -37,37 +37,6 @@ type Collection = {
   [Symbol.toStringTag]: string
 }
 
-const idIn = (
-  collection: Collection,
-  key: unknown,
-  isWrite?: boolean,
-): string | symbol => {
-  try {
-    return keyId(key)
-  } catch (error) {
-    // A key whose id can't be read, such as a revoked proxy, matches itself.
-    const { data, lookup } = collection
-    for (const id of Reflect.ownKeys(lookup)) {
-      const slot = lookup[id]
-      if (
-        id !== 'size' &&
-        id !== 'first' &&
-        typeof slot === 'number' &&
-        (slot in lookup
-          ? (lookup[slot] as { key: unknown }).key
-          : data[slot]) === key
-      ) {
-        return id
-      }
-    }
-    // An unfound key's id might be readable later, so it can't be stored.
-    if (isWrite) {
-      throw error
-    }
-    return Symbol()
-  }
-}
-
 // A snapshot has the tag too, but isn't a proxy.
 const isProxyCollection = (obj: object, tag: string): boolean =>
   Symbol.toStringTag in obj &&
@@ -127,7 +96,7 @@ const createCollection = <T extends Collection, I>(
 }
 
 const hasEntry = (collection: Collection, key: unknown): boolean =>
-  collection.lookup[idIn(collection, key)] !== undefined
+  collection.lookup[keyId(key)] !== undefined
 
 const addEntry = (
   collection: Collection,
@@ -149,13 +118,9 @@ const addEntry = (
   })
 }
 
-const deleteEntry = (
-  collection: Collection,
-  key: unknown,
-  isMap?: boolean,
-): boolean => {
+const deleteEntry = (collection: Collection, key: unknown): boolean => {
   assertProxy(collection)
-  const id = idIn(collection, key)
+  const id = keyId(key)
   const slot = collection.lookup[id] as number | undefined
   if (slot === undefined) {
     return false
@@ -164,9 +129,8 @@ const deleteEntry = (
     const { data, lookup } = collection
     delete data[slot]
     delete lookup[id]
-    if (isMap) {
-      delete lookup[slot]
-    }
+    // The key that a map keeps under the slot. A set has none.
+    delete lookup[slot]
     lookup.size--
     // Only forward, so that each slot is passed once.
     if (slot === lookup.first) {
@@ -239,7 +203,7 @@ const setEntry = <K, V>(
   key: K,
   value: V,
 ): void => {
-  const id = idIn(map, key, true)
+  const id = keyId(key)
   const slot = map.lookup[id] as number | undefined
   if (slot === undefined) {
     // -0 is kept as +0, as in a Map.
@@ -302,7 +266,7 @@ export function proxyMap<K, V>(
       return this.lookup.size
     },
     get(key: K) {
-      const slot = this.lookup[idIn(this, key)] as number | undefined
+      const slot = this.lookup[keyId(key)] as number | undefined
       return slot === undefined ? undefined : this.data[slot]
     },
     has(key: K) {
@@ -314,7 +278,7 @@ export function proxyMap<K, V>(
       return this
     },
     delete(key: K) {
-      return deleteEntry(this, key, true)
+      return deleteEntry(this, key)
     },
     clear() {
       clearCollection(this)
@@ -412,7 +376,7 @@ function* membersOf<T>(set: InternalProxySet<T>): Generator<T> {
 }
 
 const addMember = <T>(set: InternalProxySet<T>, value: T): void => {
-  const id = idIn(set, value, true)
+  const id = keyId(value)
   if (set.lookup[id] === undefined) {
     // -0 is kept as +0, as in a Set.
     addEntry(set, id, (value === 0 ? 0 : value) as T)
@@ -473,13 +437,8 @@ const otherSetFor = (
     for (const key of {
       [Symbol.iterator]: () => Reflect.apply(keys, other, []),
     }) {
-      let id: string | symbol | undefined
-      try {
-        id = mayHaveForms(key) ? keyId(key) : undefined
-      } catch {
-        // A key whose id can't be read has no other form.
-      }
-      if (id !== undefined) {
+      if (mayHaveForms(key)) {
+        const id = keyId(key)
         map.set(id, map.has(id) && map.get(id) !== key ? map : key)
       }
     }
@@ -494,7 +453,7 @@ const otherSetFor = (
       idsSize = currentSize
       ids = readIds()
     }
-    const id = idIn(self, value)
+    const id = keyId(value)
     // `other`'s `has` decides for `value` itself, so only another form counts.
     return ids!.has(id) && ids!.get(id) !== value
   }
@@ -524,7 +483,7 @@ const otherSetFor = (
       }
       return (function* () {
         for (const value of { [Symbol.iterator]: () => steps }) {
-          const slot = self.lookup[idIn(self, value)]
+          const slot = self.lookup[keyId(value)]
           // This set's own form of a member, which the result keeps.
           yield slot === undefined ? value : self.data[slot]
         }
@@ -657,20 +616,13 @@ export function proxySet<T>(
       const otherSet = otherSetFor(this, other)
       // As in the spec, members are copied before `has` can change this set.
       const values = Array.from(membersOf(this))
-      const ids = values.map((value) => idIn(this, value))
+      const ids = values.map(keyId)
       // By id, since `keys` may have taken a member out of this set.
       let removed: Set<unknown> | undefined
       if (values.length > otherSet.size) {
         removed = new Set()
         for (const key of otherSet.keys()) {
-          let id: unknown
-          try {
-            id = keyId(key)
-          } catch {
-            // A key whose id can't be read matches itself in the copied values.
-            id = ids[values.indexOf(key as T)]
-          }
-          removed.add(id)
+          removed.add(keyId(key))
         }
       }
       const result = newSetFor<T>(this)
@@ -685,9 +637,7 @@ export function proxySet<T>(
       const otherSet = otherSetFor(this, other)
       const otherKeys = otherSet.keys()
       // A plain Set from a snapshot keeps the forms of an object apart.
-      const keyOf = isProxyObject(this)
-        ? (value: unknown) => idIn(this, value)
-        : (value: unknown) => value
+      const keyOf = isProxyObject(this) ? keyId : (value: unknown) => value
       // Built as a copy, as in the spec, so a member it drops is never stored.
       const kept = new Map<unknown, unknown>()
       for (const value of membersOf(this)) {

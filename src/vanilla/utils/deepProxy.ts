@@ -140,13 +140,11 @@ export function unstable_deepProxy<T>(
   targets.forEach((target) => {
     for (const key of Reflect.ownKeys(target)) {
       const desc = Reflect.getOwnPropertyDescriptor(target, key)
-      if (desc && 'value' in desc && desc.writable && isObject(desc.value)) {
-        if (isTarget.has(desc.value)) {
-          Object.defineProperty(target, key, {
-            ...desc,
-            value: proxy(desc.value, proxyOptions),
-          })
-        }
+      if (desc?.writable && isObject(desc.value) && isTarget.has(desc.value)) {
+        Object.defineProperty(target, key, {
+          ...desc,
+          value: proxy(desc.value, proxyOptions),
+        })
       }
     }
     proxy(target, proxyOptions)

@@ -1063,44 +1063,18 @@ describe('proxyMap as a Map', () => {
     expect([...map]).toEqual([[1, 'a']])
   })
 
-  it('should find a stored key whose id cannot be read any more as itself, as a Map does', () => {
-    const { proxy: revoked, revoke } = Proxy.revocable({}, {})
+  it('should throw for a key that throws when it is inspected, and still list and clear one that was stored', () => {
+    const { proxy: key, revoke } = Proxy.revocable({}, {})
+    const map = proxyMap<object, number>([[key, 1]])
     revoke()
-    const map = proxyMap<object, number>([[{}, 1]])
-    expect(map.has(revoked)).toBe(false)
-    expect(map.get(revoked)).toBe(undefined)
-    expect(map.delete(revoked)).toBe(false)
-    // its id may be read later, so it can't be stored
-    expect(() => map.set(revoked, 2)).toThrow(TypeError)
-    expect(map.size).toBe(1)
-    const later = Proxy.revocable({}, {})
-    map.set(later.proxy, 3)
-    later.revoke()
-    expect(map.has(later.proxy)).toBe(true)
-    expect(map.get(later.proxy)).toBe(3)
-    map.set(later.proxy, 4)
-    expect(map.size).toBe(2)
-    expect(map.get(later.proxy)).toBe(4)
-    expect(map.delete(later.proxy)).toBe(true)
-    expect(map.size).toBe(1)
-    // a key whose id can be read only later
-    let fails = true
-    const key = new Proxy(
-      {},
-      {
-        getOwnPropertyDescriptor(target, prop) {
-          if (fails) {
-            throw new Error('not yet')
-          }
-          return Reflect.getOwnPropertyDescriptor(target, prop)
-        },
-      },
-    )
-    expect(() => map.set(key, 5)).toThrow('not yet')
-    fails = false
-    map.set(key, 6)
-    expect(map.get(key)).toBe(6)
-    expect(map.size).toBe(2)
+    expect(() => map.has(key)).toThrow(TypeError)
+    expect(() => map.get(key)).toThrow(TypeError)
+    expect(() => map.set(key, 2)).toThrow(TypeError)
+    expect(() => map.delete(key)).toThrow(TypeError)
+    expect([...map.values()]).toEqual([1])
+    expect([...map.keys()][0] === key).toBe(true)
+    map.clear()
+    expect(map.size).toBe(0)
   })
 
   it('should call the forEach callback with thisArg, also one with no call of its own', () => {
