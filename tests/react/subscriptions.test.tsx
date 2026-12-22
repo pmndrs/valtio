@@ -1496,6 +1496,87 @@ describe('subscriptions', () => {
     expect(objListeners()).toBe(0)
   })
 
+  it('should share a subscription between the components that read a key', () => {
+    const state = proxy({ count: 0, other: 0 })
+    const listeners = countListeners(state)
+    const Reader = () => {
+      const tracked = useSnapshot(state)
+      return (
+        <div>
+          {tracked.count} {String('extra' in tracked)}
+        </div>
+      )
+    }
+    const { container, rerender, unmount } = render(
+      <>
+        <Reader key="a" />
+        <Reader key="b" />
+      </>,
+    )
+    // count, and the presence of extra
+    expect(listeners()).toBe(2)
+    rerender(
+      <>
+        <Reader key="b" />
+      </>,
+    )
+    expect(listeners()).toBe(2)
+    act(() => {
+      state.count = 1
+    })
+    expect(container).toHaveTextContent('1 false')
+    act(() => {
+      Object.assign(state, { extra: 0 })
+    })
+    expect(container).toHaveTextContent('1 true')
+    unmount()
+    expect(listeners()).toBe(0)
+  })
+
+  it('should re-render the other components that read a key when React throws for one of them', async () => {
+    const env = globalThis as {
+      IS_REACT_ACT_ENVIRONMENT?: boolean | undefined
+    }
+    const prev = env.IS_REACT_ACT_ENVIRONMENT
+    env.IS_REACT_ACT_ENVIRONMENT = false
+    const errors: unknown[] = []
+    const onError = (error: unknown) => errors.push(error)
+    process.on('uncaughtException', onError)
+    const container = document.createElement('div')
+    const root = createRoot(container)
+    try {
+      const state = proxy({ count: 0 })
+      const Reader = () => <div>{useSnapshot(state).count},</div>
+      // More updates in a row than React allows, so it throws for the first
+      // component that is notified after the last allowed one.
+      const Writer = () => {
+        const tracked = useSnapshot(state)
+        useLayoutEffect(() => {
+          if (state.count > 0 && state.count < 80) {
+            ++state.count
+          }
+        })
+        return <div>{tracked.count}</div>
+      }
+      flushSync(() =>
+        root.render(
+          <>
+            <Reader />
+            <Writer />
+          </>,
+        ),
+      )
+      state.count = 1
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(container).toHaveTextContent('80,80')
+      expect(errors).not.toEqual([])
+    } finally {
+      root.unmount()
+      process.off('uncaughtException', onError)
+      env.IS_REACT_ACT_ENVIRONMENT = prev
+    }
+  })
+
   it('should keep a notification that a batch holds when a commit in the batch reads more keys', () => {
     const env = globalThis as {
       IS_REACT_ACT_ENVIRONMENT?: boolean | undefined
