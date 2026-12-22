@@ -103,8 +103,8 @@ const keysOf = (obj: object): [key: string | symbol, isValue: boolean][] =>
   })
 
 const apply = (proxyObject: AnyObject, data: AnyObject): void => {
-  const merged = new Map<object, Set<object>>()
-  const copies = new Map<object, object>()
+  const merged = new WeakMap<object, WeakSet<object>>()
+  const copies = new WeakMap<object, object>()
   // Collected first, so that an error found before them changes nothing.
   const writes: (() => void)[] = []
 
@@ -146,7 +146,7 @@ const apply = (proxyObject: AnyObject, data: AnyObject): void => {
   const merge = (target: AnyObject, next: AnyObject): void => {
     let targets = merged.get(next)
     if (!targets) {
-      merged.set(next, (targets = new Set()))
+      merged.set(next, (targets = new WeakSet()))
     }
     if (targets.has(target)) {
       // merged already, through a cycle or a shared object
