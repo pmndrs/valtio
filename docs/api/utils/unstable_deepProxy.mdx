@@ -11,6 +11,8 @@ You can use this utility to recursively go through an object and proxy all proxi
 
 An object, a `Map` or a `Set` that is reached more than once, also through a cycle, becomes one proxy.
 
+It throws for a snapshot that it would copy, whether that is the object itself or one inside it. Copy each such snapshot with `deepClone` first, or mark it with `ref()` to keep it as it is. A `proxySet` in a copy, also one inside another collection, doesn't find its object members, so replace each with a `Set` of its members, as in `copy.tags = new Set(copy.tags)`.
+
 ```js
 import {
   unstable_deepProxy as deepProxy,
