@@ -1173,6 +1173,84 @@ describe('subscriptions', () => {
     expect(screen.getByText('a ready')).toBeInTheDocument()
   })
 
+  type State = { count: number; item: { done: boolean } }
+  it.each<[string, (state: State) => void, [number, boolean]]>([
+    ['a value', (state) => void (state.count = 1), [1, false]],
+    ['an object', (state) => void (state.item.done = true), [0, true]],
+  ])(
+    'should commit the current state when %s changes after a transition rendered it',
+    (_, write, expected) => {
+      const state = proxy({ count: 0, item: { done: false } })
+      const committed: [number, boolean][] = []
+      const Reader = () => {
+        // Reads nothing under `item` in render, so the commit uses it whole.
+        const { count, item } = useSnapshot(state)
+        useLayoutEffect(() => {
+          committed.push([count, item.done])
+        })
+        return <div>count: {count}</div>
+      }
+      // Writes after the reader has rendered. The reader subscribes only at
+      // the commit, so the write doesn't notify it.
+      const Writer = () => {
+        useState(() => write(state))
+        return null
+      }
+      const App = () => {
+        const [show, setShow] = useState(false)
+        return show ? (
+          <>
+            <Reader />
+            <Writer />
+          </>
+        ) : (
+          <button onClick={() => startTransition(() => setShow(true))}>
+            show
+          </button>
+        )
+      }
+      render(<App />)
+      fireEvent.click(screen.getByText('show'))
+      expect(committed).toEqual([expected])
+    },
+  )
+
+  it('should commit the current value when it changes after a transition read its key for the first time', () => {
+    const state = proxy({ count: 0 })
+    const committed: (number | string)[] = []
+    const Reader = ({ show }: { show: boolean }) => {
+      const tracked = useSnapshot(state)
+      const count = show ? tracked.count : 'none'
+      useLayoutEffect(() => {
+        committed.push(count)
+      })
+      return <div>count: {count}</div>
+    }
+    // Writes after the reader has rendered. The mounted reader hasn't
+    // subscribed to the key yet, so the write doesn't notify it.
+    const Writer = () => {
+      useState(() => {
+        state.count = 1
+      })
+      return null
+    }
+    const App = () => {
+      const [show, setShow] = useState(false)
+      return (
+        <>
+          <button onClick={() => startTransition(() => setShow(true))}>
+            show
+          </button>
+          <Reader show={show} />
+          {show && <Writer />}
+        </>
+      )
+    }
+    render(<App />)
+    fireEvent.click(screen.getByText('show'))
+    expect(committed).toEqual(['none', 1])
+  })
+
   it('should render a suspended transition for a key that it read after a commit that it interrupted', async () => {
     const state = proxy({ label: 'a', ready: false })
     const Reader = () => {

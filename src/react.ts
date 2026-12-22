@@ -75,7 +75,7 @@ const ownKeysOf = (x: object) =>
 const GETTER = Symbol()
 const NONE = Symbol()
 
-// Live state is read through descriptors, so that no getter of a proxy runs.
+// Read through the descriptor, so that a getter is told apart and doesn't run.
 const ownValue = (obj: object, key: Key): unknown => {
   const desc = Reflect.getOwnPropertyDescriptor(obj, key)
   return desc ? ('value' in desc ? desc.value : GETTER) : NONE
@@ -90,7 +90,7 @@ const isStale = (node: Node, entry: Entry): boolean => {
     case VALUE: {
       const key = entry[1]
       const value = ownValue(proxyObject, key)
-      // A redefined getter is a new function, as the current snapshot shows.
+      // A snapshot can wrap the getter, so compare it with another snapshot's.
       return (
         !Object.is(node.values.get(key), value) ||
         (value === GETTER &&
@@ -253,8 +253,8 @@ const install = (hook: Hook, from: Node[], prune: boolean): boolean => {
       return
     }
     seen.add(node)
-    // A node that a commit only passes on is used whole. A microtask can't
-    // tell, since a render going on, or a later read, can read under it.
+    // A nested object with no reads under it at the commit is used whole. A
+    // microtask can't tell, since a render or a later read can read under it.
     if (prune && node.hasParent && !node.log.length) {
       node.whole = true
       node.log.push([WHOLE])
@@ -324,13 +324,10 @@ const install = (hook: Hook, from: Node[], prune: boolean): boolean => {
     }
     // Presence changes only with the own keys, so it subscribes to those alone.
     proxySubscriptions.presence = need.presence
-    if (
-      !proxySubscriptions.presence.length !==
-      !proxySubscriptions.unsubscribePresence
-    ) {
+    const needsPresence = need.presence.length > 0
+    if (needsPresence !== !!proxySubscriptions.unsubscribePresence) {
       proxySubscriptions.unsubscribePresence?.()
-      proxySubscriptions.unsubscribePresence = proxySubscriptions.presence
-        .length
+      proxySubscriptions.unsubscribePresence = needsPresence
         ? subscribe(
             proxyObject,
             () => {
@@ -346,7 +343,7 @@ const install = (hook: Hook, from: Node[], prune: boolean): boolean => {
           )
         : undefined
     }
-    if (!need.whole !== !proxySubscriptions.unsubscribeWhole) {
+    if (need.whole !== !!proxySubscriptions.unsubscribeWhole) {
       proxySubscriptions.unsubscribeWhole?.()
       proxySubscriptions.unsubscribeWhole = need.whole
         ? subscribe(proxyObject, hook.listener)
@@ -384,7 +381,7 @@ const checkPending = (hook: Hook) => {
     ) {
       return true
     }
-    // An installed entry's subscription covers its change, also a held one.
+    // An installed entry's subscription reports its change, after any batch.
     const start = node.installedAt === hook.installed ? node.installedLength : 0
     for (let i = start; i < node.log.length; i++) {
       if (isStale(node, node.log[i]!)) {
@@ -426,9 +423,10 @@ const createHook = (): Hook => {
 // Every render takes the current snapshot, so that a newly read key is current.
 const takeSnapshot = (hook: Hook, proxyObject: object): Rendered => {
   const root = getNode(hook, snapshot(proxyObject), proxyObject)
-  // React can repeat or discard a render, which the writes below allow for.
+  // A repeated render reuses the object. One left by a discarded render differs
+  // from the committed one, so React sees a change and commits it.
   if (hook.changed || hook.rendered?.root !== root) {
-    // A change gets a new one for the same snapshot too, so that React commits.
+    // A change gets a new object for the same snapshot too, so React commits.
     hook.rendered = { root }
     hook.changed = undefined
   }
@@ -516,7 +514,7 @@ export function useSnapshot<T extends object>(proxyObject: T): Snapshot<T> {
   )
   inRender = false
   useLayoutEffect(() => commit(hook, root, rerender))
-  // Kept while Suspense hides it, so that a write can render it again.
+  // Suspense hides a component without this cleanup, so a write can render it.
   useEffect(() => {
     // Fast Refresh runs the cleanup after the layout effect has installed.
     if (hook.installed === -1) {
