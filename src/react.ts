@@ -324,13 +324,10 @@ const install = (hook: Hook, from: Node[], prune: boolean): boolean => {
     }
     // Presence changes only with the own keys, so it subscribes to those alone.
     proxySubscriptions.presence = need.presence
-    if (
-      !proxySubscriptions.presence.length !==
-      !proxySubscriptions.unsubscribePresence
-    ) {
+    const needsPresence = need.presence.length > 0
+    if (needsPresence !== !!proxySubscriptions.unsubscribePresence) {
       proxySubscriptions.unsubscribePresence?.()
-      proxySubscriptions.unsubscribePresence = proxySubscriptions.presence
-        .length
+      proxySubscriptions.unsubscribePresence = needsPresence
         ? subscribe(
             proxyObject,
             () => {
@@ -346,7 +343,7 @@ const install = (hook: Hook, from: Node[], prune: boolean): boolean => {
           )
         : undefined
     }
-    if (!need.whole !== !proxySubscriptions.unsubscribeWhole) {
+    if (need.whole !== !!proxySubscriptions.unsubscribeWhole) {
       proxySubscriptions.unsubscribeWhole?.()
       proxySubscriptions.unsubscribeWhole = need.whole
         ? subscribe(proxyObject, hook.listener)
