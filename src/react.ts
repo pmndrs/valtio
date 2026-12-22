@@ -451,20 +451,19 @@ const listPathsForDev = (root: Node): Key[][] => {
     if (node.whole || node.ownKeys) {
       paths.push(path)
     }
-    ;[
-      ...new Set([
-        ...node.values.keys(),
-        ...node.inResults.keys(),
-        ...node.ownResults.keys(),
-      ]),
-    ].forEach((key) => {
+    const keys = new Set([
+      ...node.values.keys(),
+      ...node.inResults.keys(),
+      ...node.ownResults.keys(),
+    ])
+    for (const key of keys) {
       const child = node.children.get(key)
       if (child) {
         walk(child, [...path, key])
       } else {
         paths.push([...path, key])
       }
-    })
+    }
   }
   walk(root, [])
   return paths
