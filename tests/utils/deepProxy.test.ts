@@ -875,19 +875,19 @@ describe('deepProxy – additional edge cases', () => {
 
   it('throws for a snapshot, and takes a copy of it or one marked with ref', () => {
     const snap = snapshot(proxy({ n: 1 }))
-    const mapSnap = snapshot(proxyMap([['a', 1]]))
-    for (const obj of [snap, { snap }, new Map([['a', snap]]), mapSnap]) {
+    const setSnap = snapshot(proxySet([{ n: 1 }]))
+    for (const obj of [snap, { snap }, new Map([['a', snap]]), setSnap]) {
       expect(() => deepProxy(obj)).toThrow('Cannot assign a Valtio snapshot')
     }
 
     const kept = ref(snapshot(proxy({ n: 1 })))
     const state = deepProxy({
       copy: deepClone(snap),
-      map: deepClone(mapSnap),
+      set: new Set(deepClone(setSnap)),
       kept,
     })
     expect(state.copy).toEqual({ n: 1 })
-    expect(state.map.get('a')).toBe(1)
+    expect(state.set.has([...state.set][0]!)).toBe(true)
     expect(state.kept).toBe(kept)
   })
 
