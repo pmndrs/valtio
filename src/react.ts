@@ -51,7 +51,6 @@ type ProxySubscriptions = {
 }
 
 type Hook = {
-  changed?: Rendered | undefined
   notify?: (() => void) | undefined
   listener: () => void
   subscribe: (notify: () => void) => () => void
@@ -115,8 +114,13 @@ const isStale = (node: Node, entry: Entry): boolean => {
   }
 }
 
+// React compares only the identity, so a new object is a change to it.
+const renewRendered = (hook: Hook) => {
+  hook.rendered = { ...hook.rendered! }
+}
+
 const bump = (hook: Hook) => {
-  hook.changed ||= { ...hook.rendered! }
+  renewRendered(hook)
   hook.notify!()
 }
 
@@ -128,11 +132,7 @@ const markDirty = (hook: Hook, node: Node) => {
       hook.queued = true
       queueMicrotask(() => {
         hook.queued = false
-        if (
-          hook.installed !== -1 &&
-          hook.dirty.size &&
-          install(hook, [...hook.dirty], false)
-        ) {
+        if (install(hook, [...hook.dirty], false)) {
           bump(hook)
         }
       })
@@ -143,13 +143,6 @@ const markDirty = (hook: Hook, node: Node) => {
 const record = (hook: Hook, node: Node, entry: Entry) => {
   node.log.push(entry)
   markDirty(hook, node)
-}
-
-const recordWhole = (hook: Hook, node: Node) => {
-  if (!node.whole) {
-    node.whole = true
-    record(hook, node, [WHOLE])
-  }
 }
 
 const trackedNodes = new WeakMap<object, [Hook, Node]>()
@@ -363,10 +356,46 @@ const uninstall = (hook: Hook) => {
   hook.committed = undefined
 }
 
-const checkPending = (hook: Hook) => {
+const createHook = (): Hook => {
+  const hook: Hook = {
+    listener: () => bump(hook),
+    subscribe: (notify) => {
+      hook.notify = notify
+      return () => {
+        if (hook.notify === notify) {
+          hook.notify = undefined
+        }
+      }
+    },
+    nodes: new WeakMap(),
+    installs: 0,
+    installed: -1,
+    subscriptions: new Map(),
+    dirty: new Set(),
+  }
+  return hook
+}
+
+// Every render takes the current snapshot, so that a newly read key is current.
+const takeSnapshot = (hook: Hook, proxyObject: object): Rendered => {
+  const root = getNode(hook, snapshot(proxyObject), proxyObject)
+  // A repeated render reuses the object. A new one left by a discarded render
+  // differs from the committed one, so React sees a change and commits it.
+  if (hook.rendered?.root !== root) {
+    hook.rendered = { root }
+  }
+  // A reused node doesn't record its old reads again, so it is marked here.
+  if (root.installedAt !== hook.installed) {
+    markDirty(hook, root)
+  }
+  return hook.rendered!
+}
+
+// Outside render, an entry that no subscription covers yet can be stale.
+const getRendered = (hook: Hook): Rendered => {
   const { root } = hook.rendered!
-  if (hook.changed || (root === hook.committed && !hook.dirty.size)) {
-    return
+  if (root === hook.committed && !hook.dirty.size) {
+    return hook.rendered!
   }
   const seen = new Set<Node>()
   const visit = (node: Node): boolean => {
@@ -395,52 +424,10 @@ const checkPending = (hook: Hook) => {
     }
     return false
   }
-  if (visit(root) || [...hook.dirty].some(visit)) {
-    hook.changed = { ...hook.rendered! }
-  }
-}
-
-const createHook = (): Hook => {
-  const hook: Hook = {
-    listener: () => bump(hook),
-    subscribe: (notify) => {
-      hook.notify = notify
-      return () => {
-        if (hook.notify === notify) {
-          hook.notify = undefined
-        }
-      }
-    },
-    nodes: new WeakMap(),
-    installs: 0,
-    installed: -1,
-    subscriptions: new Map(),
-    dirty: new Set(),
-  }
-  return hook
-}
-
-// Every render takes the current snapshot, so that a newly read key is current.
-const takeSnapshot = (hook: Hook, proxyObject: object): Rendered => {
-  const root = getNode(hook, snapshot(proxyObject), proxyObject)
-  // A repeated render reuses the object. One left by a discarded render differs
-  // from the committed one, so React sees a change and commits it.
-  if (hook.changed || hook.rendered?.root !== root) {
-    // A change gets a new object for the same snapshot too, so React commits.
-    hook.rendered = { root }
-    hook.changed = undefined
-  }
-  // A reused node doesn't record its old reads again, so it is marked here.
-  if (root.installedAt !== hook.installed) {
-    markDirty(hook, root)
+  if ([root, ...hook.dirty].some(visit)) {
+    renewRendered(hook)
   }
   return hook.rendered!
-}
-
-// Outside render, React compares only the identity, so a copy shows a change.
-const getRendered = (hook: Hook): Rendered => {
-  checkPending(hook)
-  return hook.changed || hook.rendered!
 }
 
 const commit = (hook: Hook, root: Node, rerender: () => void) => {
@@ -549,7 +536,11 @@ export function useSnapshot<T extends object>(proxyObject: T): Snapshot<T> {
 export function trackWhole<T>(obj: T): T {
   const found = trackedNodes.get(obj as object)
   if (found) {
-    recordWhole(...found)
+    const [hook, node] = found
+    if (!node.whole) {
+      node.whole = true
+      record(hook, node, [WHOLE])
+    }
   }
   return obj
 }
