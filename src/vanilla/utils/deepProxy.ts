@@ -22,7 +22,7 @@ const isObject = (x: unknown): x is object =>
  * `proxy` stores as it is, such as a `Date`, a `Map` or a snapshot of a
  * `proxyMap`, stays as it is, another snapshot throws, and another object
  * gets a proxy, made of the object itself. It throws for a snapshot that it
- * would copy, so pass a `deepClone` of the snapshot.
+ * would copy.
  *
  * Each proxy, `proxyMap` and `proxySet` that it makes gets
  * `options.unstable_enhancers`.
