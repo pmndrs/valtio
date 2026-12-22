@@ -44,7 +44,7 @@ type ParentLink = readonly [parent: WeakRef<ProxyState>, key: string | symbol]
 type ProxyState = {
   readonly target: object
   readonly buildingBlocks: BuildingBlocks
-  proxy: object
+  readonly proxy: object
   version: number
   /** whether its children are linked to it, which `ensureVersion` does once */
   linked: boolean
@@ -323,20 +323,35 @@ const deliver = (): unknown[] => {
   return errors
 }
 
-const noErrors: readonly unknown[] = []
-
-const deliverIfOutermost = (): readonly unknown[] =>
-  batchState.depth || batchState.delivering || !batchState.pending.size
-    ? noErrors
-    : deliver()
-
-// A write outside batch() doesn't throw for a subscriber, so methods complete.
-const reportErrors = (errors: readonly unknown[]) => {
-  errors.forEach((error) =>
+const runBatch = <T>(fn: () => T, throwErrors: boolean): T => {
+  ++batchState.depth
+  let result: T | undefined
+  let error: unknown
+  let threw = false
+  try {
+    result = fn()
+  } catch (e) {
+    error = e
+    threw = true
+  }
+  --batchState.depth
+  // Inside another batch or a delivery, that one delivers.
+  const errors = batchState.depth || batchState.delivering ? [] : deliver()
+  if (throwErrors && errors.length) {
+    throw threw
+      ? new AggregateError([error, ...errors], 'batch failed')
+      : new AggregateError(errors, 'subscribe callback failed')
+  }
+  // A write outside batch() doesn't throw for a subscriber, so methods complete.
+  errors.forEach((e) =>
     queueMicrotask(() => {
-      throw error
+      throw e
     }),
   )
+  if (threw) {
+    throw error
+  }
+  return result as T
 }
 
 // A batch of one, so a key listener's write is delivered in the write's round.
@@ -358,10 +373,15 @@ const createProxyDefault: BuildingBlocks['createProxy'] = (
       'Cannot assign a Valtio snapshot into a proxy. Copy it with deepClone(), merge it with applyChanges(), or wrap it with ref() to store it as is.',
     )
   }
+  const proxyObject = buildingBlocks.newProxy(
+    buildingBlocks,
+    target,
+    buildingBlocks.handler,
+  )
   const proxyState: ProxyState = {
     target,
     buildingBlocks,
-    proxy: target,
+    proxy: proxyObject,
     version: versionHolder[0],
     linked: false,
     initializing: true,
@@ -372,12 +392,6 @@ const createProxyDefault: BuildingBlocks['createProxy'] = (
     children: new Map(),
     sweepAt: 8,
   }
-  const proxyObject = buildingBlocks.newProxy(
-    buildingBlocks,
-    target,
-    buildingBlocks.handler,
-  )
-  proxyState.proxy = proxyObject
   // before initializing, since the traps find the state from the object
   targetStates.set(target, proxyState)
   proxyStates.set(proxyObject, proxyState)
@@ -671,11 +685,11 @@ const createSnapshotDefault: BuildingBlocks['createSnapshot'] = (
     if (key === snapshotBrand || (isArray && key === 'length')) {
       continue
     }
-    const own = Reflect.getOwnPropertyDescriptor(
-      target,
-      key,
-    ) as PropertyDescriptor
-    const enumerable = own.enumerable as boolean
+    const own = Reflect.getOwnPropertyDescriptor(target, key)!
+    const desc: PropertyDescriptor = {
+      enumerable: own.enumerable!,
+      configurable: true,
+    }
     if ('value' in own) {
       // The child linked at the write, which a later ref() doesn't unlink.
       const entry = proxyState.children.get(key)
@@ -683,23 +697,15 @@ const createSnapshotDefault: BuildingBlocks['createSnapshot'] = (
         entry && entry[0].proxy === own.value
           ? entry[0]
           : getChildState(own.value)
-      Object.defineProperty(snap, key, {
-        value: childState ? createCurrentSnapshot(childState) : own.value,
-        enumerable,
-        configurable: true,
-      })
+      desc.value = childState ? createCurrentSnapshot(childState) : own.value
     } else {
       // A getter runs with the snapshot as `this`; a setter is left out.
-      Object.defineProperty(snap, key, {
-        get:
-          own.get &&
-          (process.env.NODE_ENV !== 'production'
-            ? watchGetterForDev(own.get, key)
-            : own.get),
-        enumerable,
-        configurable: true,
-      } as PropertyDescriptor)
+      desc.get = (own.get &&
+        (process.env.NODE_ENV !== 'production'
+          ? watchGetterForDev(own.get, key)
+          : own.get)) as () => unknown
     }
+    Object.defineProperty(snap, key, desc)
   }
   return snap
 }
@@ -829,7 +835,7 @@ const setTrap = (
     buildingBlocks.removeChild(buildingBlocks, proxyState, index)
     keys.push(index)
   })
-  if (removed.length && !keys.includes(ownKeysKey)) {
+  if (removed.length) {
     keys.push(ownKeysKey)
   }
   if (keys.length) {
@@ -1043,32 +1049,6 @@ export function subscribe<T extends object>(
  */
 export function batch<T>(fn: () => T): T {
   return runBatch(fn, true)
-}
-
-const runBatch = <T>(fn: () => T, throwErrors: boolean): T => {
-  ++batchState.depth
-  let result: T | undefined
-  let error: unknown
-  let threw = false
-  try {
-    result = fn()
-  } catch (e) {
-    error = e
-    threw = true
-  } finally {
-    --batchState.depth
-  }
-  const errors = deliverIfOutermost()
-  if (throwErrors && errors.length) {
-    throw threw
-      ? new AggregateError([error, ...errors], 'batch failed')
-      : new AggregateError(errors, 'subscribe callback failed')
-  }
-  reportErrors(errors)
-  if (threw) {
-    throw error
-  }
-  return result as T
 }
 
 /**
