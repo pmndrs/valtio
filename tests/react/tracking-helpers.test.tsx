@@ -73,6 +73,22 @@ describe('trackWhole', () => {
     expect(run(true)).toBe(2)
   })
 
+  it('should not track the object that its argument inherits from', () => {
+    const state = proxy({ obj: { a: 0, b: 0 } })
+    const renderFn = vi.fn()
+    const Component = () => {
+      const tracked = useSnapshot(state)
+      const heir = Object.create(tracked.obj) as typeof tracked.obj
+      renderFn(trackWhole(heir).a)
+      return null
+    }
+    render(<Component />)
+    act(() => {
+      state.obj.b += 1
+    })
+    expect(renderFn).toBeCalledTimes(1)
+  })
+
   it('should return what it is given', () => {
     const state = proxy({ obj: { a: 0 } })
     let tracked!: { obj: { a: number } }
@@ -85,5 +101,7 @@ describe('trackWhole', () => {
     const snap = snapshot(state)
     expect(trackWhole(snap)).toBe(snap)
     expect(trackWhole(1)).toBe(1)
+    expect(trackWhole(null)).toBe(null)
+    expect(trackWhole(undefined)).toBe(undefined)
   })
 })

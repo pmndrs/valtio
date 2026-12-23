@@ -15,51 +15,52 @@ import type { Snapshot } from './vanilla.js'
 
 type Key = string | symbol
 
-const VALUE = 0
-const IN = 1
-const OWN = 2
-const KEYS = 3
-const WHOLE = 4
+const IN = 0
+const OWN = 1
+const KEYS = 2
+const WHOLE = 3
 
+// A bare key is a read of its value.
 type Entry =
-  | readonly [kind: typeof VALUE | typeof IN | typeof OWN, key: Key]
+  | Key
+  | readonly [kind: typeof IN | typeof OWN, key: Key]
   | readonly [kind: typeof KEYS | typeof WHOLE]
 
-type Node = {
+// Also the handler of its tracked object, so that all nodes share the traps.
+type Node = ProxyHandler<object> & {
+  hook: Hook
   snap: object
   proxy: object
   tracked: object
-  values: Map<Key, unknown>
-  inResults: Map<Key, boolean>
-  ownResults: Map<Key, boolean | undefined>
-  ownKeys?: Key[]
+  values?: Map<Key, unknown>
+  inResults?: Map<Key, boolean>
+  ownResults?: Map<Key, boolean | undefined>
+  ownKeysResult?: Key[]
   whole?: boolean
-  children: Map<Key, Node>
+  children?: Map<Key, Node>
   hasParent?: boolean
-  log: Entry[]
+  log?: Entry[]
   installedAt: number
   installedLength: number
 }
 
 type Rendered = { root: Node; changed?: true }
 
-type ProxySubscriptions = {
-  keySubscriptions: Map<Key, () => void>
-  presence: [Node, Entry][]
-  unsubscribePresence?: (() => void) | undefined
-  unsubscribeWhole?: (() => void) | undefined
+// The hooks that need it, with the entries to check if it is for the own keys.
+type SharedSubscription = {
+  hooks: Map<Hook, [Node, Entry][] | undefined>
+  removeHook: (hook: Hook) => void
 }
 
 type Hook = {
   notify?: (() => void) | undefined
-  listener: () => void
   subscribe: (notify: () => void) => () => void
   nodes: WeakMap<object, Node>
   rendered?: Rendered
   committed?: Node | undefined
   installs: number
   installed: number
-  subscriptions: Map<object, ProxySubscriptions>
+  subscriptions: Set<SharedSubscription>
   dirty: Set<Node>
   queued?: boolean
 }
@@ -85,33 +86,44 @@ const getGetter = (obj: object, key: Key) =>
 
 const isStale = (node: Node, entry: Entry): boolean => {
   const { proxy: proxyObject } = node
+  if (typeof entry !== 'object') {
+    const value = ownValue(proxyObject, entry)
+    // A snapshot can wrap the getter, so compare it with another snapshot's.
+    return (
+      !Object.is(node.values!.get(entry), value) ||
+      (value === GETTER &&
+        getGetter(snapshot(proxyObject), entry) !== getGetter(node.snap, entry))
+    )
+  }
   switch (entry[0]) {
-    case VALUE: {
-      const key = entry[1]
-      const value = ownValue(proxyObject, key)
-      // A snapshot can wrap the getter, so compare it with another snapshot's.
-      return (
-        !Object.is(node.values.get(key), value) ||
-        (value === GETTER &&
-          getGetter(snapshot(proxyObject), key) !== getGetter(node.snap, key))
-      )
-    }
     case IN:
-      return node.inResults.get(entry[1]) !== Reflect.has(proxyObject, entry[1])
+      return (
+        node.inResults!.get(entry[1]) !== Reflect.has(proxyObject, entry[1])
+      )
     case OWN:
       // Object.keys and a spread read descriptors, so enumerability counts.
       return (
-        node.ownResults.get(entry[1]) !==
+        node.ownResults!.get(entry[1]) !==
         Reflect.getOwnPropertyDescriptor(proxyObject, entry[1])?.enumerable
       )
     case KEYS: {
-      const prev = node.ownKeys!
+      const prev = node.ownKeysResult!
       const next = ownKeysOf(proxyObject)
       return prev.length !== next.length || prev.some((k, i) => k !== next[i])
     }
     case WHOLE:
       return snapshot(proxyObject) !== node.snap
   }
+}
+
+const hasStaleEntry = (node: Node, start: number): boolean => {
+  const { log = [] } = node
+  for (let i = start; i < log.length; i++) {
+    if (isStale(node, log[i]!)) {
+      return true
+    }
+  }
+  return false
 }
 
 // React compares only the identity, so a new object is a change to it.
@@ -125,7 +137,8 @@ const bump = (hook: Hook) => {
 }
 
 // After a commit, a late read is subscribed and checked in a microtask.
-const markDirty = (hook: Hook, node: Node) => {
+const markDirty = (node: Node) => {
+  const { hook } = node
   if (hook.installed !== -1) {
     hook.dirty.add(node)
     if (!hook.queued) {
@@ -140,12 +153,82 @@ const markDirty = (hook: Hook, node: Node) => {
   }
 }
 
-const record = (hook: Hook, node: Node, entry: Entry) => {
-  node.log.push(entry)
-  markDirty(hook, node)
+const record = (node: Node, entry: Entry) => {
+  if (node.log) {
+    node.log.push(entry)
+  } else {
+    // A push to an empty array makes room for many, and most logs are short.
+    node.log = [entry]
+  }
+  markDirty(node)
 }
 
-const trackedNodes = new WeakMap<object, [Hook, Node]>()
+const NODE = Symbol()
+
+const traps = {
+  get(this: Node, target: object, key: Key, receiver: unknown): unknown {
+    if (key === NODE) {
+      return this
+    }
+    if (key === snapshotBrand) {
+      return Reflect.get(target, key, receiver)
+    }
+    let value = this.values?.get(key)
+    if (value === undefined && !this.values?.has(key)) {
+      const own = ownValue(target, key)
+      const live = isObject(own) && ownValue(this.proxy, key)
+      // Only the proxy's current snapshot is tracked; others are returned.
+      const newChild =
+        own !== live && isProxyObject(live) && snapshot(live as object) === own
+          ? getNode(this.hook, own as object, live as object)
+          : undefined
+      if (newChild) {
+        newChild.hasParent = true
+        this.children ||= new Map()
+        this.children.set(key, newChild)
+      }
+      value = newChild ? newChild.proxy : own
+      // Recorded also for a getter or a method, so that replacing them is seen.
+      this.values ||= new Map()
+      this.values.set(key, value)
+      record(this, key)
+    }
+    if (value === GETTER || value === NONE) {
+      // A getter runs on the tracked object, so its reads are recorded too.
+      return Reflect.get(target, key, receiver)
+    }
+    const child = this.children?.get(key)
+    return child ? child.tracked : value
+  },
+  has(this: Node, target: object, key: Key): boolean {
+    const result = Reflect.has(target, key)
+    if (!this.inResults?.has(key) && key !== snapshotBrand) {
+      this.inResults ||= new Map()
+      this.inResults.set(key, result)
+      record(this, [IN, key])
+    }
+    return result
+  },
+  getOwnPropertyDescriptor(this: Node, target: object, key: Key) {
+    const desc = Reflect.getOwnPropertyDescriptor(target, key)
+    if (!this.ownResults?.has(key) && key !== snapshotBrand) {
+      this.ownResults ||= new Map()
+      this.ownResults.set(key, desc?.enumerable)
+      record(this, [OWN, key])
+    }
+    return desc
+  },
+  ownKeys(this: Node, target: object) {
+    if (!this.ownKeysResult) {
+      this.ownKeysResult = ownKeysOf(target)
+      record(this, [KEYS])
+    }
+    return Reflect.ownKeys(target)
+  },
+  // Other components share the snapshot, so a write to it is refused.
+  set: () => false,
+  deleteProperty: () => false,
+}
 
 const getNode = (hook: Hook, snap: object, proxyObject: object): Node => {
   const found = hook.nodes.get(snap)
@@ -153,203 +236,141 @@ const getNode = (hook: Hook, snap: object, proxyObject: object): Node => {
     return found
   }
   const node: Node = {
+    ...traps,
+    hook,
     snap,
     proxy: proxyObject,
     tracked: snap,
-    values: new Map(),
-    inResults: new Map(),
-    ownResults: new Map(),
-    children: new Map(),
-    log: [],
     installedAt: 0,
     installedLength: 0,
   }
-  node.tracked = new Proxy(snap, {
-    get(target, key, receiver) {
-      if (key === snapshotBrand) {
-        return Reflect.get(target, key, receiver)
-      }
-      // Recorded also for a getter or a method, so that replacing them is seen.
-      const own = ownValue(target, key)
-      if (!node.values.has(key)) {
-        const live = isObject(own) && ownValue(proxyObject, key)
-        // Only the proxy's current snapshot is tracked; others are returned.
-        const newChild =
-          own !== live &&
-          isProxyObject(live) &&
-          snapshot(live as object) === own
-            ? getNode(hook, own as object, live as object)
-            : undefined
-        if (newChild) {
-          newChild.hasParent = true
-          node.children.set(key, newChild)
-        }
-        node.values.set(key, newChild ? newChild.proxy : own)
-        record(hook, node, [VALUE, key])
-      }
-      if (own === GETTER || own === NONE) {
-        // A getter runs on the tracked object, so its reads are recorded too.
-        return Reflect.get(target, key, receiver)
-      }
-      const child = node.children.get(key)
-      return child ? child.tracked : own
-    },
-    has(target, key) {
-      const result = Reflect.has(target, key)
-      if (!node.inResults.has(key) && key !== snapshotBrand) {
-        node.inResults.set(key, result)
-        record(hook, node, [IN, key])
-      }
-      return result
-    },
-    getOwnPropertyDescriptor(target, key) {
-      const desc = Reflect.getOwnPropertyDescriptor(target, key)
-      if (!node.ownResults.has(key) && key !== snapshotBrand) {
-        node.ownResults.set(key, desc?.enumerable)
-        record(hook, node, [OWN, key])
-      }
-      return desc
-    },
-    ownKeys(target) {
-      if (!node.ownKeys) {
-        node.ownKeys = ownKeysOf(target)
-        record(hook, node, [KEYS])
-      }
-      return Reflect.ownKeys(target)
-    },
-    // Other components share the snapshot, so a write to it is refused.
-    set: () => false,
-    deleteProperty: () => false,
-  })
+  node.tracked = new Proxy(snap, node)
   hook.nodes.set(snap, node)
-  trackedNodes.set(node.tracked, [hook, node])
   return node
 }
 
-type Need = { keys: Set<Key>; presence: [Node, Entry][]; whole: boolean }
+type SubscriptionKey = Key | typeof KEYS | typeof WHOLE
 
-const unsubscribeAll = (proxySubscriptions: ProxySubscriptions) => {
-  proxySubscriptions.keySubscriptions.forEach((unsubscribe) => unsubscribe())
-  proxySubscriptions.unsubscribePresence?.()
-  proxySubscriptions.unsubscribeWhole?.()
+const sharedSubscriptions = new WeakMap<
+  object,
+  Map<SubscriptionKey, SharedSubscription>
+>()
+
+// Many components can read the same key, so they share its subscription.
+const getSubscription = (
+  proxyObject: object,
+  key: SubscriptionKey,
+): SharedSubscription => {
+  let byKey = sharedSubscriptions.get(proxyObject)
+  if (!byKey) {
+    sharedSubscriptions.set(proxyObject, (byKey = new Map()))
+  }
+  const found = byKey.get(key)
+  if (found) {
+    return found
+  }
+  const hooks: SharedSubscription['hooks'] = new Map()
+  const unsubscribe = subscribe(
+    proxyObject,
+    () => {
+      const errors: unknown[] = []
+      hooks.forEach((presence, hook) => {
+        try {
+          if (
+            !presence ||
+            presence.some(([node, entry]) => isStale(node, entry))
+          ) {
+            bump(hook)
+          }
+        } catch (error) {
+          errors.push(error)
+        }
+      })
+      // Thrown last, so that an endless update of one hook stops no other.
+      if (errors.length) {
+        throw errors.length > 1
+          ? new AggregateError(errors, 'components failed to update')
+          : errors[0]
+      }
+    },
+    key === WHOLE
+      ? undefined
+      : key === KEYS
+        ? { ownKeys: true }
+        : { keys: [key] },
+  )
+  const subscription: SharedSubscription = {
+    hooks,
+    removeHook: (hook) => {
+      hooks.delete(hook)
+      if (!hooks.size) {
+        byKey.delete(key)
+        unsubscribe()
+      }
+    },
+  }
+  byKey.set(key, subscription)
+  return subscription
 }
 
 const install = (hook: Hook, from: Node[], prune: boolean): boolean => {
   const prevInstallation = hook.installed
   const installation = prune ? ++hook.installs : prevInstallation
-  const needs = new Map<object, Need>()
-  const fresh: [Node, Entry][] = []
-  const seen = new Set<Node>()
+  const prevSubscriptions = hook.subscriptions
+  const subscriptions: Hook['subscriptions'] = prune
+    ? new Set()
+    : prevSubscriptions
+  const fresh: [node: Node, start: number][] = []
   const visit = (node: Node) => {
-    const wasInstalled = node.installedAt === prevInstallation
-    if (seen.has(node) || (!prune && wasInstalled && !hook.dirty.has(node))) {
+    const isDirty = hook.dirty.delete(node)
+    if (node.installedAt === installation && !isDirty) {
       return
     }
-    seen.add(node)
     // A nested object with no reads under it at the commit is used whole. A
     // microtask can't tell, since a render or a later read can read under it.
-    if (prune && node.hasParent && !node.log.length) {
+    if (prune && node.hasParent && !node.log) {
       node.whole = true
-      node.log.push([WHOLE])
+      node.log = [[WHOLE]]
     }
-    const start = wasInstalled ? node.installedLength : 0
-    for (let i = prune ? 0 : start; i < node.log.length; i++) {
-      const entry = node.log[i]!
-      let need = needs.get(node.proxy)
-      if (!need) {
-        needs.set(
-          node.proxy,
-          (need = { keys: new Set(), presence: [], whole: false }),
-        )
+    const { log = [] } = node
+    const start =
+      node.installedAt === prevInstallation ? node.installedLength : 0
+    for (let i = prune ? 0 : start; i < log.length; i++) {
+      const entry = log[i]!
+      // Presence changes only with the own keys, so it subscribes to those.
+      const key =
+        typeof entry !== 'object' ? entry : entry[0] === WHOLE ? WHOLE : KEYS
+      const subscription = getSubscription(node.proxy, key)
+      if (!subscriptions.has(subscription)) {
+        subscriptions.add(subscription)
+        subscription.hooks.set(hook, key === KEYS ? [] : undefined)
       }
-      if (entry[0] === VALUE) {
-        need.keys.add(entry[1])
-      } else if (entry[0] === WHOLE) {
-        need.whole = true
-      } else {
-        need.presence.push([node, entry])
-      }
-      if (i >= start) {
-        fresh.push([node, entry])
+      if (key === KEYS) {
+        subscription.hooks.get(hook)!.push([node, entry])
       }
     }
+    fresh.push([node, start])
     node.installedAt = installation
-    node.installedLength = node.log.length
-    node.children.forEach(visit)
+    node.installedLength = log.length
+    node.children?.forEach(visit)
   }
   from.forEach(visit)
+  // A needed subscription stays, so a notification held by a batch isn't lost.
   if (prune) {
-    hook.subscriptions.forEach((proxySubscriptions, proxyObject) => {
-      if (!needs.has(proxyObject)) {
-        unsubscribeAll(proxySubscriptions)
-        hook.subscriptions.delete(proxyObject)
+    prevSubscriptions.forEach((subscription) => {
+      if (!subscriptions.has(subscription)) {
+        subscription.removeHook(hook)
       }
     })
   }
-  needs.forEach((need, proxyObject) => {
-    const proxySubscriptions: ProxySubscriptions = hook.subscriptions.get(
-      proxyObject,
-    ) || { keySubscriptions: new Map(), presence: [] }
-    hook.subscriptions.set(proxyObject, proxySubscriptions)
-    if (!prune) {
-      need.presence = need.presence.length
-        ? proxySubscriptions.presence.concat(need.presence)
-        : proxySubscriptions.presence
-      need.whole ||= !!proxySubscriptions.unsubscribeWhole
-    }
-    // A subscription per key, so a notification held by a batch isn't lost.
-    const { keySubscriptions } = proxySubscriptions
-    need.keys.forEach((key) => {
-      if (!keySubscriptions.has(key)) {
-        keySubscriptions.set(
-          key,
-          subscribe(proxyObject, hook.listener, { keys: [key] }),
-        )
-      }
-    })
-    if (prune) {
-      keySubscriptions.forEach((unsubscribe, key) => {
-        if (!need.keys.has(key)) {
-          unsubscribe()
-          keySubscriptions.delete(key)
-        }
-      })
-    }
-    // Presence changes only with the own keys, so it subscribes to those alone.
-    proxySubscriptions.presence = need.presence
-    const needsPresence = need.presence.length > 0
-    if (needsPresence !== !!proxySubscriptions.unsubscribePresence) {
-      proxySubscriptions.unsubscribePresence?.()
-      proxySubscriptions.unsubscribePresence = needsPresence
-        ? subscribe(
-            proxyObject,
-            () => {
-              if (
-                proxySubscriptions.presence.some(([node, entry]) =>
-                  isStale(node, entry),
-                )
-              ) {
-                bump(hook)
-              }
-            },
-            { ownKeys: true },
-          )
-        : undefined
-    }
-    if (need.whole !== !!proxySubscriptions.unsubscribeWhole) {
-      proxySubscriptions.unsubscribeWhole?.()
-      proxySubscriptions.unsubscribeWhole = need.whole
-        ? subscribe(proxyObject, hook.listener)
-        : undefined
-    }
-  })
+  hook.subscriptions = subscriptions
   hook.installed = installation
   hook.dirty.clear()
-  return fresh.some(([node, entry]) => isStale(node, entry))
+  return fresh.some(([node, start]) => hasStaleEntry(node, start))
 }
 
 const uninstall = (hook: Hook) => {
-  hook.subscriptions.forEach(unsubscribeAll)
+  hook.subscriptions.forEach(({ removeHook }) => removeHook(hook))
   hook.subscriptions.clear()
   hook.dirty.clear()
   hook.installed = -1
@@ -358,7 +379,6 @@ const uninstall = (hook: Hook) => {
 
 const createHook = (): Hook => {
   const hook: Hook = {
-    listener: () => bump(hook),
     subscribe: (notify) => {
       hook.notify = notify
       return () => {
@@ -370,7 +390,7 @@ const createHook = (): Hook => {
     nodes: new WeakMap(),
     installs: 0,
     installed: -1,
-    subscriptions: new Map(),
+    subscriptions: new Set(),
     dirty: new Set(),
   }
   return hook
@@ -386,7 +406,7 @@ const takeSnapshot = (hook: Hook, proxyObject: object): Rendered => {
   }
   // A reused node doesn't record its old reads again, so it is marked here.
   if (root.installedAt !== hook.installed) {
-    markDirty(hook, root)
+    markDirty(root)
   }
   return hook.rendered!
 }
@@ -404,21 +424,15 @@ const checkRendered = (hook: Hook): Rendered => {
       return false
     }
     seen.add(node)
-    if (
-      node.hasParent &&
-      !node.log.length &&
-      snapshot(node.proxy) !== node.snap
-    ) {
+    if (node.hasParent && !node.log && snapshot(node.proxy) !== node.snap) {
       return true
     }
     // An installed entry's subscription reports its change, after any batch.
     const start = node.installedAt === hook.installed ? node.installedLength : 0
-    for (let i = start; i < node.log.length; i++) {
-      if (isStale(node, node.log[i]!)) {
-        return true
-      }
+    if (hasStaleEntry(node, start)) {
+      return true
     }
-    for (const child of node.children.values()) {
+    for (const child of node.children?.values() || []) {
       if (visit(child)) {
         return true
       }
@@ -448,16 +462,16 @@ const listPathsForDev = (root: Node): Key[][] => {
       return
     }
     seen.add(node)
-    if (node.whole || node.ownKeys) {
+    if (node.whole || node.ownKeysResult) {
       paths.push(path)
     }
     const keys = new Set([
-      ...node.values.keys(),
-      ...node.inResults.keys(),
-      ...node.ownResults.keys(),
+      ...(node.values?.keys() || []),
+      ...(node.inResults?.keys() || []),
+      ...(node.ownResults?.keys() || []),
     ])
     for (const key of keys) {
-      const child = node.children.get(key)
+      const child = node.children?.get(key)
       if (child) {
         walk(child, [...path, key])
       } else {
@@ -534,13 +548,11 @@ export function useSnapshot<T extends object>(proxyObject: T): Snapshot<T> {
  * return <div>{items[0].name}</div>
  */
 export function trackWhole<T>(obj: T): T {
-  const found = trackedNodes.get(obj as object)
-  if (found) {
-    const [hook, node] = found
-    if (!node.whole) {
-      node.whole = true
-      record(hook, node, [WHOLE])
-    }
+  const node = (obj as { [NODE]?: Node } | null | undefined)?.[NODE]
+  // An object that inherits from a tracked object finds the node of that one.
+  if (node && node.tracked === obj && !node.whole) {
+    node.whole = true
+    record(node, [WHOLE])
   }
   return obj
 }
