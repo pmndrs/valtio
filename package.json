@@ -118,7 +118,7 @@
     "prettier": "^3.10.3",
     "proxy-memoize": "^3.0.1",
     "react": "^19.3.1",
-    "react-dom": "19.3.1",
+    "react-dom": "^19.3.1",
     "react-refresh": "^0.19.0",
     "redux": "^5.0.1",
     "shelljs": "^0.10.0",
