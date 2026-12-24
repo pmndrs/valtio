@@ -1224,6 +1224,14 @@ describe('proxyMap index in state', () => {
     })
   })
 
+  it('should find an object key that it lists in a memoized function', () => {
+    const state = proxy({ scores: proxyMap([[{ name: 'Ann' }, 1]]) })
+    const listScores = memoize(({ scores }: Snapshot<typeof state>) =>
+      [...scores.keys()].map((user) => [user.name, scores.get(user)]),
+    )
+    expect(listScores(snapshot(state))).toEqual([['Ann', 1]])
+  })
+
   it('should list every entry in a memoized function in a component', async () => {
     const state = proxy({
       todos: proxyMap([
@@ -1290,6 +1298,19 @@ describe('proxyMap index in state', () => {
     }
     expect(seen).toEqual(['a'])
     expect([...map.keys()]).toEqual(['e'])
+  })
+
+  it('should end the iteration of a wrapper when the map is cleared', () => {
+    const map = proxyMap([
+      ['a', 1],
+      ['b', 2],
+    ])
+    const seen: string[] = []
+    for (const key of new Proxy(map, {}).keys()) {
+      seen.push(key)
+      map.clear()
+    }
+    expect(seen).toEqual(['a'])
   })
 
   it('should keep a keys() reader quiet when only values change', async () => {

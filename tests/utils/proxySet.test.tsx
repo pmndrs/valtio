@@ -1702,6 +1702,27 @@ describe('proxySet index in state', () => {
     })
   })
 
+  it('should take an object member once in a memoized function', () => {
+    const ann = proxy({ name: 'Ann' })
+    const state = proxy({
+      users: proxySet([ann, { name: 'Bob' }]),
+      selected: proxySet([ann]),
+    })
+    const listNames = memoize(
+      ({ users, selected }: Snapshot<typeof state>) => ({
+        all: [...users.union(selected)].map((user) => user.name),
+        others: [...users.symmetricDifference(selected)].map(
+          (user) => user.name,
+        ),
+      }),
+    )
+
+    expect(listNames(snapshot(state))).toEqual({
+      all: ['Ann', 'Bob'],
+      others: ['Bob'],
+    })
+  })
+
   it('should keep insertion order across a delete and a re-add', () => {
     const set = proxySet(['a', 'b', 'c'])
     const before = snapshot(set)
