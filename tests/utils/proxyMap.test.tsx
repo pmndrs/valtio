@@ -1,7 +1,9 @@
 import { StrictMode } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
+import { memoize } from 'proxy-memoize'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { batch, proxy, ref, snapshot, subscribe, useSnapshot } from 'valtio'
+import type { Snapshot } from 'valtio'
 import { isProxyMap, proxyMap, proxySet } from 'valtio/utils'
 
 const initialValues = [
@@ -1189,6 +1191,68 @@ describe('proxyMap index in state', () => {
     expect([...wrapped]).toEqual([['first', 1]])
   })
 
+  it('should list every entry of a snapshot in a memoized function', () => {
+    const state = proxy({
+      todos: proxyMap([
+        ['a', { done: false }],
+        ['b', { done: true }],
+        ['c', { done: true }],
+      ]),
+    })
+    const listTodos = memoize((snap: Snapshot<typeof state>) => {
+      const visited: string[] = []
+      snap.todos.forEach((_todo, key) => visited.push(key))
+      return {
+        visited,
+        keys: [...snap.todos.keys()],
+        done: [...snap.todos.values()].map((todo) => todo.done),
+      }
+    })
+
+    expect(listTodos(snapshot(state))).toEqual({
+      visited: ['a', 'b', 'c'],
+      keys: ['a', 'b', 'c'],
+      done: [false, true, true],
+    })
+
+    state.todos.delete('b')
+    state.todos.get('c')!.done = false
+    expect(listTodos(snapshot(state))).toEqual({
+      visited: ['a', 'c'],
+      keys: ['a', 'c'],
+      done: [false, false],
+    })
+  })
+
+  it('should find an object key that it lists in a memoized function', () => {
+    const state = proxy({ scores: proxyMap([[{ name: 'Ann' }, 1]]) })
+    const listScores = memoize(({ scores }: Snapshot<typeof state>) =>
+      [...scores.keys()].map((user) => [user.name, scores.get(user)]),
+    )
+    expect(listScores(snapshot(state))).toEqual([['Ann', 1]])
+  })
+
+  it('should list every entry in a memoized function in a component', async () => {
+    const state = proxy({
+      todos: proxyMap([
+        ['a', { done: false }],
+        ['b', { done: true }],
+      ]),
+    })
+    const countDone = memoize(
+      (snap: Snapshot<typeof state>) =>
+        [...snap.todos.values()].filter((todo) => todo.done).length,
+    )
+    const Component = () => <div>done: {countDone(useSnapshot(state))}</div>
+
+    render(<Component />)
+    expect(screen.getByText('done: 1')).toBeInTheDocument()
+    await act(async () => {
+      state.todos.set('c', { done: true })
+    })
+    expect(screen.getByText('done: 2')).toBeInTheDocument()
+  })
+
   it('should keep insertion order across a delete and a re-add', () => {
     const map = proxyMap<string, number>([
       ['a', 1],
@@ -1234,6 +1298,19 @@ describe('proxyMap index in state', () => {
     }
     expect(seen).toEqual(['a'])
     expect([...map.keys()]).toEqual(['e'])
+  })
+
+  it('should end the iteration of a wrapper when the map is cleared', () => {
+    const map = proxyMap([
+      ['a', 1],
+      ['b', 2],
+    ])
+    const seen: string[] = []
+    for (const key of new Proxy(map, {}).keys()) {
+      seen.push(key)
+      map.clear()
+    }
+    expect(seen).toEqual(['a'])
   })
 
   it('should keep a keys() reader quiet when only values change', async () => {
@@ -1420,7 +1497,7 @@ describe('proxyMap index in state', () => {
     const map = proxyMap([[key, 1]])
     map.delete(key)
     const { lookup } = map as unknown as { lookup: object }
-    expect(Reflect.ownKeys(lookup)).toEqual(['size', 'first'])
+    expect(Reflect.ownKeys(lookup)).toEqual(['size', 'first', 'clearCount'])
   })
 
   it('should keep track of the first key across deletes', () => {

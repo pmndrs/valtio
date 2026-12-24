@@ -33,7 +33,12 @@ const keyId = (key: unknown): string | symbol => {
 // In the state, so that a snapshot has its own. A slot isn't reused.
 type Collection = {
   data: unknown[]
-  lookup: { size: number; first: number; [id: string | symbol]: unknown }
+  lookup: {
+    size: number
+    first: number
+    clearCount: number
+    [id: string | symbol]: unknown
+  }
   [Symbol.toStringTag]: string
 }
 
@@ -61,8 +66,9 @@ const clearCollection = (collection: Collection): void => {
   assertProxy(collection)
   if (collection.lookup.size) {
     batchAsWrite(() => {
+      const clearCount = collection.lookup.clearCount + 1
       collection.data = []
-      collection.lookup = { size: 0, first: 0 }
+      collection.lookup = { size: 0, first: 0, clearCount }
     })
   }
 }
@@ -148,7 +154,7 @@ const deleteEntry = (collection: Collection, key: unknown): boolean => {
 function* slotsOf(collection: Collection): Generator<number> {
   const data = collection.data
   // so that reading only the first entry doesn't list the others
-  const first = collection.lookup.first
+  const { first, clearCount } = collection.lookup
   if (first in data) {
     yield first
   }
@@ -158,8 +164,7 @@ function* slotsOf(collection: Collection): Generator<number> {
     if (index === 'length') {
       break
     }
-    // clear() replaces `data`
-    if (collection.data !== data) {
+    if (collection.lookup.clearCount !== clearCount) {
       return
     }
     const slot = Number(index)
@@ -169,7 +174,7 @@ function* slotsOf(collection: Collection): Generator<number> {
   }
   // the entries added during the iteration, which ownKeys didn't list
   for (let slot = end; slot < data.length; slot++) {
-    if (collection.data !== data) {
+    if (collection.lookup.clearCount !== clearCount) {
       return
     }
     if (slot in data) {
@@ -188,6 +193,7 @@ function* entriesOf<K, V>(map: InternalProxyMap<K, V>): Generator<[K, V]> {
 type MapLookup<K> = {
   size: number
   first: number
+  clearCount: number
   [slot: number]: { key: K }
   [id: string | symbol]: unknown
 }
@@ -198,6 +204,9 @@ type InternalProxyMap<K, V> = Map<K, V> & {
   toJSON: () => Map<K, V>
 }
 
+// So that proxy-memoize, which wraps plain objects, leaves a key as it is.
+const keyRefProto = {}
+
 const setEntry = <K, V>(
   map: InternalProxyMap<K, V>,
   key: K,
@@ -206,8 +215,12 @@ const setEntry = <K, V>(
   const id = keyId(key)
   const slot = map.lookup[id] as number | undefined
   if (slot === undefined) {
-    // -0 is kept as +0, as in a Map.
-    addEntry(map, id, value, ref({ key: (key === 0 ? 0 : key) as K }))
+    const keyRef = {
+      __proto__: keyRefProto,
+      // -0 is kept as +0, as in a Map.
+      key: key === 0 ? 0 : key,
+    }
+    addEntry(map, id, value, ref(keyRef))
   } else {
     map.data[slot] = value
   }
@@ -261,7 +274,7 @@ export function proxyMap<K, V>(
 ): ProxyMap<K, V> {
   const target: InternalProxyMap<K, V> = {
     data: [],
-    lookup: { size: 0, first: 0 },
+    lookup: { size: 0, first: 0, clearCount: 0 },
     get size() {
       return this.lookup.size
     },
@@ -329,6 +342,7 @@ export function proxyMap<K, V>(
 type SetLookup = {
   size: number
   first: number
+  clearCount: number
   [id: string | symbol]: number
 }
 
@@ -536,7 +550,7 @@ export function proxySet<T>(
 ): ProxySet<T> {
   const target: InternalProxySet<T> = {
     data: [],
-    lookup: { size: 0, first: 0 },
+    lookup: { size: 0, first: 0, clearCount: 0 },
     get size() {
       return this.lookup.size
     },

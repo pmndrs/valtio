@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { runInNewContext } from 'node:vm'
 import { act, fireEvent, render, screen } from '@testing-library/react'
+import { memoize } from 'proxy-memoize'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   batch,
@@ -12,6 +13,7 @@ import {
   unstable_snapshotBrand,
   useSnapshot,
 } from 'valtio'
+import type { Snapshot } from 'valtio'
 import { isProxySet, proxySet } from 'valtio/utils'
 
 // used to initialize proxySet during tests
@@ -1679,6 +1681,25 @@ describe('proxySet index in state', () => {
     expect(wrapped.has('second')).toBe(false)
     expect(wrapped.size).toBe(1)
     expect([...wrapped]).toEqual(['first'])
+  })
+
+  it('should list every member of a snapshot in a memoized function', () => {
+    const state = proxy({ tags: proxySet(['a', 'b', 'c']) })
+    const listTags = memoize((snap: Snapshot<typeof state>) => ({
+      tags: [...snap.tags],
+      withX: [...snap.tags.union(new Set(['x']))],
+    }))
+
+    expect(listTags(snapshot(state))).toEqual({
+      tags: ['a', 'b', 'c'],
+      withX: ['a', 'b', 'c', 'x'],
+    })
+
+    state.tags.delete('b')
+    expect(listTags(snapshot(state))).toEqual({
+      tags: ['a', 'c'],
+      withX: ['a', 'c', 'x'],
+    })
   })
 
   it('should keep insertion order across a delete and a re-add', () => {
