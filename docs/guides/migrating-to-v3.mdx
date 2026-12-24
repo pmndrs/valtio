@@ -69,6 +69,7 @@ If your `watch` callback returned one, handle that cleanup separately.
 
 For `watch` callbacks that observe multiple proxies or change their dependencies dynamically,
 see [valtio-reactive](https://github.com/valtiojs/valtio-reactive).
+Its latest version, 0.2.0, doesn't load with v3 yet. Until a newer one does, call `subscribe` for each proxy that the callback can read.
 
 ## Removed `useProxy`
 
@@ -186,7 +187,9 @@ A function given as the second argument throws, naming the options object.
 `useSnapshot` tracks reads with its own code. Functions from the `proxy-compare` package, such as `getUntracked`, `trackMemo` and `markToTrack`, no longer work with the objects that `useSnapshot` returns.
 
 - Instead of `trackMemo(tracked.obj)`, call [`trackWhole(tracked.obj)`](../api/advanced/trackWhole) from `valtio/react`. The component then re-renders for any change under `tracked.obj`.
-- Instead of `getUntracked(tracked)`, read the proxy, or take `snapshot(state)`.
+- Instead of `getUntracked(tracked)`, read the proxy, or take `snapshot(state)`. Both give the current state, which can be newer than what the component rendered, such as in a callback.
+- Remove `markToTrack(obj)`. `useSnapshot` tracks the objects that Valtio proxies, class instances included.
+- Instead of `markToTrack(obj, false)` for an object of a snapshot, which made a component re-render for any change under it, call `trackWhole(tracked.obj)`. For an object that a getter creates, call it on the objects of the state inside, such as `trackWhole(tracked.view.item)`.
 
 ```js
 // v2
@@ -224,7 +227,7 @@ In v2, a snapshot stored the value of each getter of the state. In v3, the snaps
 
 - **A component re-renders for what the getter reads through `this`.** A root getter such as `get total()` no longer makes the component depend on the whole state.
 - **Nothing else that a getter depends on is tracked.** A component sees a getter's new value only when something that the getter reads through `this` from the state changes. An object that isn't proxied and is changed in place, such as a `Date`, a native `Map` or an object marked with `ref`, a variable outside the state, or the time, isn't tracked. In v2, every write to the state took a new snapshot that ran each getter, so such a getter caught up at the next write. Keep what a getter depends on in the state, and write a new value instead of changing an object in place.
-- **Results aren't cached.** A getter that returns an object returns a new one on each read. To cache a result, use [proxy-memoize](https://github.com/dai-shi/proxy-memoize) or [valtio-reactive](https://github.com/valtiojs/valtio-reactive).
+- **Results aren't cached.** Each read runs the getter. In v2, a snapshot held the result, except for a class getter. To cache a result that is expensive to compute, compute it in a function memoized with [proxy-memoize](./computed-properties#state-usage-tracking-with-proxy-memoize), not in the getter, and call the function with the object that `useSnapshot` returns. A getter that creates an object or an array, as `filter` does, returns a new one on each read. If an effect or a `memo` component depends on it, see [Getters that create an object](./computed-properties#getters-that-create-an-object).
 - **An error from a getter is thrown when it is read**, not by `snapshot()`.
 - **Read the state through `this`.** A getter that reads `state.count` through a closure reads the live state, so a component doesn't re-render for it, and a snapshot doesn't keep its value. In development, a getter of an object warns once when it reads a property of a proxy, such as `state.count`, while it runs on a snapshot, also of a proxy marked with `ref` that it reaches through `this`. It warns, too, when it returns a proxy, which a snapshot could change the state through. Other reads, such as `Object.keys(state)`, don't warn. A class getter is on the prototype, so it doesn't warn.
 - **Setters are left out of snapshots.** Assigning to a getter of a snapshot throws a `TypeError`. Write to the proxy.
@@ -366,6 +369,8 @@ tracked.selected.has(tracked.items[0])
 
 If a `proxyMap` used an object and its proxy as two different keys, they are one key in v3.
 To match them, v3 inspects the key, so `has`, `get`, `set` and `delete` can throw for a key that can't be inspected, such as a `Proxy` that was revoked. In v2, a `proxyMap` found such a key, and a `proxySet` already threw.
+
+Two snapshots of an object, taken before and after a change, are one key too, so `set` with the second replaces the value that the first has. To keep an entry for each, use another key, such as a number that you increase. If you need the snapshot itself, store it in the value as `ref({ current: snap })`.
 
 **A falsy initial value that isn't iterable throws.** In v2, `proxyMap` and `proxySet` made an empty collection for `false`, `0` or `NaN`. In v3, they throw a `TypeError`, as a native `Map` and `Set` do. `null` and `undefined` still make an empty one, so replace `proxySet(enabled && items)` with `proxySet(enabled ? items : null)`.
 

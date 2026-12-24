@@ -149,7 +149,7 @@ subscribe(user, () => {
 })
 ```
 
-To synchronize with several proxies, or with dependencies that change, see [valtio-reactive](https://github.com/valtiojs/valtio-reactive).
+To synchronize with several proxies, or with dependencies that change, see [valtio-reactive](https://github.com/valtiojs/valtio-reactive). Its versions up to 0.2.0 [don't load with v3](./migrating-to-v3#removed-watch-utility).
 
 ## Object getter and setter
 
@@ -216,6 +216,35 @@ console.log(snap.doubled) // 2
 As with object getters, class getters aren't cached, on the `state` proxy or on a snapshot. Each access to `snap.doubled` runs the getter. As mentioned in the `snapshot` docs, this should be fine because the expectation is that getters are as cheap to evaluate as they would be to cache.
 
 Unlike object setters, a class setter is on the prototype, so a snapshot has it too. Calling it on a snapshot starts running it, and the mutations that it makes (i.e. `this.count = newValue / 2`) then fail at runtime, because the properties of a snapshot are read-only.
+
+## Getters that create an object
+
+A getter that creates an object or an array, as `filter` does, returns a new one on each read, so also on each render. An effect that depends on it runs after every render, and can loop if it sets the state of the component. A `memo` component that gets it as a prop re-renders whenever its parent does.
+
+To keep one result until its source changes, compute it with `useMemo` in the component, not in a getter:
+
+```jsx
+import { memo, useMemo } from 'react'
+import { proxy, useSnapshot } from 'valtio'
+
+const state = proxy({ todos: [{ title: 'Buy milk', done: true }] })
+
+const TodoList = memo(({ todos }) => (
+  <ul>
+    {todos.map((todo) => (
+      <li key={todo.title}>{todo.title}</li>
+    ))}
+  </ul>
+))
+
+const DoneTodos = () => {
+  const { todos } = useSnapshot(state)
+  const doneTodos = useMemo(() => todos.filter((todo) => todo.done), [todos])
+  return <TodoList todos={doneTodos} />
+}
+```
+
+In an effect that depends on `doneTodos`, read the todos from `doneTodos`, not from `state`. Reads from `state` aren't tracked, so the effect can miss a change. If it must read them from `state`, use [`trackWhole(todos)`](../api/advanced/trackWhole).
 
 ## State usage tracking with `proxy-memoize`
 
