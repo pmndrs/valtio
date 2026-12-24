@@ -147,6 +147,9 @@ const deleteEntry = (collection: Collection, key: unknown): boolean => {
 // As a Map's iterator, but an entry added after a clear isn't visited.
 function* slotsOf(collection: Collection): Generator<number> {
   const data = collection.data
+  // clear() replaces the `data` of a proxy. A snapshot isn't checked, since
+  // proxy-memoize gets a new wrapper for its `data` on each read.
+  const isCleared = () => isProxyObject(collection) && collection.data !== data
   // so that reading only the first entry doesn't list the others
   const first = collection.lookup.first
   if (first in data) {
@@ -158,8 +161,7 @@ function* slotsOf(collection: Collection): Generator<number> {
     if (index === 'length') {
       break
     }
-    // clear() replaces `data`
-    if (collection.data !== data) {
+    if (isCleared()) {
       return
     }
     const slot = Number(index)
@@ -169,7 +171,7 @@ function* slotsOf(collection: Collection): Generator<number> {
   }
   // the entries added during the iteration, which ownKeys didn't list
   for (let slot = end; slot < data.length; slot++) {
-    if (collection.data !== data) {
+    if (isCleared()) {
       return
     }
     if (slot in data) {

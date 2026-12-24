@@ -1,7 +1,9 @@
 import { StrictMode } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
+import { memoize } from 'proxy-memoize'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { batch, proxy, ref, snapshot, subscribe, useSnapshot } from 'valtio'
+import type { Snapshot } from 'valtio'
 import { isProxyMap, proxyMap, proxySet } from 'valtio/utils'
 
 const initialValues = [
@@ -1187,6 +1189,60 @@ describe('proxyMap index in state', () => {
     expect(wrapped.has('second')).toBe(false)
     expect(wrapped.size).toBe(1)
     expect([...wrapped]).toEqual([['first', 1]])
+  })
+
+  it('should list every entry of a snapshot in a memoized function', () => {
+    const state = proxy({
+      todos: proxyMap([
+        ['a', { done: false }],
+        ['b', { done: true }],
+        ['c', { done: true }],
+      ]),
+    })
+    const listTodos = memoize((snap: Snapshot<typeof state>) => {
+      const visited: string[] = []
+      snap.todos.forEach((_todo, key) => visited.push(key))
+      return {
+        visited,
+        keys: [...snap.todos.keys()],
+        done: [...snap.todos.values()].map((todo) => todo.done),
+      }
+    })
+
+    expect(listTodos(snapshot(state))).toEqual({
+      visited: ['a', 'b', 'c'],
+      keys: ['a', 'b', 'c'],
+      done: [false, true, true],
+    })
+
+    state.todos.delete('b')
+    state.todos.get('c')!.done = false
+    expect(listTodos(snapshot(state))).toEqual({
+      visited: ['a', 'c'],
+      keys: ['a', 'c'],
+      done: [false, false],
+    })
+  })
+
+  it('should list every entry in a memoized function in a component', async () => {
+    const state = proxy({
+      todos: proxyMap([
+        ['a', { done: false }],
+        ['b', { done: true }],
+      ]),
+    })
+    const countDone = memoize(
+      (snap: Snapshot<typeof state>) =>
+        [...snap.todos.values()].filter((todo) => todo.done).length,
+    )
+    const Component = () => <div>done: {countDone(useSnapshot(state))}</div>
+
+    render(<Component />)
+    expect(screen.getByText('done: 1')).toBeInTheDocument()
+    await act(async () => {
+      state.todos.set('c', { done: true })
+    })
+    expect(screen.getByText('done: 2')).toBeInTheDocument()
   })
 
   it('should keep insertion order across a delete and a re-add', () => {
