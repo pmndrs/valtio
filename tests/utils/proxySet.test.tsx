@@ -1138,6 +1138,19 @@ describe('proxySet', () => {
         }
       })
 
+      it('should list a member that keys adds to this set in the result of union, as a native Set does', () => {
+        const set = proxySet(['a'])
+        const other = {
+          size: 1,
+          has: () => true,
+          *keys() {
+            set.add('b')
+            yield 'b'
+          },
+        }
+        expect([...set.union(other)]).toEqual(['a', 'b'])
+      })
+
       it('should close the iterator of the other set when it stops early, as a native Set does', () => {
         const run = (
           set: Set<number>,

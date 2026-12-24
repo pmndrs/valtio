@@ -3,6 +3,7 @@ import {
   unstable_getObjectId as getObjectId,
   isProxyObject,
   proxy,
+  ref,
   unstable_snapshotBrand as snapshotBrand,
 } from '../../vanilla.js'
 import type { Unstable_ProxyOptions as ProxyOptions } from '../../vanilla.js'
@@ -32,7 +33,12 @@ const keyId = (key: unknown): string | symbol => {
 // In the state, so that a snapshot has its own. A slot isn't reused.
 type Collection = {
   data: unknown[]
-  lookup: { size: number; first: number; [id: string | symbol]: unknown }
+  lookup: {
+    size: number
+    first: number
+    clearCount: number
+    [id: string | symbol]: unknown
+  }
   [Symbol.toStringTag]: string
 }
 
@@ -60,8 +66,9 @@ const clearCollection = (collection: Collection): void => {
   assertProxy(collection)
   if (collection.lookup.size) {
     batchAsWrite(() => {
+      const clearCount = collection.lookup.clearCount + 1
       collection.data = []
-      collection.lookup = { size: 0, first: 0 }
+      collection.lookup = { size: 0, first: 0, clearCount }
     })
   }
 }
@@ -101,7 +108,7 @@ const addEntry = (
   collection: Collection,
   id: string | symbol,
   value: unknown,
-  getKey?: () => unknown,
+  keyRef?: { key: unknown },
 ): void => {
   // The internals are read in the batch, as an enhancer's get trap may write.
   batchAsWrite(() => {
@@ -110,8 +117,8 @@ const addEntry = (
     // The value is set first, because a snapshot makes it throw.
     data[slot] = value
     lookup[id] = slot
-    if (getKey) {
-      lookup[slot] = getKey
+    if (keyRef) {
+      lookup[slot] = keyRef
     }
     lookup.size++
   })
@@ -146,16 +153,8 @@ const deleteEntry = (collection: Collection, key: unknown): boolean => {
 // As a Map's iterator, but an entry added after a clear isn't visited.
 function* slotsOf(collection: Collection): Generator<number> {
   const data = collection.data
-  // clear() replaces `data`. The ids are compared too, since proxy-memoize gets
-  // a new wrapper for the `data` of a snapshot on each read.
-  const isCleared = () => {
-    const currentData = collection.data
-    return (
-      currentData !== data && getObjectId(currentData) !== getObjectId(data)
-    )
-  }
   // so that reading only the first entry doesn't list the others
-  const first = collection.lookup.first
+  const { first, clearCount } = collection.lookup
   if (first in data) {
     yield first
   }
@@ -165,7 +164,7 @@ function* slotsOf(collection: Collection): Generator<number> {
     if (index === 'length') {
       break
     }
-    if (isCleared()) {
+    if (collection.lookup.clearCount !== clearCount) {
       return
     }
     const slot = Number(index)
@@ -175,7 +174,7 @@ function* slotsOf(collection: Collection): Generator<number> {
   }
   // the entries added during the iteration, which ownKeys didn't list
   for (let slot = end; slot < data.length; slot++) {
-    if (isCleared()) {
+    if (collection.lookup.clearCount !== clearCount) {
       return
     }
     if (slot in data) {
@@ -187,14 +186,15 @@ function* slotsOf(collection: Collection): Generator<number> {
 // Reads the data, as native methods do, not methods that may be replaced.
 function* entriesOf<K, V>(map: InternalProxyMap<K, V>): Generator<[K, V]> {
   for (const slot of slotsOf(map)) {
-    yield [map.lookup[slot]!(), map.data[slot]!]
+    yield [map.lookup[slot]!.key, map.data[slot]!]
   }
 }
 
 type MapLookup<K> = {
   size: number
   first: number
-  [slot: number]: () => K
+  clearCount: number
+  [slot: number]: { key: K }
   [id: string | symbol]: unknown
 }
 
@@ -204,6 +204,9 @@ type InternalProxyMap<K, V> = Map<K, V> & {
   toJSON: () => Map<K, V>
 }
 
+// So that proxy-memoize, which wraps plain objects, leaves a key as it is.
+const keyRefProto = {}
+
 const setEntry = <K, V>(
   map: InternalProxyMap<K, V>,
   key: K,
@@ -212,9 +215,12 @@ const setEntry = <K, V>(
   const id = keyId(key)
   const slot = map.lookup[id] as number | undefined
   if (slot === undefined) {
-    // -0 is kept as +0, as in a Map. In a function, neither proxy() nor
-    // proxy-memoize wraps the key.
-    addEntry(map, id, value, () => (key === 0 ? 0 : key) as K)
+    const keyRef = {
+      __proto__: keyRefProto,
+      // -0 is kept as +0, as in a Map.
+      key: key === 0 ? 0 : key,
+    }
+    addEntry(map, id, value, ref(keyRef))
   } else {
     map.data[slot] = value
   }
@@ -268,7 +274,7 @@ export function proxyMap<K, V>(
 ): ProxyMap<K, V> {
   const target: InternalProxyMap<K, V> = {
     data: [],
-    lookup: { size: 0, first: 0 },
+    lookup: { size: 0, first: 0, clearCount: 0 },
     get size() {
       return this.lookup.size
     },
@@ -301,7 +307,7 @@ export function proxyMap<K, V>(
     },
     *keys(): ReturnType<Map<K, V>['keys']> {
       for (const slot of slotsOf(this)) {
-        yield this.lookup[slot]!()
+        yield this.lookup[slot]!.key
       }
     },
     *values(): ReturnType<Map<K, V>['values']> {
@@ -336,6 +342,7 @@ export function proxyMap<K, V>(
 type SetLookup = {
   size: number
   first: number
+  clearCount: number
   [id: string | symbol]: number
 }
 
@@ -405,6 +412,11 @@ const nativeSizes = [Set.prototype, Map.prototype].map(
 // An object, or a symbol, which may be the id of an object
 const mayHaveForms = (value: unknown): boolean =>
   typeof value === 'symbol' || Object(value) === value
+
+// The same for each form of an object, and for each wrapper of it that
+// proxy-memoize gets when it reads a member.
+const formId = (value: unknown): unknown =>
+  mayHaveForms(value) ? keyId(value) : value
 
 // Reads `other` as native methods do; for a native one, `has` also checks ids.
 const otherSetFor = (
@@ -543,7 +555,7 @@ export function proxySet<T>(
 ): ProxySet<T> {
   const target: InternalProxySet<T> = {
     data: [],
-    lookup: { size: 0, first: 0 },
+    lookup: { size: 0, first: 0, clearCount: 0 },
     get size() {
       return this.lookup.size
     },
@@ -611,13 +623,13 @@ export function proxySet<T>(
       // As in the spec, the iterator is got before this set is copied.
       const otherKeys = otherSet.keys()
       const result = newSetFor<any>(this)
+      const ids = new Set<unknown>()
       for (const value of membersOf(this)) {
         result.add(value)
+        ids.add(formId(value))
       }
       for (const value of otherKeys) {
-        // A snapshot's own members are all in the result, and proxy-memoize
-        // gets a new wrapper for an object member on each read.
-        if (isProxyObject(this) || !hasEntry(this, value)) {
+        if (!ids.has(formId(value))) {
           result.add(value)
         }
       }
@@ -647,19 +659,16 @@ export function proxySet<T>(
     symmetricDifference(other: RSetLike<unknown>): Set<any> {
       const otherSet = otherSetFor(this, other)
       const otherKeys = otherSet.keys()
-      // A plain Set from a snapshot keeps the forms of an object apart, except
-      // for an own member, for which proxy-memoize gets a new wrapper each time.
-      const keyOf = (value: unknown) =>
-        isProxyObject(this) || (mayHaveForms(value) && hasEntry(this, value))
-          ? keyId(value)
-          : value
       // Built as a copy, as in the spec, so a member it drops is never stored.
       const kept = new Map<unknown, unknown>()
       for (const value of membersOf(this)) {
-        kept.set(keyOf(value), value)
+        kept.set(formId(value), value)
       }
+      const ids = new Set(kept.keys())
       for (const value of otherKeys) {
-        const key = keyOf(value)
+        const id = formId(value)
+        // A plain Set from a snapshot keeps the forms of another object apart.
+        const key = isProxyObject(this) || ids.has(id) ? id : value
         if (hasEntry(this, value)) {
           kept.delete(key)
         } else if (!kept.has(key)) {
