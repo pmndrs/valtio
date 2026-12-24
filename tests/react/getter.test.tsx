@@ -328,7 +328,7 @@ describe('getter', () => {
       },
     })
     const childRender = vi.fn()
-    const Child = memo(function Child({
+    const Child = memo(function ChildComponent({
       tracked,
     }: {
       tracked: { readonly doubled: number }
@@ -368,7 +368,7 @@ describe('getter', () => {
     }
     const state = proxy(new State())
     const childRender = vi.fn()
-    const Child = memo(function Child({
+    const Child = memo(function ChildComponent({
       tracked,
     }: {
       tracked: { readonly doubled: number }

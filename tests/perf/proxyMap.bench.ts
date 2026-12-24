@@ -1,4 +1,4 @@
-import { bench, describe } from 'vitest'
+import { describe, it } from 'vitest'
 import { snapshot } from 'valtio'
 import { proxyMap } from 'valtio/utils'
 
@@ -9,6 +9,13 @@ function generateTestData(size: number): [number, number][] {
     data.push([{ id: i }, { i }])
   }
   return data
+}
+
+const bench = (name: string, fn: () => void) => {
+  // eslint-disable-next-line vitest/expect-expect
+  it(name, async (context) => {
+    await context.bench(name, fn).run({ iterations: 10, warmupIterations: 5 })
+  })
 }
 
 const TEST_SIZES = [1000, 10_000, 100_000]

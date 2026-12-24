@@ -129,7 +129,7 @@ describe('replacement and detachment', () => {
 
   it('rechecks late descendant reads after their old subtree was detached', async () => {
     const state = proxy({ obj: { count: 1 } })
-    const Child = memo(function Child({
+    const Child = memo(function ChildComponent({
       obj,
     }: {
       obj: { readonly count: number }

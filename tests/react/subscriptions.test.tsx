@@ -266,7 +266,7 @@ describe('subscriptions', () => {
 
   it('should follow a replaced collection in memoized rows that are passed the parent', () => {
     const state = proxy({ items: { a: { count: 0 } } as Record<string, Item> })
-    const Row = memo(function Row({
+    const Row = memo(function RowComponent({
       parent,
       id,
     }: {
@@ -777,7 +777,7 @@ describe('subscriptions', () => {
         configurable: true,
       }) as { [COUNT]?: number },
     )
-    const Child = memo(function Child({
+    const Child = memo(function ChildComponent({
       tracked,
     }: {
       tracked: { [COUNT]?: number }
@@ -836,7 +836,11 @@ describe('subscriptions', () => {
     const shared = proxy({ count: 0 })
     const state = proxy({ a: shared, b: shared, other: 0 })
     const received: unknown[] = []
-    const Child = memo(function Child({ b }: { b: { count: number } }) {
+    const Child = memo(function ChildComponent({
+      b,
+    }: {
+      b: { count: number }
+    }) {
       received.push(b)
       return <div>b: {b.count}</div>
     })
@@ -966,7 +970,7 @@ describe('subscriptions', () => {
         },
       },
     })
-    const Child = memo(function Child({
+    const Child = memo(function ChildComponent({
       tracked,
     }: {
       tracked: { item: { label: string } }
@@ -1622,7 +1626,7 @@ describe('subscriptions', () => {
   it('should keep a memoized child current when it bails out', () => {
     const state = proxy({ a: { x: 0 }, b: 0 })
     const childRender = vi.fn()
-    const Child = memo(function Child({ a }: { a: { x: number } }) {
+    const Child = memo(function ChildComponent({ a }: { a: { x: number } }) {
       childRender()
       return <div>x: {a.x}</div>
     })

@@ -152,7 +152,7 @@ describe('getter results', () => {
         return { child: this.child }
       },
     })
-    const Child = memo(function Child({
+    const Child = memo(function ChildComponent({
       child,
     }: {
       child: { readonly label: string }
@@ -205,7 +205,7 @@ describe('getter results', () => {
       },
     })
     const childRender = vi.fn()
-    const Child = memo(function Child({
+    const Child = memo(function ChildComponent({
       tracked,
     }: {
       tracked: { readonly selected: { readonly label: string } }
