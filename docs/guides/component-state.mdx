@@ -1,47 +1,40 @@
 ---
 title: 'Component State'
 section: 'Advanced'
-description: 'Isolate component state with useRef'
+description: 'Isolate component state with useState'
 ---
 
 # Component State
 
-To isolate component state for reusability, Valtio must live in the React lifecycle. You can wrap a `proxy` in a ref, passing it with props or context.
+To isolate component state for reusability, Valtio must live in the React lifecycle. You can create a `proxy` once with `useState`, and pass it with props or context. Write to it in a function defined outside the component, as [Child Components Making Mutations](../api/basic/useSnapshot#child-components-making-mutations) explains.
 
 ```jsx
-import { createContext, useContext } from 'react'
+import { createContext, useContext, useState } from 'react'
 import { proxy, useSnapshot } from 'valtio'
 
 const MyContext = createContext()
 
 const MyProvider = ({ children }) => {
-  const state = useRef(proxy({ count: 0 })).current
+  const [state] = useState(() => proxy({ count: 0 }))
   return <MyContext.Provider value={state}>{children}</MyContext.Provider>
 }
 
+const increment = (state) => ++state.count
+
 const MyCounter = () => {
   const state = useContext(MyContext)
-  const snap = useSnapshot(state)
+  const tracked = useSnapshot(state)
   return (
     <>
-      {snap.count} <button onClick={() => ++state.count}>+1</button>
+      {tracked.count} <button onClick={() => increment(state)}>+1</button>
     </>
   )
 }
 ```
 
-## Codesandbox example
-
-https://codesandbox.io/s/valtio-component-ye5tbg?file=/src/App.tsx
-
 ## Alternatives
 
-If you are not happy with `useRef` usage, consider:
+You can also consider:
 
-- [use-constant](https://www.npmjs.com/package/use-constant)
 - [bunshi](https://www.bunshi.org/recipes/valtio/)
 - You may also create custom hooks wrapping useContext and optionally useSnapshot.
-
-### Bunshi example
-
-https://codesandbox.io/s/77r53c?file=/molecules.ts

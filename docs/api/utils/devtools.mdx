@@ -20,10 +20,18 @@ const unsub = devtools(state, { name: 'state name', enabled: true })
 
 <details>
   <summary>Manipulating state with Redux DevTools</summary>
-The screenshot below shows how to use Redux DevTools to manipulate state. First select the object from the instances drop down. Then type in a JSON object to dispatch. Then click "Dispatch". Notice how it changes the state.
+The screenshot below shows how to use Redux DevTools to manipulate state. First select the object from the instances drop down. Then type in a JSON object to dispatch. Then click "Dispatch". Notice how it changes the state. It assigns the top-level keys of the object, as `Object.assign` does.
 
 <img width="564" alt="image" src="https://user-images.githubusercontent.com/6372489/141134955-26e9ffce-1e2a-4c8c-a9b3-d9da739610fe.png"/>
 </details>
+
+#### Time travel
+
+Jumping to an action or a state, or importing states, makes the state equal to the recorded one. It writes only what differs, into the nested objects that the state holds, so their subscribers stay, and an object that is also held elsewhere, such as in another proxy, changes there too.
+
+The extension records each state as JSON. These top-level keys, which JSON leaves out, keep their values: symbol keys, keys that hold a function, a symbol or `undefined`, and the keys of a root array that aren't indices. Below the top level, such keys are removed. Any other key that the record lacks is removed, such as one that a `stateSanitizer` leaves out. An array element that JSON can't hold becomes `null`, and other values come back as JSON holds them, so a `Date` becomes a string, a `proxyMap` an empty object, and an object marked with `ref` a proxy of its JSON. Setters aren't called with the values that getters recorded. As with [`applyChanges`](./applyChanges), an object that the state holds in two places may not come back as recorded, and a key named `__proto__` is left as it is. With the `serialize` options, or for a state with a cycle, the extension records the state with jsan. A jump to a state with a jsan reference throws and keeps the state. A cycle comes back as the string `'[CIRCULAR]'`, and other values that jsan marks, such as a `Date`, come back as its marker objects.
+
+A recorded state must be an array for an array state, and an object that isn't an array otherwise, or it throws. An import that throws keeps the states that it applied before.
 
 #### Use it with vanilla JS
 
@@ -36,7 +44,7 @@ const state = proxy({ count: 0, text: 'hello' })
 
 subscribe(state, () => {
   console.log('state is mutated')
-  const obj = snapshot(state) // A snapshot is an immutable object
+  const obj = snapshot(state) // A snapshot is a read-only object
 })
 ```
 

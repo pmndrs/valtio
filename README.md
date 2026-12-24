@@ -32,15 +32,15 @@ setInterval(() => {
 
 #### React via useSnapshot
 
-Create a local snapshot that catches changes. Rule of thumb: read from snapshots in render function, otherwise use the source. The component will only re-render when the parts of the state you access have changed, it is render-optimized.
+Create a local tracked snapshot that catches changes. Rule of thumb: read from tracked snapshots in render function, otherwise use the source. The component will only re-render when the parts of the state you access have changed, it is render-optimized.
 
 ```jsx
 // This will re-render on `state.count` change but not on `state.text` change
 function Counter() {
-  const snap = useSnapshot(state)
+  const tracked = useSnapshot(state)
   return (
     <div>
-      {snap.count}
+      {tracked.count}
       <button onClick={() => ++state.count}>+1</button>
     </div>
   )
@@ -50,7 +50,7 @@ function Counter() {
 <details>
 <summary>Note for TypeScript users: Return type of useSnapshot can be too strict.</summary>
 
-The `snap` variable returned by `useSnapshot` is a (deeply) read-only object.
+The `tracked` variable returned by `useSnapshot` is a (deeply) read-only object.
 Its type has `readonly` attribute, which may be too strict for some use cases.
 
 To mitigate typing difficulties, you might want to loosen the type definition:
@@ -70,12 +70,13 @@ See [#327](https://github.com/pmndrs/valtio/issues/327) for more information.
 
 Internally, `useSnapshot` calls `snapshot` in valtio/vanilla,
 and wraps the snapshot object with another proxy to detect property access.
-This feature is based on [proxy-compare](https://github.com/dai-shi/proxy-compare).
+We call this a tracked snapshot and name it `tracked`, reserving `snap` for the vanilla `snapshot()` result.
+It records which keys the component reads, and the component re-renders only when one of them changes.
 
 Two kinds of proxies are used for different purposes:
 
 - `proxy()` from `valtio/vanilla` is for mutation tracking or write tracking.
-- `createProxy()` from `proxy-compare` is for usage tracking or read tracking.
+- The tracked snapshot from `useSnapshot()` is for usage tracking or read tracking.
 </details>
 
 <details>
@@ -92,8 +93,8 @@ const state = proxy({
   },
 })
 state.inc() // `this` points to `state` and it works fine
-const snap = useSnapshot(state)
-snap.inc() // `this` points to `snap` and it doesn't work because snapshot is frozen
+const tracked = useSnapshot(state)
+tracked.inc() // `this` points to `tracked` and it doesn't work because the snapshot is read-only
 ```
 
 To avoid this pitfall, the recommended pattern is not to use `this` and prefer arrow function.
@@ -150,17 +151,6 @@ subscribeKey(state, 'count', (v) =>
 )
 ```
 
-There is another util `watch` which might be convenient in some cases.
-
-```jsx
-import { watch } from 'valtio/utils'
-
-const state = proxy({ count: 0 })
-const stop = watch((get) => {
-  console.log('state has changed to', get(state)) // auto-subscribe on use
-})
-```
-
 #### Suspend your components
 
 Valtio is compatible with React 19 `use` hook. This eliminates all the async back-and-forth, you can access your data directly while the parent is responsible for fallback state and error handling.
@@ -172,8 +162,8 @@ import { use } from 'react' // React 19
 const state = proxy({ post: fetch(url).then((res) => res.json()) })
 
 function Post() {
-  const snap = useSnapshot(state)
-  return <div>{use(snap.post).title}</div>
+  const tracked = useSnapshot(state)
+  return <div>{use(tracked.post).title}</div>
 }
 
 function App() {
@@ -193,7 +183,7 @@ This may be useful if you have large, nested objects with accessors that you don
 
 See [#61](https://github.com/pmndrs/valtio/issues/61) and [#178](https://github.com/pmndrs/valtio/issues/178) for more information.
 
-When `ref` is passed an existing Valtio proxy, it returns the same proxy and globally marks it as untracked, including in later proxy composition. See the [`ref` API documentation](./docs/api/advanced/ref.mdx) for details.
+When `ref` is passed an existing Valtio proxy, it returns the same proxy and globally marks it as untracked wherever it is stored after the call, including in later proxy composition. A parent that stored it before the call keeps tracking it. To keep it untracked in one parent only, mark a box that holds it, as in `ref({ current: child })`. See the [`ref` API documentation](./docs/api/advanced/ref.mdx) for details.
 
 ```js
 import { proxy, ref } from 'valtio'
@@ -225,20 +215,21 @@ function Foo() {
   // ...
 ```
 
-#### Update synchronously
+#### Batching updates
 
-By default, state mutations are batched before triggering re-render.
-Sometimes, we want to disable the batching.
-The known use case of this is `<input>` [#270](https://github.com/pmndrs/valtio/issues/270).
+Subscribers, including components using `useSnapshot`, are notified synchronously after each mutation.
+Wrap several mutations in `batch` to notify subscribers once.
 
-```jsx
-function TextBox() {
-  const snap = useSnapshot(state, { sync: true })
-  return (
-    <input value={snap.text} onChange={(e) => (state.text = e.target.value)} />
-  )
-}
+```js
+import { batch } from 'valtio'
+
+batch(() => {
+  state.count += 1
+  state.text = 'updated'
+})
 ```
+
+Because updates are synchronous, controlled `<input>` elements keep their caret position ([#270](https://github.com/pmndrs/valtio/issues/270)).
 
 #### Dev tools
 
@@ -271,32 +262,8 @@ const state = proxy({ count: 0, text: 'hello' })
 
 subscribe(state, () => {
   console.log('state is mutated')
-  const obj = snapshot(state) // A snapshot is an immutable object
+  const obj = snapshot(state) // A snapshot is a read-only object
 })
-```
-
-#### `useProxy` util
-
-While the separation of proxy state and its snapshot is important,
-it's confusing for beginners.
-We have a convenient util to improve developer experience. useProxy returns shallow proxy state and its snapshot, meaning you can only mutate on root level.
-
-```js
-import { useProxy } from 'valtio/utils'
-
-const state = proxy({ count: 1 })
-
-const Component = () => {
-  // useProxy returns a special proxy that can be used both in render and callbacks
-  // The special proxy has to be used directly in a function scope. You can't destructure it outside the scope.
-  const $state = useProxy(state)
-  return (
-    <div>
-      {$state.count}
-      <button onClick={() => ++$state.count}>+1</button>
-    </div>
-  )
-}
 ```
 
 #### Computed properties
@@ -337,7 +304,7 @@ state.forEach((v) => console.log(v)) // 2,3,4
 
 #### `proxyMap` util
 
-This is to create a proxy which emulate the native Map behavior. The API is the same as Map API
+This is to create a proxy which emulate the native Map behavior. The API is the same as Map API, except that `getOrInsert` and `getOrInsertComputed` aren't implemented, and throw.
 
 ```js
 import { proxyMap } from 'valtio/utils'
@@ -348,13 +315,13 @@ const state = proxyMap([
 ])
 state.set('key', 'value')
 state.delete('key')
-state.get('key') // ---> value
-state.forEach((value, key) => console.log(key, value)) // ---> "key", "value", "key2", "value2"
+state.get('key') // ---> undefined
+state.forEach((value, key) => console.log(key, value)) // ---> "key2", "value2"
 ```
 
 #### Compatibility
 
-Valtio v2 works with React 18 and up.
+Valtio v3 works with React 18 and up.
 It only depends on `react` and works with any
 renderers such as `react-dom`, `react-native`, `react-three-fiber`, and so on.
 
@@ -371,7 +338,7 @@ Valtio also works without React. See [vanilla](#use-it-vanilla).
 Valtio is unopinionated about best practices.
 The community is working on recipes.
 
-- [How to organize actions](https://github.com/pmndrs/valtio/blob/main/docs/how-tos/how-to-organize-actions.mdx)
-- [How to persist states](https://github.com/pmndrs/valtio/blob/main/docs/how-tos/how-to-persist-states.mdx)
-- [How to use with context](https://github.com/pmndrs/valtio/blob/main/docs/how-tos/how-to-use-with-context.mdx)
-- [How to split and compose states](https://github.com/pmndrs/valtio/blob/main/docs/how-tos/how-to-split-and-compose-states.mdx)
+- [How to organize actions](./docs/how-tos/how-to-organize-actions.mdx)
+- [How to persist states](./docs/how-tos/how-to-persist-states.mdx)
+- [How to use with context](./docs/how-tos/how-to-use-with-context.mdx)
+- [How to split and compose states](./docs/how-tos/how-to-split-and-compose-states.mdx)

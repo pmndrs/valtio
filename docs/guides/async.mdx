@@ -8,24 +8,25 @@ description: 'Working with promises and Suspense'
 
 ## Promises
 
-Promises may be values in a proxied object. They will be resolved in calls to `snapshot`.
+Promises may be values in a proxied object. A promise is stored as it is, so `snapshot` returns the same promise, and its settling notifies no one. To show its value outside React, await it and write the value into the state.
 
-```jsx
+```js
 // vanillajs example
-const countDiv: HTMLElement | null = document.getElementById('count')
-if (countDiv) countDiv.innerText = '0'
+import { proxy, subscribe } from 'valtio'
 
-const store = proxy({
-  count: new Promise((r) => setTimeout(() => r(1), 1000)),
-})
+const countDiv = document.getElementById('count')
 
-subscribe(store, () => {
-  const value = snapshot(store).count
-  if (countDiv && typeof value === 'number') {
-    countDiv.innerText = String(value)
-    store.count = new Promise((r) => setTimeout(() => r(value + 1), 1000))
-  }
-})
+const store = proxy({ count: 0 })
+
+const render = () => {
+  if (countDiv) countDiv.innerText = String(store.count)
+}
+render()
+subscribe(store, render)
+
+const fetchCount = () => new Promise((r) => setTimeout(() => r(1), 1000))
+
+store.count = await fetchCount()
 ```
 
 ## Suspend your React components
@@ -39,8 +40,8 @@ import { use } from 'react' // React 19
 const state = proxy({ post: fetch(url).then((res) => res.json()) })
 
 function Post() {
-  const snap = useSnapshot(state)
-  return <div>{use(snap.post).title}</div>
+  const tracked = useSnapshot(state)
+  return <div>{use(tracked.post).title}</div>
 }
 
 function App() {

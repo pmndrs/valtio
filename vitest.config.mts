@@ -1,7 +1,39 @@
 import { resolve } from 'path'
+import { transformAsync } from '@babel/core'
 import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
+  plugins: [
+    {
+      // Compiles a module that is imported as compiler:<module> with React Compiler.
+      name: 'react-compiler',
+      enforce: 'pre',
+      async resolveId(source, importer) {
+        if (source.startsWith('compiler:')) {
+          const resolved = await this.resolve(
+            source.slice('compiler:'.length),
+            importer,
+          )
+          return resolved && `${resolved.id}?compiler`
+        }
+      },
+      async transform(code, id) {
+        if (id.endsWith('?compiler')) {
+          const result = await transformAsync(code, {
+            filename: id.slice(0, -'?compiler'.length),
+            babelrc: false,
+            configFile: false,
+            parserOpts: { plugins: ['typescript'] },
+            plugins: [
+              ['babel-plugin-react-compiler', { panicThreshold: 'all_errors' }],
+            ],
+            sourceMaps: true,
+          })
+          return { code: result.code, map: result.map }
+        }
+      },
+    },
+  ],
   resolve: {
     alias: [
       { find: /^valtio$/, replacement: resolve('./src/index.ts') },

@@ -1,7 +1,7 @@
 import { memo, useEffect, useState } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { proxy, subscribe, useSnapshot } from 'valtio'
+import { proxy, snapshot, subscribe, useSnapshot } from 'valtio'
 
 // Behavior described in docs/how-tos/some-gotchas.mdx
 describe('gotchas: property access decides the re-render scope', () => {
@@ -18,9 +18,9 @@ describe('gotchas: property access decides the re-render scope', () => {
 
     const renderFn = vi.fn()
     const Component = () => {
-      const snap = useSnapshot(state)
+      const tracked = useSnapshot(state)
       renderFn()
-      return <div>count: {snap.obj.count}</div>
+      return <div>count: {tracked.obj.count}</div>
     }
 
     render(<Component />)
@@ -40,8 +40,8 @@ describe('gotchas: property access decides the re-render scope', () => {
 
     const renderFn = vi.fn()
     const Component = () => {
-      const snap = useSnapshot(state)
-      const obj = snap.obj
+      const tracked = useSnapshot(state)
+      const obj = tracked.obj
       renderFn()
       return <div>obj: {obj ? 'present' : 'absent'}</div>
     }
@@ -58,26 +58,27 @@ describe('gotchas: property access decides the re-render scope', () => {
     expect(renderFn).toBeCalledTimes(3)
   })
 
-  it('should behave the same when snapshotting the inner proxy without property access', async () => {
+  it('should not re-render when nothing is read', async () => {
     const state = proxy({ obj: { count: 0, text: 'hello' } })
 
     const renderFn = vi.fn()
     const Component = () => {
-      const snap = useSnapshot(state.obj)
+      const tracked = useSnapshot(state.obj)
       renderFn()
-      return <div>obj: {snap ? 'present' : 'absent'}</div>
+      return <div>obj: {tracked ? 'present' : 'absent'}</div>
     }
 
     render(<Component />)
     expect(renderFn).toBeCalledTimes(1)
 
+    // a render that reads nothing subscribes to nothing
     state.obj.text = 'world'
     await act(() => vi.advanceTimersByTimeAsync(0))
-    expect(renderFn).toBeCalledTimes(2)
+    expect(renderFn).toBeCalledTimes(1)
   })
 })
 
-describe('gotchas: state versus snap', () => {
+describe('gotchas: state versus tracked', () => {
   beforeEach(() => {
     vi.useFakeTimers()
   })
@@ -90,10 +91,10 @@ describe('gotchas: state versus snap', () => {
     const state = proxy({ count: 0 })
 
     const Component = () => {
-      const snap = useSnapshot(state)
+      const tracked = useSnapshot(state)
       return (
         <>
-          <div>count: {snap.count}</div>
+          <div>count: {tracked.count}</div>
           <button onClick={() => ++state.count}>button</button>
         </>
       )
@@ -125,9 +126,36 @@ describe('gotchas: state versus snap', () => {
     expect(renderFn).toBeCalledTimes(1)
     expect(screen.getByText('count: 0')).toBeInTheDocument()
   })
+
+  it('should refuse writes to the tracked object, which other components share', () => {
+    const state = proxy<{ user: { name?: string; age?: number } }>({
+      user: { name: 'Ann' },
+    })
+    let tracked!: typeof state
+    const Component = () => {
+      tracked = useSnapshot(state) as typeof state
+      return <div>name: {tracked.user.name}</div>
+    }
+    render(<Component />)
+
+    expect(() => {
+      tracked.user.age = 30
+    }).toThrow(TypeError)
+    expect(() => {
+      delete tracked.user.name
+    }).toThrow(TypeError)
+    expect(snapshot(state)).toEqual({ user: { name: 'Ann' } })
+  })
+
+  it('should render a style object read from the snapshot', () => {
+    const state = proxy({ style: { color: 'red' } })
+    const Component = () => <div style={useSnapshot(state).style}>styled</div>
+    render(<Component />)
+    expect(screen.getByText('styled')).toHaveStyle({ color: 'rgb(255, 0, 0)' })
+  })
 })
 
-describe('gotchas: sync option', () => {
+describe('gotchas: synchronous updates', () => {
   beforeEach(() => {
     vi.useFakeTimers()
   })
@@ -140,11 +168,11 @@ describe('gotchas: sync option', () => {
     const state = proxy({ text: 'hello' })
 
     const Input = () => {
-      const snap = useSnapshot(state, { sync: true })
+      const tracked = useSnapshot(state)
       return (
         <input
           aria-label="text"
-          value={snap.text}
+          value={tracked.text}
           onChange={(e) => {
             state.text = e.target.value
           }}
@@ -159,14 +187,14 @@ describe('gotchas: sync option', () => {
     expect(input.value).toBe('hello world')
   })
 
-  it('should batch without the sync option', async () => {
+  it('should render once for writes in the same tick', async () => {
     const state = proxy({ count: 0 })
 
     const renderFn = vi.fn()
     const Component = () => {
-      const snap = useSnapshot(state)
+      const tracked = useSnapshot(state)
       renderFn()
-      return <div>count: {snap.count}</div>
+      return <div>count: {tracked.count}</div>
     }
 
     render(<Component />)
@@ -199,8 +227,8 @@ describe('gotchas: React.memo with object props', () => {
     })
 
     const Parent = () => {
-      const snap = useSnapshot(state)
-      return <Child obj={snap.obj} />
+      const tracked = useSnapshot(state)
+      return <Child obj={tracked.obj} />
     }
 
     render(<Parent />)
@@ -216,23 +244,23 @@ describe('gotchas: React.memo with object props', () => {
     const childRender = vi.fn()
 
     const Child = memo(function Child({
-      snap,
+      tracked,
     }: {
-      snap: { readonly obj: { readonly title: string } }
+      tracked: { readonly obj: { readonly title: string } }
     }) {
       childRender()
-      return <div>title: {snap.obj.title}</div>
+      return <div>title: {tracked.obj.title}</div>
     })
 
     const Parent = () => {
       const [, rerender] = useState(0)
-      const snap = useSnapshot(state)
+      const tracked = useSnapshot(state)
       return (
         <>
           <button onClick={() => rerender((value) => value + 1)}>
             rerender
           </button>
-          <Child snap={snap} />
+          <Child tracked={tracked} />
         </>
       )
     }
@@ -251,20 +279,20 @@ describe('gotchas: React.memo with object props', () => {
     const state = proxy({ first: 'a', second: 'b' })
     const parentRender = vi.fn()
 
-    const Child = ({ snap }: { snap: typeof state }) => {
+    const Child = ({ tracked }: { tracked: typeof state }) => {
       const [key, setKey] = useState<'first' | 'second'>('first')
       return (
         <>
           <button onClick={() => setKey('second')}>switch</button>
-          <div>value: {snap[key]}</div>
+          <div>value: {tracked[key]}</div>
         </>
       )
     }
 
     const Parent = () => {
       parentRender()
-      const snap = useSnapshot(state)
-      return <Child snap={snap} />
+      const tracked = useSnapshot(state)
+      return <Child tracked={tracked} />
     }
 
     render(<Parent />)
@@ -272,8 +300,11 @@ describe('gotchas: React.memo with object props', () => {
     expect(screen.getByText('value: b')).toBeInTheDocument()
     expect(parentRender).toHaveBeenCalledTimes(1)
 
-    state.second = 'c'
-    await act(() => vi.advanceTimersByTimeAsync(0))
+    // The write notifies synchronously, so make it inside act. On React 18,
+    // a store update outside act renders once more in tests.
+    await act(async () => {
+      state.second = 'c'
+    })
     expect(screen.getByText('value: c')).toBeInTheDocument()
     expect(parentRender).toHaveBeenCalledTimes(2)
   })
@@ -284,19 +315,19 @@ describe('gotchas: React.memo with object props', () => {
       second: { value: 'b' },
     })
 
-    const Child = ({ snap }: { snap: typeof state }) => {
+    const Child = ({ tracked }: { tracked: typeof state }) => {
       const [key, setKey] = useState<'first' | 'second'>('first')
       return (
         <>
           <button onClick={() => setKey('second')}>switch</button>
-          <div>value: {snap[key].value}</div>
+          <div>value: {tracked[key].value}</div>
         </>
       )
     }
 
     const Parent = () => {
-      const snap = useSnapshot(state)
-      return <Child snap={snap} />
+      const tracked = useSnapshot(state)
+      return <Child tracked={tracked} />
     }
 
     render(<Parent />)
@@ -325,16 +356,16 @@ describe('gotchas: React.memo with object props', () => {
       objectProxy: { label: string }
       index: number
     }) {
-      const snap = useSnapshot(objectProxy)
+      const tracked = useSnapshot(objectProxy)
       renderFns[index]!()
-      return <div>label: {snap.label}</div>
+      return <div>label: {tracked.label}</div>
     })
 
     const List = () => {
-      const snap = useSnapshot(state)
+      const tracked = useSnapshot(state)
       return (
         <>
-          {Array.from({ length: snap.objects.length }, (_, index) => (
+          {Array.from({ length: tracked.objects.length }, (_, index) => (
             <Item
               key={state.objects[index]!.id}
               index={index}

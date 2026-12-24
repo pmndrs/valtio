@@ -1,4 +1,4 @@
-import { createContext, useContext, useRef } from 'react'
+import { createContext, useContext, useState } from 'react'
 import type { ReactNode } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -19,17 +19,19 @@ describe('component state', () => {
   const MyContext = createContext<CounterState | null>(null)
 
   const MyProvider = ({ children }: { children: ReactNode }) => {
-    const state = useRef(proxy<CounterState>({ count: 0 })).current
+    const [state] = useState(() => proxy<CounterState>({ count: 0 }))
     return <MyContext.Provider value={state}>{children}</MyContext.Provider>
   }
 
+  const increment = (state: CounterState) => ++state.count
+
   const MyCounter = ({ label }: { label: string }) => {
     const state = useContext(MyContext) as CounterState
-    const snap = useSnapshot(state)
+    const tracked = useSnapshot(state)
     return (
       <>
-        <div>{`${label}: ${snap.count}`}</div>
-        <button onClick={() => ++state.count}>{`${label} button`}</button>
+        <div>{`${label}: ${tracked.count}`}</div>
+        <button onClick={() => increment(state)}>{`${label} button`}</button>
       </>
     )
   }
@@ -76,12 +78,12 @@ describe('component state', () => {
 
     const Probe = () => {
       const state = useContext(MyContext) as CounterState
-      const snap = useSnapshot(state)
+      const tracked = useSnapshot(state)
       seen.push(state)
       return (
         <>
-          <div>count: {snap.count}</div>
-          <button onClick={() => ++state.count}>button</button>
+          <div>count: {tracked.count}</div>
+          <button onClick={() => increment(state)}>button</button>
         </>
       )
     }

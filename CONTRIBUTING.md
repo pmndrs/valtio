@@ -87,7 +87,7 @@ When a pull request is opened from your fork branch, we'll try to get back to yo
 
 Keep changes focused and code direct. Prefer fewer concepts, respect module boundaries, and preserve observable behavior. Public APIs have explicit types and useful JSDoc. Implementation details rely on inference and have no narrating comments. Changed behavior gets focused tests.
 
-Unstable APIs use `Unstable_` for TypeScript types and `unstable_` for other values and functions. The marker belongs to the name that an entry point exports. An import may drop it, as in `unstable_deepProxy as deepProxy`. Released names without the marker, such as `INTERNAL_Op`, stay as they are.
+Unstable APIs use `Unstable_` for TypeScript types and `unstable_` for other values and functions. The marker belongs to the name that an entry point exports. An import may drop it, as in `unstable_deepProxy as deepProxy`.
 
 If you use a coding agent, tell it to read this file, for example in `AGENTS.md`, and to treat these rules as hard constraints, not style tips.
 
@@ -100,7 +100,7 @@ If you use a coding agent, tell it to read this file, for example in `AGENTS.md`
 - Fix behavior in the layer that owns it. Don't add a public option, a generic abstraction or a compatibility layer for one exceptional case.
 - Prefer fewer concepts. Each new name, file or type represents a distinction that the code needs.
 - Validate input at the public API. Don't add guards for states that internal types or invariants exclude.
-- Across entry points, `valtio/react` and `valtio/vanilla/utils` import only what `valtio/vanilla` exports, and `valtio/react/utils` also what `valtio/react` exports, as a separate library would.
+- Across entry points, `valtio/react` and `valtio/vanilla/utils` import only what `valtio/vanilla` exports, as a separate library would.
 
 ### Duplication
 

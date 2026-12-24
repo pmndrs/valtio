@@ -1,35 +1,10 @@
-import { getUntracked, markToTrack } from 'proxy-compare'
-
 const isObject = (x: unknown): x is object =>
   typeof x === 'object' && x !== null
 
-/** Function type for any kind of function */
 type AnyFunction = (...args: any[]) => any
 
-/** Object that can be proxied */
-type ProxyObject = object
-
-/** Property access path as an array of property names/symbols */
-type Path = (string | symbol)[]
-
-/**
- * Operation performed on a proxy object
- * - 'set': A property was set to a new value
- * - 'delete': A property was deleted
- */
-type Op =
-  | [op: 'set', path: Path, value: unknown, prevValue: unknown]
-  | [op: 'delete', path: Path, prevValue: unknown]
-
-/** Function called when a proxy object changes */
-type Listener = (op: Op | undefined, nextVersion: number) => void
-
-export type INTERNAL_Op = Op
-
-/** JavaScript primitive types */
 type Primitive = string | number | boolean | null | undefined | symbol | bigint
 
-/** Types that should not be proxied in snapshots */
 type SnapshotIgnore =
   | Date
   | Map<any, any>
@@ -42,7 +17,13 @@ type SnapshotIgnore =
   | Primitive
 
 /**
- * Snapshot type that converts objects to readonly versions recursively
+ * The type of a snapshot of `T`: readonly, deeply. Built-in objects such as a
+ * `Map` or a `Date`, and functions, stay as they are, and a type that has
+ * `$$valtioSnapshot` gives its own snapshot type, as `ref` and `proxyMap` do.
+ *
+ * @example
+ * const state = proxy({ user: { name: 'Ann' } })
+ * const snap: Snapshot<typeof state> = snapshot(state)
  */
 export type Snapshot<T> = T extends { $$valtioSnapshot: infer S }
   ? S
@@ -52,16 +33,407 @@ export type Snapshot<T> = T extends { $$valtioSnapshot: infer S }
       ? { readonly [K in keyof T]: Snapshot<T[K]> }
       : T
 
-type RemoveListener = () => void
-type AddListener = (listener: Listener) => RemoveListener
+/** A child's link to a parent that holds it under `key`, weak so that the
+ * parent can be collected. */
+type ParentLink = readonly [parent: WeakRef<ProxyState>, key: string | symbol]
 
-type ProxyState = readonly [
-  target: object,
-  ensureVersion: (nextCheckVersion?: number) => number,
-  addListener: AddListener,
-]
+/**
+ * The state of one proxy. `createProxy` creates it, and each block that works
+ * on a proxy gets it.
+ */
+type ProxyState = {
+  readonly target: object
+  readonly buildingBlocks: BuildingBlocks
+  readonly proxy: object
+  version: number
+  /** whether its children are linked to it, which `ensureVersion` does once */
+  linked: boolean
+  initializing: boolean
+  /** the next proxy() call of its object initializes it again */
+  initializeFailed: boolean
+  readonly listeners: Set<() => void>
+  readonly keyListeners: Map<string | symbol, Set<() => void>>
+  readonly parentLinks: Set<ParentLink>
+  readonly children: Map<
+    string | symbol,
+    readonly [ProxyState, ParentLink | undefined]
+  >
+  /** the number of parent links at which dead ones are dropped next */
+  sweepAt: number
+  /** what its children's links to it hold */
+  weakRef?: WeakRef<ProxyState>
+  /** the latest snapshot, reused while the version stays */
+  snapshot?: readonly [version: number, snap: object]
+}
 
-const canProxyDefault = (x: unknown): boolean =>
+type Subscription = { callback: () => void; active: boolean }
+
+/**
+ * The state that every proxy shares. It is frozen, and holds no functions.
+ * The entries of its maps and sets, and the fields of `batch`, change.
+ */
+type GlobalState = Readonly<{
+  proxyStates: WeakMap<object, ProxyState>
+  /** keyed by the object that the proxy wraps */
+  targetStates: WeakMap<object, ProxyState>
+  /** the objects marked with `ref` */
+  refSet: WeakSet<object>
+  /** the last version given */
+  versionHolder: [number]
+  batch: {
+    /** how many `batch` calls and writes are running */
+    depth: number
+    delivering: boolean
+    pending: Set<Subscription>
+  }
+  /** the proxies that have listeners, held so that their children's weak
+   * links to them stay alive */
+  subscribedProxies: Set<object>
+  /** the id that a snapshot of the object is branded with */
+  objectIds: WeakMap<object, symbol>
+  snapshotBrand: symbol
+  /** the key that stands for the own keys, in `keyListeners` and the keys of
+   * `notifyUpdate` */
+  ownKeysKey: symbol
+}>
+
+/**
+ * Each function gets the building blocks as its first argument, and calls
+ * the others through it.
+ */
+type BuildingBlocks = Readonly<{
+  createProxy: (buildingBlocks: BuildingBlocks, target: object) => object
+  newProxy: (
+    buildingBlocks: BuildingBlocks,
+    target: object,
+    handler: ProxyHandler<object>,
+  ) => object
+  initializeProxy: (
+    buildingBlocks: BuildingBlocks,
+    proxyState: ProxyState,
+  ) => void
+  handler: Readonly<ProxyHandler<object>>
+  canProxy: (buildingBlocks: BuildingBlocks, value: unknown) => boolean
+  objectIs: (buildingBlocks: BuildingBlocks, a: unknown, b: unknown) => boolean
+  proxyChild: (
+    buildingBlocks: BuildingBlocks,
+    proxyState: ProxyState,
+    value: unknown,
+  ) => unknown
+  addChild: (
+    buildingBlocks: BuildingBlocks,
+    proxyState: ProxyState,
+    key: string | symbol,
+    value: unknown,
+  ) => void
+  removeChild: (
+    buildingBlocks: BuildingBlocks,
+    proxyState: ProxyState,
+    key: string | symbol,
+  ) => void
+  findRemovedIndices: (
+    buildingBlocks: BuildingBlocks,
+    proxyState: ProxyState,
+    newLength: number,
+  ) => readonly string[]
+  notifyUpdate: (
+    buildingBlocks: BuildingBlocks,
+    proxyState: ProxyState,
+    keys: readonly (string | symbol)[],
+  ) => void
+  pushVersion: (
+    buildingBlocks: BuildingBlocks,
+    proxyState: ProxyState,
+    version: number,
+  ) => void
+  visit: (
+    buildingBlocks: BuildingBlocks,
+    proxyState: ProxyState,
+    version: number,
+  ) => Set<ParentLink> | undefined
+  ensureVersion: (
+    buildingBlocks: BuildingBlocks,
+    proxyState: ProxyState,
+  ) => number
+  addListener: (
+    buildingBlocks: BuildingBlocks,
+    proxyState: ProxyState,
+    listener: () => void,
+    keys?: readonly (string | symbol)[],
+  ) => () => void
+  createSnapshot: (
+    buildingBlocks: BuildingBlocks,
+    proxyState: ProxyState,
+    version: number,
+  ) => object
+}>
+
+/**
+ * Returns new building blocks, without changing those it gets. More blocks
+ * may be added in later versions.
+ *
+ * @example
+ * const logChanges: Unstable_Enhancer = (blocks) => ({
+ *   ...blocks,
+ *   notifyUpdate: (buildingBlocks, proxyState, keys) => {
+ *     console.log('changed', keys)
+ *     blocks.notifyUpdate(buildingBlocks, proxyState, keys)
+ *   },
+ * })
+ */
+type Enhancer = (
+  buildingBlocks: BuildingBlocks,
+  globalState: GlobalState,
+) => BuildingBlocks
+
+/**
+ * The options of `proxy`, `proxyMap` and `proxySet`. See `proxy` for
+ * `unstable_enhancers`.
+ *
+ * @example
+ * const options: Unstable_ProxyOptions = { unstable_enhancers: [enhancer] }
+ * const state = proxy({ count: 0 }, options)
+ */
+type ProxyOptions = { unstable_enhancers?: readonly Enhancer[] }
+
+export type {
+  BuildingBlocks as Unstable_BuildingBlocks,
+  Enhancer as Unstable_Enhancer,
+  GlobalState as Unstable_GlobalState,
+  ParentLink as Unstable_ParentLink,
+  ProxyOptions as Unstable_ProxyOptions,
+  ProxyState as Unstable_ProxyState,
+}
+
+const snapshotBrand: unique symbol = Symbol()
+
+const ownKeysKey: unique symbol = Symbol()
+
+const globalState: GlobalState = Object.freeze({
+  proxyStates: new WeakMap<object, ProxyState>(),
+  targetStates: new WeakMap<object, ProxyState>(),
+  refSet: new WeakSet<object>(),
+  versionHolder: [1] as [number],
+  batch: { depth: 0, delivering: false, pending: new Set<Subscription>() },
+  subscribedProxies: new Set<object>(),
+  objectIds: new WeakMap<object, symbol>(),
+  snapshotBrand,
+  ownKeysKey,
+})
+
+const { proxyStates, targetStates, refSet, versionHolder, objectIds } =
+  globalState
+const batchState = globalState.batch
+
+// Snapshots carry the id, not the object, so they don't keep it alive.
+const getObjectId = (obj: object): symbol => {
+  let id = objectIds.get(obj)
+  if (!id) {
+    objectIds.set(obj, (id = Symbol()))
+  }
+  return id
+}
+
+const getChildState = (value: unknown): ProxyState | undefined =>
+  isObject(value) && !refSet.has(value) ? proxyStates.get(value) : undefined
+
+const hasOwn = (obj: object, key: string | symbol): boolean =>
+  Object.prototype.hasOwnProperty.call(obj, key)
+
+let runningGetterForDev:
+  | readonly [get: AnyFunction, key: string | symbol]
+  | undefined
+const warnedGettersForDev = new WeakSet<AnyFunction>()
+// Per getter and key, so that the wrapper is the same in every snapshot.
+const watchedGettersForDev = new WeakMap<
+  AnyFunction,
+  Map<string | symbol, AnyFunction>
+>()
+
+// A wrapper's getter, so that a wrapper copied into state isn't wrapped again.
+const unwatchedGettersForDev = new WeakMap<AnyFunction, AnyFunction>()
+
+const watchGetterForDev = (
+  wrapped: AnyFunction,
+  key: string | symbol,
+): AnyFunction => {
+  const get = unwatchedGettersForDev.get(wrapped) || wrapped
+  let byKey = watchedGettersForDev.get(get)
+  if (!byKey) {
+    watchedGettersForDev.set(get, (byKey = new Map()))
+  }
+  let watched = byKey.get(key)
+  if (!watched) {
+    watched = function (this: unknown) {
+      // A copy of a snapshot can put the wrapper into state.
+      if (!isObject(this) || !hasOwn(this, snapshotBrand)) {
+        return get.call(this)
+      }
+      const prev = runningGetterForDev
+      runningGetterForDev = [get, key]
+      try {
+        const result = get.call(this)
+        // A proxy that it returns would let the snapshot change the state.
+        if (proxyStates.has(result)) {
+          warnInGetterForDev(true)
+        }
+        return result
+      } finally {
+        runningGetterForDev = prev
+      }
+    }
+    unwatchedGettersForDev.set(watched, get)
+    byKey.set(key, watched)
+  }
+  return watched
+}
+
+const warnInGetterForDev = (returned?: boolean) => {
+  if (runningGetterForDev && !warnedGettersForDev.has(runningGetterForDev[0])) {
+    warnedGettersForDev.add(runningGetterForDev[0])
+    console.warn(
+      `The getter ${String(runningGetterForDev[1])} ${returned ? "returned a proxy while it ran on a snapshot, so the snapshot can change the state through it, and reads of it aren't tracked" : "read a proxy while it ran on a snapshot, so the read isn't tracked"}. Read the state through \`this\`, not through a closure or an object marked with \`ref\`.`,
+    )
+  }
+}
+
+const deliver = (): unknown[] => {
+  const errors: unknown[] = []
+  batchState.delivering = true
+  try {
+    // A callback's write is delivered in the next round, so this round runs first.
+    while (batchState.pending.size) {
+      const round = batchState.pending
+      batchState.pending = new Set()
+      round.forEach((subscription) => {
+        if (subscription.active) {
+          // Called as a plain function, so `this` isn't the subscription.
+          const { callback } = subscription
+          try {
+            callback()
+          } catch (error) {
+            errors.push(error)
+          }
+        }
+      })
+    }
+  } finally {
+    batchState.delivering = false
+  }
+  return errors
+}
+
+const runBatch = <T>(fn: () => T, throwErrors: boolean): T => {
+  ++batchState.depth
+  let result: T | undefined
+  let error: unknown
+  let threw = false
+  try {
+    result = fn()
+  } catch (e) {
+    error = e
+    threw = true
+  }
+  --batchState.depth
+  // Inside another batch or a delivery, that one delivers.
+  const errors = batchState.depth || batchState.delivering ? [] : deliver()
+  if (throwErrors && errors.length) {
+    throw threw
+      ? new AggregateError([error, ...errors], 'batch failed')
+      : new AggregateError(errors, 'subscribe callback failed')
+  }
+  // Outside batch(), a write doesn't throw for a subscriber, so methods finish.
+  errors.forEach((e) =>
+    queueMicrotask(() => {
+      throw e
+    }),
+  )
+  if (threw) {
+    throw error
+  }
+  return result as T
+}
+
+// A batch of one, so a key listener's write is delivered in the write's round.
+const withDelivery = (buildingBlocks: BuildingBlocks): BuildingBlocks => {
+  const { notifyUpdate } = buildingBlocks
+  return Object.freeze({
+    ...buildingBlocks,
+    notifyUpdate: (blocks, proxyState, keys) =>
+      runBatch(() => notifyUpdate(blocks, proxyState, keys), false),
+  } satisfies BuildingBlocks)
+}
+
+const createProxyDefault: BuildingBlocks['createProxy'] = (
+  buildingBlocks,
+  target,
+) => {
+  if (hasOwn(target, snapshotBrand)) {
+    throw new Error(
+      'Cannot assign a Valtio snapshot into a proxy. Copy it with deepClone(), merge it with applyChanges(), or wrap it with ref() to store it as is.',
+    )
+  }
+  const proxyObject = buildingBlocks.newProxy(
+    buildingBlocks,
+    target,
+    buildingBlocks.handler,
+  )
+  const proxyState: ProxyState = {
+    target,
+    buildingBlocks,
+    proxy: proxyObject,
+    version: versionHolder[0],
+    linked: false,
+    initializing: true,
+    initializeFailed: false,
+    listeners: new Set(),
+    keyListeners: new Map(),
+    parentLinks: new Set(),
+    children: new Map(),
+    sweepAt: 8,
+  }
+  // before initializing, since the traps find the state from the object
+  targetStates.set(target, proxyState)
+  proxyStates.set(proxyObject, proxyState)
+  buildingBlocks.initializeProxy(buildingBlocks, proxyState)
+  return proxyObject
+}
+
+const newProxyDefault: BuildingBlocks['newProxy'] = (_, target, handler) =>
+  new Proxy(target, handler)
+
+const initializeProxyDefault: BuildingBlocks['initializeProxy'] = (
+  buildingBlocks,
+  proxyState,
+) => {
+  // Cleared first, so that a cycle of failed proxies doesn't retry forever.
+  proxyState.initializeFailed = false
+  const { target, proxy: proxyObject, children } = proxyState
+  // A failed run can leave a link under a key that is gone.
+  for (const key of children.keys()) {
+    buildingBlocks.removeChild(buildingBlocks, proxyState, key)
+  }
+  try {
+    Reflect.ownKeys(target).forEach((key) => {
+      const desc = Reflect.getOwnPropertyDescriptor(target, key)
+      if (desc && 'value' in desc) {
+        if (desc.writable) {
+          // Ignored, so that a Proxy object that refuses a write doesn't throw.
+          Reflect.set(proxyObject, key, Reflect.get(target, key))
+        } else {
+          // A read-only key can't be written, so its proxy is linked as it is.
+          buildingBlocks.addChild(buildingBlocks, proxyState, key, desc.value)
+        }
+      }
+    })
+  } catch (error) {
+    proxyState.initializeFailed = true
+    throw error
+  }
+  proxyState.initializing = false
+}
+
+const canProxyDefault: BuildingBlocks['canProxy'] = (_, x) =>
   isObject(x) &&
   !refSet.has(x) &&
   (Array.isArray(x) || !(Symbol.iterator in x)) &&
@@ -73,387 +445,707 @@ const canProxyDefault = (x: unknown): boolean =>
   !(x instanceof String) &&
   !(x instanceof RegExp) &&
   !(x instanceof ArrayBuffer) &&
+  !(x instanceof DataView) &&
   !(x instanceof Promise)
 
-const createSnapshotDefault = <T extends object>(
-  target: T,
-  version: number,
-): T => {
-  const cache = snapCache.get(target)
-  if (cache?.[0] === version) {
-    return cache[1] as T
+const objectIsDefault: BuildingBlocks['objectIs'] = (_, a, b) => Object.is(a, b)
+
+const getProxy = (target: object): object | undefined => {
+  const proxyState = targetStates.get(target)
+  if (proxyState?.initializeFailed) {
+    const { buildingBlocks } = proxyState
+    buildingBlocks.initializeProxy(buildingBlocks, proxyState)
   }
-  const snap: any = Array.isArray(target)
-    ? []
-    : Object.create(Object.getPrototypeOf(target))
-  markToTrack(snap, true) // mark to track
-  snapCache.set(target, [version, snap])
-  Reflect.ownKeys(target).forEach((key) => {
-    if (Object.getOwnPropertyDescriptor(snap, key)) {
-      // Only the known case is Array.length so far.
-      return
+  return proxyState?.proxy
+}
+
+const proxyChildDefault: BuildingBlocks['proxyChild'] = (
+  buildingBlocks,
+  _,
+  value,
+) => {
+  if (
+    !isObject(value) ||
+    proxyStates.has(value) ||
+    !buildingBlocks.canProxy(buildingBlocks, value)
+  ) {
+    return value
+  }
+  return getProxy(value) || buildingBlocks.createProxy(buildingBlocks, value)
+}
+
+// The child's subtree is linked too, so that its writes reach the parent.
+const linkChild = (
+  proxyState: ProxyState,
+  key: string | symbol,
+  childState: ProxyState,
+): ParentLink => {
+  proxyState.weakRef ||= new WeakRef(proxyState)
+  const link: ParentLink = [proxyState.weakRef, key]
+  childState.parentLinks.add(link)
+  const { buildingBlocks } = childState
+  buildingBlocks.ensureVersion(buildingBlocks, childState)
+  return link
+}
+
+const addChildDefault: BuildingBlocks['addChild'] = (
+  _,
+  proxyState,
+  key,
+  value,
+) => {
+  const childState = getChildState(value)
+  if (childState) {
+    if (process.env.NODE_ENV !== 'production' && proxyState.children.has(key)) {
+      throw new Error('child already exists')
     }
-    const value = Reflect.get(target, key)
-    const { enumerable } = Reflect.getOwnPropertyDescriptor(
-      target,
-      key,
-    ) as PropertyDescriptor
+    proxyState.children.set(key, [
+      childState,
+      proxyState.linked ? linkChild(proxyState, key, childState) : undefined,
+    ])
+  }
+}
+
+const removeChildDefault: BuildingBlocks['removeChild'] = (
+  _,
+  proxyState,
+  key,
+) => {
+  const entry = proxyState.children.get(key)
+  if (entry) {
+    proxyState.children.delete(key)
+    if (entry[1]) {
+      entry[0].parentLinks.delete(entry[1])
+    }
+  }
+}
+
+// Without children or key listeners, nothing needs the indices.
+const findRemovedIndicesDefault: BuildingBlocks['findRemovedIndices'] = (
+  _,
+  proxyState,
+  newLength,
+) => {
+  const indices: string[] = []
+  if (proxyState.children.size || proxyState.keyListeners.size) {
+    const target = proxyState.target as unknown[]
+    for (let i = newLength; i < target.length; i++) {
+      if (hasOwn(target, String(i))) {
+        indices.push(String(i))
+      }
+    }
+  }
+  return indices
+}
+
+const notifyUpdateDefault: BuildingBlocks['notifyUpdate'] = (
+  buildingBlocks,
+  proxyState,
+  keys,
+) => {
+  keys.forEach((key) =>
+    proxyState.keyListeners.get(key)?.forEach((listener) => listener()),
+  )
+  buildingBlocks.pushVersion(buildingBlocks, proxyState, ++versionHolder[0])
+}
+
+// Nearest first, through a queue, so that a deep tree doesn't grow the stack.
+const pushVersionDefault: BuildingBlocks['pushVersion'] = (
+  _,
+  proxyState,
+  version,
+) => {
+  const queue = [proxyState]
+  for (const state of queue) {
+    const { buildingBlocks } = state
+    buildingBlocks
+      .visit(buildingBlocks, state, version)
+      ?.forEach((link, _, parentLinks) => {
+        const parent = link[0].deref()
+        if (!parent) {
+          parentLinks.delete(link)
+          return
+        }
+        queue.push(parent)
+      })
+  }
+}
+
+// Only forward, so that a walk resumed after a write doesn't go back.
+const visitDefault: BuildingBlocks['visit'] = (_, proxyState, version) => {
+  if (version <= proxyState.version) {
+    return undefined
+  }
+  proxyState.version = version
+  proxyState.listeners.forEach((listener) => listener())
+  return proxyState.parentLinks
+}
+
+// Links the subtree once, so that its writes push their versions here.
+const ensureVersionDefault: BuildingBlocks['ensureVersion'] = (
+  _,
+  proxyState,
+) => {
+  if (!proxyState.linked) {
+    proxyState.linked = true
+    proxyState.children.forEach(([childState], key) => {
+      proxyState.children.set(key, [
+        childState,
+        linkChild(proxyState, key, childState),
+      ])
+    })
+  }
+  // Parents call this on linking, so dead links are swept here as they double.
+  const { parentLinks } = proxyState
+  if (parentLinks.size >= proxyState.sweepAt) {
+    parentLinks.forEach((link) => {
+      if (!link[0].deref()) {
+        parentLinks.delete(link)
+      }
+    })
+    proxyState.sweepAt = parentLinks.size * 2 + 8
+  }
+  return proxyState.version
+}
+
+// Without keys, it hears the whole subtree; with keys, only direct writes.
+const addListenerDefault: BuildingBlocks['addListener'] = (
+  buildingBlocks,
+  proxyState,
+  listener,
+  keys,
+) => {
+  const { listeners, keyListeners, proxy: proxyObject } = proxyState
+  if (keys) {
+    keys.forEach((key) => {
+      let keyListenerSet = keyListeners.get(key)
+      if (!keyListenerSet) {
+        keyListeners.set(key, (keyListenerSet = new Set()))
+      }
+      keyListenerSet.add(listener)
+    })
+  } else {
+    buildingBlocks.ensureVersion(buildingBlocks, proxyState)
+    listeners.add(listener)
+  }
+  globalState.subscribedProxies.add(proxyObject)
+  return () => {
+    if (keys) {
+      keys.forEach((key) => {
+        const keyListenerSet = keyListeners.get(key)
+        keyListenerSet?.delete(listener)
+        if (!keyListenerSet?.size) {
+          keyListeners.delete(key)
+        }
+      })
+    } else {
+      listeners.delete(listener)
+    }
+    if (!listeners.size && !keyListeners.size) {
+      globalState.subscribedProxies.delete(proxyObject)
+    }
+  }
+}
+
+const createCurrentSnapshot = (proxyState: ProxyState): object => {
+  const { buildingBlocks } = proxyState
+  return buildingBlocks.createSnapshot(
+    buildingBlocks,
+    proxyState,
+    buildingBlocks.ensureVersion(buildingBlocks, proxyState),
+  )
+}
+
+const createSnapshotDefault: BuildingBlocks['createSnapshot'] = (
+  _,
+  proxyState,
+  version,
+) => {
+  const cache = proxyState.snapshot
+  if (cache?.[0] === version) {
+    return cache[1]
+  }
+  const { target } = proxyState
+  const isArray = Array.isArray(target)
+  const snap: any = isArray ? [] : Object.create(Object.getPrototypeOf(target))
+  if (isArray) {
+    // Holes at the end set no index, so the length is copied first.
+    snap.length = target.length
+  }
+  // Every key but an array's length is configurable, so that a Proxy over the
+  // snapshot can return another object, as useSnapshot's does (#1220).
+  Object.defineProperty(snap, snapshotBrand, {
+    value: getObjectId(target),
+    configurable: true,
+  })
+  // Stored before the children, so that cycles and shared objects reuse it.
+  proxyState.snapshot = [version, snap]
+  for (const key of Reflect.ownKeys(target)) {
+    // The state can hold another snapshot's brand, copied with its keys.
+    if (key === snapshotBrand || (isArray && key === 'length')) {
+      continue
+    }
+    const own = Reflect.getOwnPropertyDescriptor(target, key)!
     const desc: PropertyDescriptor = {
-      value,
-      enumerable: enumerable as boolean,
-      // This is intentional to avoid copying with proxy-compare.
-      // It's still non-writable, so it avoids assigning a value.
+      enumerable: own.enumerable!,
       configurable: true,
     }
-    if (refSet.has(value as object)) {
-      markToTrack(value as object, false) // mark not to track
-    } else if (proxyStateMap.has(value as object)) {
-      const [target, ensureVersion] = proxyStateMap.get(
-        value as object,
-      ) as ProxyState
-      desc.value = createSnapshotDefault(target, ensureVersion()) as Snapshot<T>
+    if ('value' in own) {
+      // The child linked at the write, which a later ref() doesn't unlink.
+      const entry = proxyState.children.get(key)
+      const childState =
+        entry && entry[0].proxy === own.value
+          ? entry[0]
+          : getChildState(own.value)
+      desc.value = childState ? createCurrentSnapshot(childState) : own.value
+    } else {
+      // A getter runs with the snapshot as `this`; a setter is left out.
+      desc.get = (own.get &&
+        (process.env.NODE_ENV !== 'production'
+          ? watchGetterForDev(own.get, key)
+          : own.get)) as () => unknown
     }
     Object.defineProperty(snap, key, desc)
-  })
-  // Object.preventExtensions is removed. ref: https://github.com/pmndrs/valtio/pull/1220
+  }
   return snap
 }
 
-const createHandlerDefault = <T extends object>(
-  isInitializing: () => boolean,
-  addPropListener: (prop: string | symbol, propValue: unknown) => void,
-  removePropListener: (prop: string | symbol) => void,
-  notifyUpdate: (op: Op | undefined) => void,
-): ProxyHandler<T> => ({
-  deleteProperty(target: T, prop: string | symbol) {
-    const prevValue = Reflect.get(target, prop)
-    removePropListener(prop)
-    const deleted = Reflect.deleteProperty(target, prop)
-    if (deleted) {
-      notifyUpdate(createOp?.('delete', prop, prevValue))
-    }
-    return deleted
-  },
-  set(target: T, prop: string | symbol, value: any, receiver: object) {
-    const hasPrevValue = !isInitializing() && Reflect.has(target, prop)
-    const prevValue = Reflect.get(target, prop, receiver)
-    if (
-      hasPrevValue &&
-      (objectIs(prevValue, value) ||
-        (proxyCache.has(value) && objectIs(prevValue, proxyCache.get(value))))
-    ) {
-      return true
-    }
-    removePropListener(prop)
-    if (isObject(value)) {
-      value = getUntracked(value) || value
-    }
-    const nextValue =
-      !proxyStateMap.has(value) && canProxy(value) ? proxy(value) : value
-    addPropListener(prop, nextValue)
-    Reflect.set(target, prop, nextValue, receiver)
-    notifyUpdate(createOp?.('set', prop, value, prevValue))
+// Whether returning true breaks a Proxy invariant of a non-configurable key.
+const refusesSet = (
+  target: object,
+  key: string | symbol,
+  value: unknown,
+): boolean => {
+  const desc = Reflect.getOwnPropertyDescriptor(target, key)
+  return (
+    !!desc &&
+    !desc.configurable &&
+    ('value' in desc
+      ? !desc.writable && !Object.is(desc.value, value)
+      : !desc.set)
+  )
+}
+
+const heldChanged = (
+  prev: PropertyDescriptor | undefined,
+  next: PropertyDescriptor | undefined,
+): boolean => {
+  if (!prev || !next) {
+    return prev !== next
+  }
+  if ('value' in prev !== 'value' in next) {
     return true
-  },
+  }
+  if ('value' in prev) {
+    return !Object.is(prev.value, next.value)
+  }
+  return prev.get !== next.get || prev.set !== next.set
+}
+
+// Whether an assignment to the key finds an accessor, own or inherited.
+const hasAccessor = (obj: object | null, key: string | symbol): boolean => {
+  for (; obj; obj = Object.getPrototypeOf(obj)) {
+    const desc = Reflect.getOwnPropertyDescriptor(obj, key)
+    if (desc) {
+      return !('value' in desc)
+    }
+  }
+  return false
+}
+
+const setTrap = (
+  target: object,
+  key: string | symbol,
+  value: unknown,
+  receiver: object,
+): boolean => {
+  const proxyState = targetStates.get(target) as ProxyState
+  const { buildingBlocks } = proxyState
+  // Writing the current value is skipped, returning what the invariants allow.
+  const hasPrev = !proxyState.initializing && Reflect.has(target, key)
+  const prevValue = hasPrev ? Reflect.get(target, key, receiver) : undefined
+  if (hasPrev && buildingBlocks.objectIs(buildingBlocks, prevValue, value)) {
+    return !refusesSet(target, key, value)
+  }
+  const prevDesc = Reflect.getOwnPropertyDescriptor(target, key)
+  const isArray = Array.isArray(target)
+  const prevLength = isArray ? (target as unknown[]).length : 0
+  // A shorter length drops indices without this trap, so they are listed first.
+  const removedIndices =
+    isArray &&
+    key === 'length' &&
+    (value as number) >= 0 &&
+    (value as number) < prevLength
+      ? buildingBlocks.findRemovedIndices(
+          buildingBlocks,
+          proxyState,
+          Number(value),
+        )
+      : []
+  // The current child stays linked until the write, since proxyChild can throw.
+  const nextValue = buildingBlocks.proxyChild(buildingBlocks, proxyState, value)
+  // Writing the object of the proxy that is there is skipped too.
+  if (
+    hasPrev &&
+    nextValue !== value &&
+    buildingBlocks.objectIs(buildingBlocks, prevValue, nextValue)
+  ) {
+    return !refusesSet(target, key, value)
+  }
+  // A write for another receiver lands there, unless a setter takes it.
+  const reachesProxy = receiver === proxyState.proxy || hasAccessor(target, key)
+  const result = Reflect.set(target, key, nextValue, receiver)
+  const nextDesc = Reflect.getOwnPropertyDescriptor(target, key)
+  // A failed write can change the key, as a shorter length can.
+  const held = (result && reachesProxy) || heldChanged(prevDesc, nextDesc)
+  // While initializing, the key's value is linked even if the write is refused.
+  if (held || proxyState.initializing) {
+    buildingBlocks.removeChild(buildingBlocks, proxyState, key)
+    buildingBlocks.addChild(
+      buildingBlocks,
+      proxyState,
+      key,
+      nextDesc && 'value' in nextDesc
+        ? nextDesc.value
+        : // what an own setter took, or an inherited one if the key is there
+          result && (nextDesc || Reflect.has(target, key))
+          ? nextValue
+          : undefined,
+    )
+  }
+  const enumerableChanged =
+    !!prevDesc && !!nextDesc && prevDesc.enumerable !== nextDesc.enumerable
+  const keys: (string | symbol)[] = held || enumerableChanged ? [key] : []
+  // A key added or removed, or its enumerability, changes Object.keys.
+  if (!prevDesc !== !nextDesc || enumerableChanged) {
+    keys.push(ownKeysKey)
+  }
+  // An index past the end lengthens an array without a `length` write.
+  if (
+    isArray &&
+    !prevDesc &&
+    nextDesc &&
+    key !== 'length' &&
+    (target as unknown[]).length !== prevLength
+  ) {
+    keys.push('length')
+  }
+  const removed = removedIndices.filter((index) => !hasOwn(target, index))
+  removed.forEach((index) => {
+    buildingBlocks.removeChild(buildingBlocks, proxyState, index)
+    keys.push(index)
+  })
+  if (removed.length) {
+    keys.push(ownKeysKey)
+  }
+  if (keys.length) {
+    buildingBlocks.notifyUpdate(buildingBlocks, proxyState, keys)
+  }
+  return result
+}
+
+const deletePropertyTrap = (target: object, key: string | symbol): boolean => {
+  const proxyState = targetStates.get(target) as ProxyState
+  const { buildingBlocks } = proxyState
+  const had = hasOwn(target, key)
+  const deleted = Reflect.deleteProperty(target, key)
+  if (had && deleted) {
+    buildingBlocks.removeChild(buildingBlocks, proxyState, key)
+    buildingBlocks.notifyUpdate(buildingBlocks, proxyState, [key, ownKeysKey])
+  }
+  return deleted
+}
+
+const handlerDefault: Readonly<ProxyHandler<object>> = Object.freeze({
+  ...(process.env.NODE_ENV !== 'production' && {
+    get(target: object, key: string | symbol, receiver: object) {
+      warnInGetterForDev()
+      return Reflect.get(target, key, receiver)
+    },
+    // Assigning `__proto__` comes here too.
+    setPrototypeOf(target: object, prototype: object | null) {
+      console.warn(
+        'Changing the prototype of a proxy is not supported. A component or a subscriber of keys does not see it. Assign a new object instead.',
+      )
+      return Reflect.setPrototypeOf(target, prototype)
+    },
+  }),
+  deleteProperty: deletePropertyTrap,
+  set: setTrap,
 })
 
-const createOpDefault = (
-  type: 'set' | 'delete',
-  prop: symbol | string,
-  ...args: unknown[]
-) => [type, [prop], ...args] as Op
+// Without withDelivery, so that it wraps what the enhancers return.
+const defaultBuildingBlocks: BuildingBlocks = Object.freeze({
+  createProxy: createProxyDefault,
+  newProxy: newProxyDefault,
+  initializeProxy: initializeProxyDefault,
+  handler: handlerDefault,
+  canProxy: canProxyDefault,
+  objectIs: objectIsDefault,
+  proxyChild: proxyChildDefault,
+  addChild: addChildDefault,
+  removeChild: removeChildDefault,
+  findRemovedIndices: findRemovedIndicesDefault,
+  notifyUpdate: notifyUpdateDefault,
+  pushVersion: pushVersionDefault,
+  visit: visitDefault,
+  ensureVersion: ensureVersionDefault,
+  addListener: addListenerDefault,
+  createSnapshot: createSnapshotDefault,
+})
 
-// internal states
-const proxyStateMap: WeakMap<ProxyObject, ProxyState> = new WeakMap()
-const refSet: WeakSet<object> = new WeakSet()
-const snapCache: WeakMap<object, [version: number, snap: unknown]> =
-  new WeakMap()
-const versionHolder = [1] as [number]
-const proxyCache: WeakMap<object, ProxyObject> = new WeakMap()
+const defaultFinalBuildingBlocks = withDelivery(defaultBuildingBlocks)
 
-// internal functions
-let objectIs: (a: unknown, b: unknown) => boolean = Object.is
-let newProxy = <T extends object>(target: T, handler: ProxyHandler<T>): T =>
-  new Proxy(target, handler)
-let canProxy: typeof canProxyDefault = canProxyDefault
-let createSnapshot: typeof createSnapshotDefault = createSnapshotDefault
-let createHandler: typeof createHandlerDefault = createHandlerDefault
-let createOp: typeof createOpDefault | undefined
+const getProxyState = (proxyObject: object): ProxyState => {
+  const proxyState = proxyStates.get(proxyObject)
+  if (process.env.NODE_ENV !== 'production' && !proxyState) {
+    console.warn('Please use proxy object')
+  }
+  return proxyState as ProxyState
+}
 
 /**
- * Creates a reactive proxy object that can be tracked for changes
+ * Creates a proxy of `target` that tracks its writes, for `snapshot`,
+ * `subscribe` and `useSnapshot`.
+ *
+ * The objects and arrays that it holds as writable values, class instances
+ * included, and those written into it later, get proxies too. Those under a
+ * read-only key or a getter when the proxy is created stay as they are. An
+ * object marked with `ref`, an iterable object other than an array, such as a
+ * `Map`, and a built-in object such as a `Date` or a `Promise`, are stored as
+ * they are.
+ * Storing a snapshot of an object or an array throws. An object keeps the
+ * proxy of its first creation.
+ *
+ * `options.unstable_enhancers` is an unstable API: enhancers that customize
+ * the proxies that this call creates, and those of the objects written into
+ * them later. The first entry runs first. It is ignored for an object that
+ * has a proxy.
+ *
+ * @example
+ * const state = proxy({ count: 0, user: { name: 'Ann' } })
+ * state.count++
+ * state.user.name = 'Bob'
  */
-export function proxy<T extends object>(baseObject: T = {} as T): T {
-  if (!isObject(baseObject)) {
+export function proxy<T extends object>(
+  target: T = {} as T,
+  options?: ProxyOptions,
+): T {
+  // Read first, so that the lookup finds a proxy that reading the options made.
+  const enhancers = options?.unstable_enhancers
+  const enhancerCount = enhancers?.length
+  if (!isObject(target)) {
     throw new Error('object required')
   }
-  const found = proxyCache.get(baseObject) as T | undefined
+  if (typeof WeakRef === 'undefined') {
+    throw new Error(
+      'Valtio requires WeakRef. On React Native, use the New Architecture.',
+    )
+  }
+  const found = getProxy(target)
   if (found) {
-    return found
+    return found as T
   }
-  let version = versionHolder[0]
-  const listeners = new Set<Listener>()
-  const notifyUpdate = (
-    op: Op | undefined,
-    nextVersion = ++versionHolder[0],
-  ) => {
-    if (version !== nextVersion) {
-      checkVersion = version = nextVersion
-      listeners.forEach((listener) => listener(op, nextVersion))
-    }
-  }
-  let checkVersion = version
-  const ensureVersion = (nextCheckVersion = versionHolder[0]) => {
-    if (checkVersion !== nextCheckVersion) {
-      checkVersion = nextCheckVersion
-      propProxyStates.forEach(([propProxyState]) => {
-        const propVersion = propProxyState[1](nextCheckVersion)
-        if (propVersion > version) {
-          version = propVersion
-        }
-      })
-    }
-    return version
-  }
-  const createPropListener =
-    (prop: string | symbol): Listener =>
-    (op, nextVersion) => {
-      let newOp: Op | undefined
-      if (op) {
-        newOp = [...op]
-        newOp[1] = [prop, ...(newOp[1] as Path)]
-      }
-      notifyUpdate(newOp, nextVersion)
-    }
-  const propProxyStates = new Map<
-    string | symbol,
-    readonly [ProxyState, RemoveListener?]
-  >()
-  const addPropListener = (prop: string | symbol, propValue: unknown) => {
-    const propProxyState =
-      !refSet.has(propValue as object) && proxyStateMap.get(propValue as object)
-    if (propProxyState) {
-      if (import.meta.env?.MODE !== 'production' && propProxyStates.has(prop)) {
-        throw new Error('prop listener already exists')
-      }
-      if (listeners.size) {
-        const remove = propProxyState[2](createPropListener(prop))
-        propProxyStates.set(prop, [propProxyState, remove])
-      } else {
-        propProxyStates.set(prop, [propProxyState])
-      }
-    }
-  }
-  const removePropListener = (prop: string | symbol) => {
-    const entry = propProxyStates.get(prop)
-    if (entry) {
-      propProxyStates.delete(prop)
-      entry[1]?.()
-    }
-  }
-  const addListener = (listener: Listener) => {
-    listeners.add(listener)
-    if (listeners.size === 1) {
-      propProxyStates.forEach(([propProxyState, prevRemove], prop) => {
-        if (import.meta.env?.MODE !== 'production' && prevRemove) {
-          throw new Error('remove already exists')
-        }
-        const remove = propProxyState[2](createPropListener(prop))
-        propProxyStates.set(prop, [propProxyState, remove])
-      })
-    }
-    const removeListener = () => {
-      listeners.delete(listener)
-      if (listeners.size === 0) {
-        propProxyStates.forEach(([propProxyState, remove], prop) => {
-          if (remove) {
-            remove()
-            propProxyStates.set(prop, [propProxyState])
-          }
-        })
-      }
-    }
-    return removeListener
-  }
-  let initializing = true
-  const handler = createHandler<T>(
-    () => initializing,
-    addPropListener,
-    removePropListener,
-    notifyUpdate,
-  )
-  const proxyObject = newProxy(baseObject, handler)
-  proxyCache.set(baseObject, proxyObject)
-  const proxyState: ProxyState = [baseObject, ensureVersion, addListener]
-  proxyStateMap.set(proxyObject, proxyState)
-  Reflect.ownKeys(baseObject).forEach((key) => {
-    const desc = Object.getOwnPropertyDescriptor(
-      baseObject,
-      key,
-    ) as PropertyDescriptor
-    if ('value' in desc && desc.writable) {
-      proxyObject[key as keyof T] = baseObject[key as keyof T]
-    }
-  })
-  initializing = false
-  return proxyObject
+  const buildingBlocks = enhancerCount
+    ? withDelivery(
+        // [a, b] is a(b(blocks)), as in Redux's compose.
+        enhancers.reduceRight(
+          (enhanced, enhancer) => enhancer(enhanced, globalState),
+          defaultBuildingBlocks,
+        ),
+      )
+    : defaultFinalBuildingBlocks
+  return buildingBlocks.createProxy(buildingBlocks, target) as T
 }
 
 /**
- * Gets the current version number of a proxy object
+ * Returns whether `x` is a proxy that `proxy` created, also when it is marked
+ * with `ref`. A snapshot isn't one.
+ *
+ * @example
+ * isProxyObject(state) // true
+ * isProxyObject(snapshot(state)) // false
  */
-export function getVersion(proxyObject: unknown): number | undefined {
-  const proxyState = proxyStateMap.get(proxyObject as object)
-  return proxyState?.[1]()
+export function isProxyObject(x: unknown): boolean {
+  return proxyStates.has(x as object)
 }
 
 /**
- * Subscribes to changes in a proxy object
+ * Calls `callback` after each write to a proxy, and returns a function that
+ * unsubscribes.
+ *
+ * Without options, it runs for every write in the proxy's subtree. With
+ * options, it runs only for what they list:
+ * - `keys`: a set or delete of one of these keys on the proxy itself,
+ *   including an array's `length` changed by writing an index, and the
+ *   indices deleted by a shorter `length`. An index is a string, such as
+ *   `'0'`, and a key that isn't a string or a symbol throws.
+ * - `ownKeys`: a key added to or removed from the proxy
+ *
+ * The callback runs synchronously, before the write returns. Use `batch` to
+ * group several writes into one call. A write made inside a callback returns
+ * first, and is delivered after the current callbacks, together with the
+ * other writes made during them. An error thrown by the callback is rethrown
+ * in a microtask, or from `batch` for a write inside it.
+ *
+ * @example
+ * const unsubscribe = subscribe(state, () => console.log(state.count))
  */
 export function subscribe<T extends object>(
   proxyObject: T,
-  callback: (unstable_ops: Op[]) => void,
-  notifyInSync?: boolean,
+  callback: () => void,
+  options?: {
+    keys?: readonly (string | symbol)[]
+    ownKeys?: boolean
+  },
 ): () => void {
-  const proxyState = proxyStateMap.get(proxyObject as object)
-  if (import.meta.env?.MODE !== 'production' && !proxyState) {
-    console.warn('Please use proxy object')
+  if (typeof options === 'boolean') {
+    throw new Error(
+      'subscribe() no longer accepts notifyInSync. It is synchronous. Use batch() to group notifications.',
+    )
   }
-  let promise: Promise<void> | undefined
-  const ops: Op[] = []
-  const addListener = (proxyState as ProxyState)[2]
-  let isListenerActive = false
-  const listener: Listener = (op) => {
-    if (op) {
-      ops.push(op)
-    }
-    if (notifyInSync) {
-      callback(ops.splice(0))
-      return
-    }
-    if (!promise) {
-      promise = Promise.resolve().then(() => {
-        promise = undefined
-        if (isListenerActive) {
-          callback(ops.splice(0))
-        }
-      })
-    }
+  const optionKeys = options?.keys
+  const keys = Array.isArray(optionKeys) ? [...optionKeys] : optionKeys
+  if (
+    keys !== undefined &&
+    !(
+      Array.isArray(keys) &&
+      keys.every((key) => typeof key === 'string' || typeof key === 'symbol')
+    )
+  ) {
+    throw new Error(
+      'subscribe() requires keys to be an array of strings and symbols',
+    )
   }
-  const removeListener = addListener(listener)
-  isListenerActive = true
+  const proxyState = getProxyState(proxyObject)
+  const { buildingBlocks } = proxyState
+  const subscription: Subscription = { callback, active: true }
+  const removeListener = buildingBlocks.addListener(
+    buildingBlocks,
+    proxyState,
+    () => batchState.pending.add(subscription),
+    options && [...(keys || []), ...(options.ownKeys ? [ownKeysKey] : [])],
+  )
   return () => {
-    isListenerActive = false
+    subscription.active = false
     removeListener()
   }
 }
 
 /**
- * Creates an immutable snapshot of the current state of a proxy object
+ * Runs `fn`, and calls once each subscription that its writes notify, when
+ * the outermost `batch` returns. Returns what `fn` returns.
+ *
+ * The writes are visible to reads and `snapshot` at once. Errors thrown by
+ * the callbacks are thrown from `batch` as an `AggregateError`, together with
+ * the error of `fn` if it threw. Inside a `subscribe` callback, `batch`
+ * returns first, and its writes are delivered as any write made there.
+ *
+ * @example
+ * batch(() => {
+ *   state.count++
+ *   state.total++
+ * })
  */
-export function snapshot<T extends object>(proxyObject: T): Snapshot<T> {
-  const proxyState = proxyStateMap.get(proxyObject as object)
-  if (import.meta.env?.MODE !== 'production' && !proxyState) {
-    console.warn('Please use proxy object')
-  }
-  const [target, ensureVersion] = proxyState as ProxyState
-  return createSnapshot(target, ensureVersion()) as Snapshot<T>
+export function batch<T>(fn: () => T): T {
+  return runBatch(fn, true)
 }
 
 /**
- * Marks an object to be excluded from proxying
+ * Returns a snapshot of a proxy: a read-only copy of its current state,
+ * deeply. It isn't frozen, and every caller shares it, so don't add or delete
+ * its keys, or change the length of an array in it.
  *
- * Objects marked with ref will be kept as references in snapshots
- * instead of being deeply copied.
+ * While nothing in the proxy changes, it returns the same object, and a new
+ * snapshot shares the snapshots of the parts that didn't change. Its getters
+ * run with the snapshot as `this`.
+ *
+ * @example
+ * const snap = snapshot(state)
+ * snapshot(state) === snap // true until state changes
+ */
+export function snapshot<T extends object>(proxyObject: T): Snapshot<T> {
+  return createCurrentSnapshot(getProxyState(proxyObject)) as Snapshot<T>
+}
+
+/**
+ * Marks an object so that a proxy stores it as it is, without a proxy of its
+ * own, and snapshots hold it as it is, uncopied. Returns the object.
+ *
+ * The mark is on the object, wherever it is stored, and applies where it is
+ * stored after the call: a parent that stored a proxy before keeps it as a
+ * child until that key is deleted or gets another value. To keep an object
+ * out of one parent only, store it in a box, as in `ref({ current: obj })`.
+ *
+ * @example
+ * const state = proxy({ element: ref(document.body) })
  */
 export function ref<T extends object>(obj: T) {
   refSet.add(obj)
   return obj as T & { $$valtioSnapshot: T }
 }
 
-// ------------------------------------------------
-// unstable APIs (subject to change without notice)
-// ------------------------------------------------
-
-export function unstable_getInternalStates(): {
-  proxyStateMap: typeof proxyStateMap
-  refSet: typeof refSet
-  snapCache: typeof snapCache
-  versionHolder: typeof versionHolder
-  proxyCache: typeof proxyCache
-} {
-  return {
-    proxyStateMap,
-    refSet,
-    snapCache,
-    versionHolder,
-    proxyCache,
-  }
+/**
+ * Returns whether `x` is marked with `ref`.
+ *
+ * @example
+ * unstable_isRef(ref({})) // true
+ */
+export function unstable_isRef(x: unknown): boolean {
+  return refSet.has(x as object)
 }
 
-export function unstable_replaceInternalFunction(
-  name: 'objectIs',
-  fn: (prev: typeof objectIs) => typeof objectIs,
-): void
-
-export function unstable_replaceInternalFunction(
-  name: 'newProxy',
-  fn: (prev: typeof newProxy) => typeof newProxy,
-): void
-
-export function unstable_replaceInternalFunction(
-  name: 'canProxy',
-  fn: (prev: typeof canProxy) => typeof canProxy,
-): void
-
-export function unstable_replaceInternalFunction(
-  name: 'createSnapshot',
-  fn: (prev: typeof createSnapshot) => typeof createSnapshot,
-): void
-
-export function unstable_replaceInternalFunction(
-  name: 'createHandler',
-  fn: (prev: typeof createHandler) => typeof createHandler,
-): void
-
-export function unstable_replaceInternalFunction(
-  name:
-    | 'objectIs'
-    | 'newProxy'
-    | 'canProxy'
-    | 'createSnapshot'
-    | 'createHandler',
-  fn: (prev: any) => any,
-) {
-  switch (name) {
-    case 'objectIs':
-      objectIs = fn(objectIs)
-      break
-    case 'newProxy':
-      newProxy = fn(newProxy)
-      break
-    case 'canProxy':
-      canProxy = fn(canProxy)
-      break
-    case 'createSnapshot':
-      createSnapshot = fn(createSnapshot)
-      break
-    case 'createHandler':
-      createHandler = fn(createHandler)
-      break
-    default:
-      throw new Error('unknown function')
-  }
+/**
+ * Groups writes as `batch` does, but reports the errors that subscribers'
+ * callbacks throw as a single write does: in a microtask, or from an outer
+ * `batch`. Code whose writes act as one write, such as a method of
+ * `proxyMap`, uses it, so that it throws only the error of `fn`.
+ *
+ * @example
+ * unstable_batchAsWrite(() => {
+ *   state.items.length = 0
+ *   state.total = 0
+ * })
+ */
+export function unstable_batchAsWrite<T>(fn: () => T): T {
+  return runBatch(fn, false)
 }
 
-export function unstable_enableOp(
-  enabled: boolean | typeof createOpDefault = true,
-): void {
-  if (enabled === true) {
-    createOp = createOpDefault
-  } else if (enabled === false) {
-    createOp = undefined
-  } else {
-    createOp = enabled
+/**
+ * Returns the id that an object shares with its proxy and its snapshots.
+ *
+ * A proxy, also one marked with `ref`, gives the id of its object, and a
+ * snapshot not marked with `ref` the id of the object that it was taken
+ * from. An object made by hand that holds a symbol under the brand is taken
+ * as a snapshot. Any other object gives its own id, the same each time.
+ *
+ * @example
+ * unstable_getObjectId(snapshot(state)) === unstable_getObjectId(state) // true
+ */
+export function unstable_getObjectId(x: object): symbol {
+  const proxyState = proxyStates.get(x)
+  if (proxyState) {
+    return getObjectId(proxyState.target)
   }
+  // An object that has a proxy can hold a brand copied from a snapshot.
+  if (!refSet.has(x) && !targetStates.has(x) && hasOwn(x, snapshotBrand)) {
+    const id = (x as { [snapshotBrand]: unknown })[snapshotBrand]
+    if (typeof id === 'symbol') {
+      return id
+    }
+  }
+  return getObjectId(x)
 }
+
+/**
+ * The key of a snapshot's brand.
+ *
+ * Each snapshot has it as an own key that isn't enumerable, and its value is
+ * the id of the object that the snapshot was taken from, which
+ * `unstable_getObjectId` gives for a snapshot not marked with `ref`. Copying
+ * a snapshot's own enumerable keys, such as with a spread, leaves it out.
+ *
+ * @example
+ * Object.hasOwn(snapshot(state), unstable_snapshotBrand) // true
+ */
+export const unstable_snapshotBrand: typeof snapshotBrand = snapshotBrand

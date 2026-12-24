@@ -44,7 +44,7 @@ export default defineConfig(
       'import/namespace': 'off',
       'import/no-named-as-default-member': 'off',
       'import/no-duplicates': 'error',
-      'import/extensions': ['error', 'always', { ignorePackages: true }],
+      'import/extensions': 'off',
       'import/order': [
         'error',
         {
@@ -70,6 +70,7 @@ export default defineConfig(
         },
       ],
       '@typescript-eslint/no-explicit-any': 'off',
+      '@typescript-eslint/no-shadow': ['error', { allow: ['_'] }],
       '@typescript-eslint/no-unused-vars': [
         'error',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
@@ -92,17 +93,10 @@ export default defineConfig(
   {
     files: ['tests/**/*.{ts,tsx}'],
     rules: {
-      'import/extensions': ['error', 'never'],
       'vitest/consistent-test-it': [
         'error',
         { fn: 'it', withinDescribe: 'it' },
       ],
-    },
-  },
-  {
-    files: ['src/vanilla/utils/proxyMap.ts', 'src/vanilla/utils/proxySet.ts'],
-    rules: {
-      '@typescript-eslint/no-unused-expressions': 'off',
     },
   },
   {

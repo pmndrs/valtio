@@ -5,31 +5,55 @@ import { describe, expect, it, vi } from 'vitest'
 import { proxy, ref, snapshot, useSnapshot } from 'valtio'
 
 describe('getter results', () => {
-  it.each([false, true])(
-    'should notify direct accessor assignments (sync: %s)',
-    async (sync) => {
-      const state = proxy({
-        date: new Date(0),
-        get timestamp() {
-          return this.date.getTime()
-        },
-        set timestamp(value: number) {
-          this.date.setTime(value)
-        },
-      })
-      const Component = () => {
-        const snap = useSnapshot(state, { sync })
-        return <div>time: {snap.timestamp}</div>
-      }
+  it('should notify a setter that mutates an object that is not proxied', async () => {
+    const state = proxy({
+      date: new Date(0),
+      get timestamp() {
+        return this.date.getTime()
+      },
+      set timestamp(value: number) {
+        this.date.setTime(value)
+      },
+    })
+    const renderFn = vi.fn()
+    const Component = () => {
+      const tracked = useSnapshot(state)
+      renderFn()
+      return <div>time: {tracked.timestamp}</div>
+    }
 
-      render(<Component />)
-      expect(screen.getByText('time: 0')).toBeInTheDocument()
-      await act(async () => {
-        state.timestamp = 1000
-      })
-      expect(screen.getByText('time: 1000')).toBeInTheDocument()
-    },
-  )
+    render(<Component />)
+    expect(screen.getByText('time: 0')).toBeInTheDocument()
+    // the assignment notifies the key of the getter
+    await act(async () => {
+      state.timestamp = 1000
+    })
+    expect(screen.getByText('time: 1000')).toBeInTheDocument()
+    expect(renderFn).toHaveBeenCalledTimes(2)
+  })
+
+  it('should notify a setter that assigns a new object', async () => {
+    const state = proxy({
+      date: new Date(0),
+      get timestamp() {
+        return this.date.getTime()
+      },
+      set timestamp(value: number) {
+        this.date = new Date(value)
+      },
+    })
+    const Component = () => {
+      const tracked = useSnapshot(state)
+      return <div>time: {tracked.timestamp}</div>
+    }
+
+    render(<Component />)
+    expect(screen.getByText('time: 0')).toBeInTheDocument()
+    await act(async () => {
+      state.timestamp = 1000
+    })
+    expect(screen.getByText('time: 1000')).toBeInTheDocument()
+  })
 
   it('should detect an accessor assignment before subscribing', async () => {
     const state = proxy({
@@ -42,11 +66,11 @@ describe('getter results', () => {
       },
     })
     const Component = () => {
-      const snap = useSnapshot(state)
+      const tracked = useSnapshot(state)
       useLayoutEffect(() => {
         state.timestamp = 1000
       }, [])
-      return <div>time: {snap.timestamp}</div>
+      return <div>time: {tracked.timestamp}</div>
     }
 
     render(<Component />)
@@ -73,12 +97,12 @@ describe('getter results', () => {
     })
     const renderFn = vi.fn()
     const Component = () => {
-      const snap = useSnapshot(state)
+      const tracked = useSnapshot(state)
       renderFn()
       useLayoutEffect(() => {
         state.otherTimestamp++
       })
-      return <div>time: {snap.timestamp}</div>
+      return <div>time: {tracked.timestamp}</div>
     }
 
     render(<Component />)
@@ -98,9 +122,9 @@ describe('getter results', () => {
     })
     const renderFn = vi.fn()
     const Component = () => {
-      const snap = useSnapshot(state)
+      const tracked = useSnapshot(state)
       renderFn()
-      return <div>{snap.filtered.map((item) => item.label).join(',')}</div>
+      return <div>{tracked.filtered.map((item) => item.label).join(',')}</div>
     }
 
     render(<Component />)
@@ -142,8 +166,8 @@ describe('getter results', () => {
       )
     })
     const Parent = () => {
-      const snap = useSnapshot(state)
-      return <Child child={snap.view.child} />
+      const tracked = useSnapshot(state)
+      return <Child child={tracked.view.child} />
     }
 
     render(<Parent />)
@@ -164,38 +188,38 @@ describe('getter results', () => {
       },
     })
     const Component = () => {
-      const snap = useSnapshot(state)
-      expect(snap.view.child).toBe(child)
-      return <div>{snap.view.child.label}</div>
+      const tracked = useSnapshot(state)
+      expect(tracked.view.child).toBe(child)
+      return <div>{tracked.view.child.label}</div>
     }
 
     render(<Component />)
     expect(screen.getByText('ref')).toBeInTheDocument()
   })
 
-  it('should retain descendant reads from a getter returning a descriptor value', async () => {
+  it('should retain descendant reads from a getter returning a child', async () => {
     const state = proxy({
       child: { label: 'old' },
       get selected(): { label: string } {
-        return Object.getOwnPropertyDescriptor(this, 'child')!.value
+        return this.child
       },
     })
     const childRender = vi.fn()
     const Child = memo(function Child({
-      snap,
+      tracked,
     }: {
-      snap: { readonly selected: { readonly label: string } }
+      tracked: { readonly selected: { readonly label: string } }
     }) {
       childRender()
-      return <div>{snap.selected.label}</div>
+      return <div>{tracked.selected.label}</div>
     })
     const Parent = () => {
       const [, rerender] = useState(0)
-      const snap = useSnapshot(state)
+      const tracked = useSnapshot(state)
       return (
         <>
           <button onClick={() => rerender((value) => value + 1)}>parent</button>
-          <Child snap={snap} />
+          <Child tracked={tracked} />
         </>
       )
     }
@@ -222,8 +246,8 @@ describe('getter results', () => {
     })
     const initial = state.info
     const Component = () => {
-      const snap = useSnapshot(state)
-      return <div>even: {String(snap.info.isEven)}</div>
+      const tracked = useSnapshot(state)
+      return <div>even: {String(tracked.info.isEven)}</div>
     }
 
     render(

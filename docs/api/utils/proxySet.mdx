@@ -41,6 +41,8 @@ state.delete(1)
 state.forEach((v) => console.log(v)) // --->  2,3,4
 ```
 
+Reading the first member of an iteration, as with `state.values().next()`, is cheap. Going past it lists all the members, so a loop that stops early costs about as much as a full one. An iteration that is running when `clear` empties the set ends there, where a native `Set` goes on to visit the members added after the `clear`.
+
 ## Nesting
 
 It can be used inside a `proxy` as well.
@@ -54,9 +56,49 @@ const state = proxy({
 })
 ```
 
+## Object members
+
+An object added to a `proxySet` is proxied, as it is when it's assigned into state. It is found by the object, by its proxy, or by a snapshot of it. So a member read from `useSnapshot` is found in the set.
+
+```jsx
+import { proxy, useSnapshot } from 'valtio'
+import { proxySet } from 'valtio/utils'
+
+const state = proxy({
+  items: [{ name: 'apple' }, { name: 'banana' }],
+  selected: proxySet(),
+})
+state.selected.add(state.items[0])
+
+const Items = () => {
+  const tracked = useSnapshot(state)
+  return (
+    <ul>
+      {tracked.items.map((item) => (
+        <li key={item.name}>
+          {item.name} {tracked.selected.has(item) ? '(selected)' : ''}
+        </li>
+      ))}
+    </ul>
+  )
+}
+```
+
+A component that looks up an object read from `useSnapshot` re-renders when that object changes or is replaced.
+
+A snapshot marked with `ref` is a member of its own. It doesn't match the state object that it was taken from.
+
+A member that can't be inspected, such as a `Proxy` that was revoked, isn't supported: `has`, `add`, `delete` and the set methods can throw for it. Delete a member before you revoke it. Afterwards, `clear` still removes it.
+
+`union`, `intersection`, `difference` and `symmetricDifference` return a new `proxySet`. On a snapshot they return a plain `Set`, which holds the snapshot's own members.
+
+In a function memoized with [proxy-memoize](https://github.com/dai-shi/proxy-memoize), `union` and `symmetricDifference` don't match an object that both sets have, so call them outside the function.
+
+The set methods take a set-like, with `size`, `has` and `keys`, and read it as those of a native `Set` do, so a `Map` counts as the set of its keys. An object in a `Set`, a `Map`, a `proxySet` or a `proxyMap` matches a member that is its proxy or one of its snapshots. A native `Set` or `Map` finds only the same object with its `has`, so when that misses an object or a symbol, its keys are read with its own `keys`, to find the object's original, its proxy, one of its snapshots or its id from `unstable_getObjectId`, which a `proxySet` takes as the object too. They are read once in a call, and again only when its size has changed, so a change that its own code makes to it in the call and that keeps its size reaches its `has`, but not that lookup. Reading them takes time in the size of that `Set` or `Map`, so to check members of a small `proxySet` against a large set, pass a `proxySet`, whose `has` finds every form of an object. Since a native `Set` or `Map` can hold an object and its proxy or snapshots as separate keys, `isSupersetOf` reads its keys even when it is larger than the `proxySet`, where the native method returns `false` at once. Another set-like is read only through its own `has` and `keys`, so if its `has` finds only the same object, the methods that ask its `has` don't match the object's other forms, while those that read its keys do.
+
 ## `isProxySet`
 
-If you want to check if an object is a proxyMap, you can use the `isProxySet` function.
+If you want to check if an object is a proxySet, you can use the `isProxySet` function.
 
 ```js
 import { proxy, ref } from 'valtio'

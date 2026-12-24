@@ -7,13 +7,13 @@ description: 'Create a snapshot of current state'
 
 # `snapshot`
 
-`snapshot` takes a proxy and returns an immutable object, unwrapped from the proxy.
+`snapshot` takes a proxy and returns a read-only object, unwrapped from the proxy.
 
-Immutability is achieved by _efficiently_ deep copying & freezing the object (see the [Copy on Write](#copy-on-write) section for details).
+It is an _efficient_ deep copy of the object, into read-only properties (see the [Copy on Write](#copy-on-write) section for details). The snapshot isn't frozen, and every caller gets the same object, so don't add or delete its keys, or change the length of an array in it, as `push` and `pop` do. Its TypeScript type is read-only.
 
 Briefly, in sequential `snapshot` calls, when the values in the proxy have not changed, the previous snapshot's object reference is returned. This allows for shallow comparison in render functions, preventing spurious renders.
 
-Snapshots also throw promises, making them work with React Suspense.
+A promise in the state stays a promise in the snapshot. To suspend a component until it settles, pass it to React's `use`, as [`async`](../../guides/async) shows.
 
 ```js
 import { proxy, snapshot } from 'valtio'
@@ -70,7 +70,7 @@ Even though this example only reused one of the four existing snapshot instances
 
 ## Classes
 
-Snapshots maintain the original objects' prototypes, so methods and getters work, and correctly evaluate against the snapshot's frozen state.
+Snapshots maintain the original objects' prototypes, so methods and getters work, and correctly evaluate against the snapshot's state.
 
 ```js
 import { proxy, snapshot } from 'valtio'
@@ -92,18 +92,46 @@ console.log(snap instanceof Author) // true
 state.firstName = 'f2'
 
 // Invocations use the snapshot's state, e.g. this is still 'f' because
-// inside `fullName`, `this` will be the frozen snapshot instance and not
+// inside `fullName`, `this` will be the snapshot instance and not
 // the mutable state proxy
 console.log(snap.fullName()) // 'f l'
 ```
 
 Note that the results of getters and methods are not cached, and are re-evaluated on every call.
 
-This should be fine, because the expectation is that they execute very quickly (faster than the overhead of caching them would be worth) and are also deterministic, so the return value is based only on the already-frozen snapshot state.
+This should be fine, because the expectation is that they execute very quickly (faster than the overhead of caching them would be worth) and are also deterministic, so the return value is based only on the snapshot's state, which doesn't change.
+
+## Getters
+
+A getter of an object in the state is copied to its snapshot as a getter, as a class getter is on the prototype. Each read runs it with the snapshot as `this`, so it reads the snapshot's values. A setter is left out of the snapshot.
+
+```js
+const state = proxy({
+  count: 1,
+  get doubled() {
+    return this.count * 2
+  },
+})
+const snap = snapshot(state)
+state.count = 2
+console.log(snap.doubled) // 2
+```
+
+A getter should read the state through `this`. One that reads the proxy through a closure, such as `state.count`, reads the live state, and in development, a getter of an object that reads a property of the proxy, or returns the proxy, warns when it runs on a snapshot. See [Computed Properties](../../guides/computed-properties).
+
+## Snapshots can't go into state
+
+Assigning a snapshot, or a value read from `useSnapshot`, into a proxy throws, and so does `proxy(snapshot)`. Copy it with `deepClone` from `valtio/utils` to change it later, merge it into the state with [`applyChanges`](../utils/applyChanges), or wrap it with [`ref`](./ref) to store it as is. A snapshot of a `proxyMap` or `proxySet` is the exception: it isn't proxied, so it is stored as is, and its methods that change it throw.
+
+```js
+import { deepClone } from 'valtio/utils'
+
+state.draft = deepClone(snapshot(state).saved)
+```
 
 ## Vanilla JavaScript
 
-In VanillaJS, `snapshot` is not necessary to access proxied object values, inside or outside of subscribe. However, it is useful, for example, to keep a serializable list of un-proxied objects or check if objects have changed. It also resolves promises.
+In VanillaJS, `snapshot` is not necessary to access proxied object values, inside or outside of subscribe. However, it is useful, for example, to keep a serializable list of un-proxied objects or check if objects have changed.
 
 <br />
 
