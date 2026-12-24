@@ -28,7 +28,7 @@ describe('container tracking', () => {
 
   it('keeps skipped child reads alongside fresh parent reads of the same snapshot', async () => {
     const state = proxy({ a: 1, b: 2 })
-    const Child = memo(function Child({
+    const Child = memo(function ChildComponent({
       tracked,
     }: {
       tracked: Snapshot<typeof state>
@@ -153,7 +153,7 @@ describe('container tracking', () => {
   it('retains container reads in a memoized descendant', async () => {
     const state = proxy({ obj: { nested: { count: 1 } } })
     const effect = vi.fn()
-    const Child = memo(function Child({
+    const Child = memo(function ChildComponent({
       tracked,
     }: {
       tracked: Snapshot<typeof state>

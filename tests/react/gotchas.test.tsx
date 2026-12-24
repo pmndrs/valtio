@@ -222,7 +222,11 @@ describe('gotchas: React.memo with object props', () => {
   it('should update a memoized child that receives a snapshot object', async () => {
     const state = proxy({ obj: { title: 'a', description: 'b' } })
 
-    const Child = memo(function Child({ obj }: { obj: { title: string } }) {
+    const Child = memo(function ChildComponent({
+      obj,
+    }: {
+      obj: { title: string }
+    }) {
       return <div>title: {obj.title}</div>
     })
 
@@ -243,7 +247,7 @@ describe('gotchas: React.memo with object props', () => {
     const state = proxy({ obj: { title: 'a' } })
     const childRender = vi.fn()
 
-    const Child = memo(function Child({
+    const Child = memo(function ChildComponent({
       tracked,
     }: {
       tracked: { readonly obj: { readonly title: string } }
@@ -349,7 +353,7 @@ describe('gotchas: React.memo with object props', () => {
 
     const renderFns = [vi.fn(), vi.fn()]
 
-    const Item = memo(function Item({
+    const Item = memo(function ItemComponent({
       objectProxy,
       index,
     }: {
