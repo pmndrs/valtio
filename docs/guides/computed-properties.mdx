@@ -217,9 +217,9 @@ As with object getters, class getters aren't cached, on the `state` proxy or on 
 
 Unlike object setters, a class setter is on the prototype, so a snapshot has it too. Calling it on a snapshot starts running it, and the mutations that it makes (i.e. `this.count = newValue / 2`) then fail at runtime, because the properties of a snapshot are read-only.
 
-## Getters that return an object
+## Getters that create an object
 
-A getter that returns an object or an array returns a new one on each read, so also on each render. An effect that depends on it runs after every render, and can loop if it sets the state of the component. A `memo` component that gets it as a prop re-renders whenever its parent does.
+A getter that creates an object or an array, as `filter` does, returns a new one on each read, so also on each render. An effect that depends on it runs after every render, and can loop if it sets the state of the component. A `memo` component that gets it as a prop re-renders whenever its parent does.
 
 To keep one result until its source changes, compute it with `useMemo` in the component:
 
@@ -251,7 +251,7 @@ const DoneTodos = () => {
 }
 ```
 
-To keep the getter, have it return the result of a function that caches it, such as one made with `proxy-memoize`, as in the next section: `return selectDoneTodos(this)`.
+`doneTodos` changes only when something that was read from it or from `todos` changes, here `done` and `title`. If an effect depends on `doneTodos` but reads another key from `state`, call [`trackWhole(todos)`](../api/advanced/trackWhole) in the component, or the effect misses changes of that key.
 
 ## State usage tracking with `proxy-memoize`
 
