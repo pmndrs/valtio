@@ -85,7 +85,7 @@ After you have submitted your pull request, we'll try to get back to you as soon
 
 Keep changes focused and code direct. Prefer fewer concepts, respect module boundaries, and preserve observable behavior. Public APIs have explicit types and useful JSDoc. Implementation details rely on inference and have no narrating comments. Changed behavior gets focused tests.
 
-Unstable APIs use `Unstable_` for TypeScript types and `unstable_` for other values and functions. The marker belongs to the name that an entry point exports. An import may drop it, as in `unstable_deepProxy as deepProxy`. Names that are already released, such as `INTERNAL_Op`, stay as they are.
+Unstable APIs use `Unstable_` for TypeScript types and `unstable_` for other values and functions. The marker belongs to the name that an entry point exports. An import may drop it, as in `unstable_deepProxy as deepProxy`. Released names without the marker, such as `INTERNAL_Op`, stay as they are.
 
 If you use a coding agent, tell it to read this file, for example in `AGENTS.md`, and to treat these rules as hard constraints, not style tips.
 
@@ -94,7 +94,7 @@ If you use a coding agent, tell it to read this file, for example in `AGENTS.md`
 - Keep changes focused. Don't combine a bug fix with an unrelated refactor. Prefer a readable diff over either the fewest changed lines or a broad cleanup.
 - Don't expand the task to improve nearby code. Within code already being changed, fix misleading names and remove misleading or redundant comments. In tests, avoid unrelated cleanup.
 - Preserve observable behavior, such as the order of notifications and error messages, unless changing it is the purpose of the change.
-- Prefer a simpler supported contract when applications have a straightforward workaround. Document the limitation rather than adding coordination or recovery for it.
+- Prefer a simpler supported contract when applications have a straightforward workaround. Document the limitation rather than adding coordination or recovery for it. A bug in supported behavior gets a fix, even if it has a workaround.
 - Fix behavior in the layer that owns it. Don't add a public option, a generic abstraction or a compatibility layer for one exceptional case.
 - Prefer fewer concepts. Each new name, file or type represents a distinction that the code needs.
 - Validate input at the public API. Don't add guards for states that internal types or invariants exclude.
@@ -103,7 +103,7 @@ If you use a coding agent, tell it to read this file, for example in `AGENTS.md`
 ### Duplication
 
 - Don't duplicate an operation. When two places do the same thing for the same reason, one helper owns it. Code that only looks alike may repeat.
-- A small definition, such as `isObject`, may repeat across modules, since a module can't import another's internals. Keep its copies identical.
+- A small definition, such as `isObject`, may repeat across modules, since an entry point can't import another's internals. Keep its copies identical.
 - Don't add an abstraction only to remove repetition, and split a module only at a real boundary.
 
 ### Implementation
