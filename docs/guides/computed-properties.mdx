@@ -217,6 +217,42 @@ As with object getters, class getters aren't cached, on the `state` proxy or on 
 
 Unlike object setters, a class setter is on the prototype, so a snapshot has it too. Calling it on a snapshot starts running it, and the mutations that it makes (i.e. `this.count = newValue / 2`) then fail at runtime, because the properties of a snapshot are read-only.
 
+## Getters that return an object
+
+A getter that returns an object or an array returns a new one on each read, so also on each render. An effect that depends on it runs after every render, and can loop if it sets the state of the component. A `memo` component that gets it as a prop re-renders whenever its parent does.
+
+To keep one result until its source changes, compute it with `useMemo` in the component:
+
+```jsx
+import { memo, useMemo } from 'react'
+import { proxy, useSnapshot } from 'valtio'
+
+const state = proxy({
+  todos: [{ title: 'Buy milk', done: true }],
+  // a new array on each read
+  get doneTodos() {
+    return this.todos.filter((todo) => todo.done)
+  },
+})
+
+const TodoList = memo(({ todos }) => (
+  <ul>
+    {todos.map((todo) => (
+      <li key={todo.title}>{todo.title}</li>
+    ))}
+  </ul>
+))
+
+const DoneTodos = () => {
+  const { todos } = useSnapshot(state)
+  // not `useSnapshot(state).doneTodos`
+  const doneTodos = useMemo(() => todos.filter((todo) => todo.done), [todos])
+  return <TodoList todos={doneTodos} />
+}
+```
+
+To keep the getter, have it return the result of a function that caches it, such as one made with `proxy-memoize`, as in the next section: `return selectDoneTodos(this)`.
+
 ## State usage tracking with `proxy-memoize`
 
 If you need to cache a computed result, you can use Valtio's sister project [proxy-memoize](https://github.com/dai-shi/proxy-memoize) with snapshots.
