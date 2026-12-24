@@ -85,7 +85,7 @@ After you have submitted your pull request, we'll try to get back to you as soon
 
 Keep changes focused and code direct. Prefer fewer concepts, respect module boundaries, and preserve observable behavior. Public APIs have explicit types and useful JSDoc. Implementation details rely on inference and have no narrating comments. Changed behavior gets focused tests.
 
-Unstable APIs use `Unstable_` for TypeScript types and `unstable_` for other values and functions. The marker belongs to the name that an entry point exports. An import may drop it, as in `unstable_deepProxy as deepProxy`.
+Unstable APIs use `Unstable_` for TypeScript types and `unstable_` for other values and functions. The marker belongs to the name that an entry point exports. An import may drop it, as in `unstable_deepProxy as deepProxy`. Names that are already released, such as `INTERNAL_Op`, stay as they are.
 
 If you use a coding agent, tell it to read this file, for example in `AGENTS.md`, and to treat these rules as hard constraints, not style tips.
 
@@ -98,7 +98,7 @@ If you use a coding agent, tell it to read this file, for example in `AGENTS.md`
 - Fix behavior in the layer that owns it. Don't add a public option, a generic abstraction or a compatibility layer for one exceptional case.
 - Prefer fewer concepts. Each new name, file or type represents a distinction that the code needs.
 - Validate input at the public API. Don't add guards for states that internal types or invariants exclude.
-- `valtio/react` imports only what `valtio/vanilla` exports, and the utils only what `valtio/vanilla` and `valtio/react` export, as a separate library would.
+- Across entry points, `valtio/react` and `valtio/vanilla/utils` import only what `valtio/vanilla` exports, and `valtio/react/utils` also what `valtio/react` exports, as a separate library would.
 
 ### Duplication
 
@@ -108,7 +108,7 @@ If you use a coding agent, tell it to read this file, for example in `AGENTS.md`
 
 ### Implementation
 
-- Prefer direct control flow, early returns and native platform APIs.
+- Prefer direct control flow, early returns and the native platform APIs that every supported environment has.
 - Use `const` unless a binding is reassigned. Local mutation of an array, map, set or result object is fine when it makes the algorithm clearer.
 - Extract a helper when it owns an operation or an invariant, not merely to shorten its caller. Don't create a wrapper that only supplies fixed arguments to another function.
 - Prefer plain functions and objects to classes.
@@ -141,7 +141,7 @@ Before adding a comment, look for a better home, in this order: a name, a test, 
 
 - A comment explains code that exists: why a branch exists, which invariant the code next to it relies on, or which external behavior forces a workaround.
 - Keep a comment to one line, rarely two. One that needs a paragraph belongs in one of the homes above.
-- Write for the code as it stands. Words such as "still", "no longer" or "instead" describe a change, which belongs in the commit message.
+- Write for the code as it stands. A comparison with an earlier version, such as "no longer copies the array", belongs in the commit message, except in `@deprecated`.
 - Don't explain code that isn't there. Why something was removed belongs in the commit message, and a test guards it.
 - Tests may comment more freely than the rules above allow. A comment there can explain the scenario, why a fixture or input is set up the way it is, or what an assertion guards, in a few lines if that helps. Write it for the code as it stands.
 - Don't restate a name or a type, and don't repeat a fact in several places.
