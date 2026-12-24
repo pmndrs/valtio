@@ -149,7 +149,7 @@ subscribe(user, () => {
 })
 ```
 
-To synchronize with several proxies, or with dependencies that change, see [valtio-reactive](https://github.com/valtiojs/valtio-reactive).
+To synchronize with several proxies, or with dependencies that change, see [valtio-reactive](https://github.com/valtiojs/valtio-reactive). Its latest version, 0.2.0, [doesn't load with v3](./migrating-to-v3#removed-watch-utility) yet. Until a newer one does, call `subscribe` for each proxy.
 
 ## Object getter and setter
 
