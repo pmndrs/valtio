@@ -2,7 +2,7 @@
   "name": "valtio",
   "description": "🧙 Valtio makes proxy-state simple for React and Vanilla",
   "type": "module",
-  "version": "2.3.2",
+  "version": "3.0.0-alpha.0",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "typesVersions": {
