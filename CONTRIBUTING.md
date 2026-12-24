@@ -102,7 +102,7 @@ If you use a coding agent, tell it to read this file, for example in `AGENTS.md`
 
 ### Duplication
 
-- Don't duplicate an operation. When two places run the same steps, one helper owns them.
+- Don't duplicate an operation. When two places do the same thing for the same reason, one helper owns it. Code that only looks alike may repeat.
 - A small definition, such as `isObject`, may repeat across modules, since a module can't import another's internals. Keep its copies identical.
 - Don't add an abstraction only to remove repetition, and split a module only at a real boundary.
 
@@ -146,7 +146,7 @@ Before adding a comment, look for a better home, in this order: a name, a test, 
 - Tests may comment more freely than the rules above allow. A comment there can explain the scenario, why a fixture or input is set up the way it is, or what an assertion guards, in a few lines if that helps. Write it for the code as it stands.
 - Don't restate a name or a type, and don't repeat a fact in several places.
 - `TODO`, `FIXME` and `HACK` are fine for an unresolved issue.
-- Public APIs, unstable ones included, have JSDoc for editor documentation: the behavior, the parameters, the return value, the caveats and an example, in as few lines as that takes. It explains what a caller must know, not how the implementation works. The docs hold guides and edge cases.
+- Public APIs, unstable ones included, have JSDoc for editor documentation: the behavior and, where a caller needs them, the parameters, the return value, the caveats and an example, in as few lines as that takes. It explains what a caller must know, not how the implementation works. The docs hold guides and edge cases.
 - A symbol that no entry point exports gets comments, not JSDoc.
 
 ### Tests
