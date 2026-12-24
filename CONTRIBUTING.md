@@ -87,7 +87,7 @@ When a pull request is opened from your fork branch, we'll try to get back to yo
 
 Keep changes focused and code direct. Prefer fewer concepts, respect module boundaries, and preserve observable behavior. Public APIs have explicit types and useful JSDoc. Implementation details rely on inference and have no narrating comments. Changed behavior gets focused tests.
 
-Unstable APIs use `Unstable_` for TypeScript types and `unstable_` for other values and functions. The marker belongs to the name that an entry point exports. An import may drop it, as in `unstable_getObjectId as getObjectId`.
+Unstable APIs use `Unstable_` for TypeScript types and `unstable_` for other values and functions. The marker belongs to the name that an entry point exports. An import may drop it, as in `unstable_deepProxy as deepProxy`.
 
 If you use a coding agent, tell it to read this file, for example in `AGENTS.md`, and to treat these rules as hard constraints, not style tips.
 
@@ -96,21 +96,21 @@ If you use a coding agent, tell it to read this file, for example in `AGENTS.md`
 - Keep changes focused. Don't combine a bug fix with an unrelated refactor. Prefer a readable diff over either the fewest changed lines or a broad cleanup.
 - Don't expand the task to improve nearby code. Within code already being changed, fix misleading names and remove misleading or redundant comments. In tests, avoid unrelated cleanup.
 - Preserve observable behavior, such as the order of notifications and error messages, unless changing it is the purpose of the change.
-- Prefer a simpler supported contract when applications have a straightforward workaround. Document the limitation rather than adding coordination or recovery for it.
+- Prefer a simpler supported contract when applications have a straightforward workaround. Document the limitation rather than adding coordination or recovery for it. A bug in supported behavior gets a fix, even if it has a workaround.
 - Fix behavior in the layer that owns it. Don't add a public option, a generic abstraction or a compatibility layer for one exceptional case.
 - Prefer fewer concepts. Each new name, file or type represents a distinction that the code needs.
 - Validate input at the public API. Don't add guards for states that internal types or invariants exclude.
-- `valtio/react` imports only what `valtio/vanilla` exports, and the utils only what `valtio/vanilla` and `valtio/react` export, as a separate library would.
+- Across entry points, `valtio/react` and `valtio/vanilla/utils` import only what `valtio/vanilla` exports, as a separate library would.
 
 ### Duplication
 
-- Don't duplicate an operation. When two places run the same steps, one helper owns them.
-- A small definition, such as `isObject`, may repeat across modules, since a module can't import another's internals. Keep its copies identical.
+- Don't duplicate an operation. When two places do the same thing for the same reason, one helper owns it. Code that only looks alike may repeat.
+- A small definition, such as `isObject`, may repeat across modules, since an entry point can't import another's internals. Keep its copies identical.
 - Don't add an abstraction only to remove repetition, and split a module only at a real boundary.
 
 ### Implementation
 
-- Prefer direct control flow, early returns and native platform APIs.
+- Prefer direct control flow, early returns and the native platform APIs that every supported environment has.
 - Use `const` unless a binding is reassigned. Local mutation of an array, map, set or result object is fine when it makes the algorithm clearer.
 - Extract a helper when it owns an operation or an invariant, not merely to shorten its caller. Don't create a wrapper that only supplies fixed arguments to another function.
 - Prefer plain functions and objects to classes.
@@ -143,12 +143,12 @@ Before adding a comment, look for a better home, in this order: a name, a test, 
 
 - A comment explains code that exists: why a branch exists, which invariant the code next to it relies on, or which external behavior forces a workaround.
 - Keep a comment to one line, rarely two. One that needs a paragraph belongs in one of the homes above.
-- Write for the code as it stands. Words such as "still", "no longer" or "instead" describe a change, which belongs in the commit message.
+- Write a comment for the code as it stands. A comparison with an earlier version, such as "no longer copies the array", belongs in the commit message, or in the docs or `@deprecated` if users need it.
 - Don't explain code that isn't there. Why something was removed belongs in the commit message, and a test guards it.
 - Tests may comment more freely than the rules above allow. A comment there can explain the scenario, why a fixture or input is set up the way it is, or what an assertion guards, in a few lines if that helps. Write it for the code as it stands.
 - Don't restate a name or a type, and don't repeat a fact in several places.
 - `TODO`, `FIXME` and `HACK` are fine for an unresolved issue.
-- Public APIs, unstable ones included, have JSDoc for editor documentation: the behavior, the parameters, the return value, the caveats and an example, in as few lines as that takes. It explains what a caller must know, not how the implementation works. The docs hold guides and edge cases.
+- Public APIs, unstable ones included, have JSDoc for editor documentation: the behavior and, where a caller needs them, the parameters, the return value, the caveats and an example, in as few lines as that takes. It explains what a caller must know, not how the implementation works. The docs hold guides and edge cases.
 - A symbol that no entry point exports gets comments, not JSDoc.
 
 ### Tests
