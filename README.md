@@ -77,6 +77,7 @@ Two kinds of proxies are used for different purposes:
 
 - `proxy()` from `valtio/vanilla` is for mutation tracking or write tracking.
 - The tracked snapshot from `useSnapshot()` is for usage tracking or read tracking.
+
 </details>
 
 <details>

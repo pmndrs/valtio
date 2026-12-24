@@ -241,8 +241,7 @@ const hasOwn = (obj: object, key: string | symbol): boolean =>
   Object.prototype.hasOwnProperty.call(obj, key)
 
 let runningGetterForDev:
-  | readonly [get: AnyFunction, key: string | symbol]
-  | undefined
+  readonly [get: AnyFunction, key: string | symbol] | undefined
 const warnedGettersForDev = new WeakSet<AnyFunction>()
 // Per getter and key, so that the wrapper is the same in every snapshot.
 const watchedGettersForDev = new WeakMap<
