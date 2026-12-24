@@ -141,7 +141,7 @@ Before adding a comment, look for a better home, in this order: a name, a test, 
 
 - A comment explains code that exists: why a branch exists, which invariant the code next to it relies on, or which external behavior forces a workaround.
 - Keep a comment to one line, rarely two. One that needs a paragraph belongs in one of the homes above.
-- Write for the code as it stands. A comparison with an earlier version, such as "no longer copies the array", belongs in the commit message, except in `@deprecated`.
+- Write a comment for the code as it stands. A comparison with an earlier version, such as "no longer copies the array", belongs in the commit message, or in the docs or `@deprecated` if users need it.
 - Don't explain code that isn't there. Why something was removed belongs in the commit message, and a test guards it.
 - Tests may comment more freely than the rules above allow. A comment there can explain the scenario, why a fixture or input is set up the way it is, or what an assertion guards, in a few lines if that helps. Write it for the code as it stands.
 - Don't restate a name or a type, and don't repeat a fact in several places.
