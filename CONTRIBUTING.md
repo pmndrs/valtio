@@ -57,7 +57,7 @@ If you would like to contribute by fixing an open issue or developing a new feat
 
 1. Run `pnpm install` to install dependencies.
 2. Create failing tests for your fix or new feature in the [`tests`](./tests/) folder.
-3. Implement your changes.
+3. Implement your changes, following the [coding rules](#coding-rules-and-conventions).
 4. Run `pnpm run build` to build the library. _(Pro-tip: `pnpm run build-watch` runs the build in watch mode)_
 5. Run the tests by running `pnpm run test` and ensure that they pass.
 6. You can use `pnpm link` to sym-link this package and test it locally on your own project. Alternatively, you may use CodeSandbox CI's canary releases to test the changes in your own project. (requires a PR to be created first)
@@ -80,5 +80,80 @@ After you have submitted your pull request, we'll try to get back to you as soon
 5. Navigate to the [`docs`](./docs/) folder and make necessary changes to the documents.
 6. Add your changes to the documents and see them live reloaded in the browser.
 7. Follow step 4 and onwards from the [General](#General) guide above to bring it to the finish line.
+
+## Coding rules and conventions
+
+Keep changes focused and code direct. Prefer fewer concepts, respect module boundaries, and preserve observable behavior. Public APIs have explicit types and useful JSDoc. Implementation details rely on inference and have no narrating comments. Changed behavior gets focused tests.
+
+Unstable APIs use `Unstable_` for TypeScript types and `unstable_` for other values and functions. The marker belongs to the name that an entry point exports. An import may drop it, as in `unstable_deepProxy as deepProxy`.
+
+If you use a coding agent, tell it to read this file, for example in `AGENTS.md`, and to treat these rules as hard constraints, not style tips.
+
+### Scope and design
+
+- Keep changes focused. Don't combine a bug fix with an unrelated refactor. Prefer a readable diff over either the fewest changed lines or a broad cleanup.
+- Don't expand the task to improve nearby code. Within code already being changed, fix misleading names and remove misleading or redundant comments. In tests, avoid unrelated cleanup.
+- Preserve observable behavior, such as the order of notifications and error messages, unless changing it is the purpose of the change.
+- Prefer a simpler supported contract when applications have a straightforward workaround. Document the limitation rather than adding coordination or recovery for it.
+- Fix behavior in the layer that owns it. Don't add a public option, a generic abstraction or a compatibility layer for one exceptional case.
+- Prefer fewer concepts. Each new name, file or type represents a distinction that the code needs.
+- Validate input at the public API. Don't add guards for states that internal types or invariants exclude.
+- `valtio/react` imports only what `valtio/vanilla` exports, and the utils only what `valtio/vanilla` and `valtio/react` export, as a separate library would.
+
+### Duplication
+
+- Don't duplicate an operation. When two places run the same steps, one helper owns them.
+- A small definition, such as `isObject`, may repeat across modules, since a module can't import another's internals. Keep its copies identical.
+- Don't add an abstraction only to remove repetition, and split a module only at a real boundary.
+
+### Implementation
+
+- Prefer direct control flow, early returns and native platform APIs.
+- Use `const` unless a binding is reassigned. Local mutation of an array, map, set or result object is fine when it makes the algorithm clearer.
+- Extract a helper when it owns an operation or an invariant, not merely to shorten its caller. Don't create a wrapper that only supplies fixed arguments to another function.
+- Prefer plain functions and objects to classes.
+- Use recursion when the problem is naturally recursive and the call depth is safe.
+- Prefer `function` declarations for what an entry point exports, and `const` arrow functions for the rest.
+- Positional parameters and tuples can be deliberate, since they minify better than object properties. Don't convert them to objects for style alone.
+
+### Naming
+
+These are defaults. A clear distinction, a native API convention, a name collision or client bundle size can justify an exception.
+
+- Give one concept one name, and use it for variables, properties, types and files.
+- Name functions with verbs: `get` for lightweight access, `find` for a search, and `create` for a new value, object or closure.
+- Name operations and results, not steps of the control flow.
+- Use full words in public APIs and outer scopes. Inner scopes may use short names.
+- Avoid shadowing an outer binding.
+- Import a binding under its exported name, unless it collides or the import drops an unstable marker.
+
+### TypeScript
+
+- Prefer inference for local implementation details, and explicit types for public contracts.
+- Prefer `unknown` to `any`, and narrow values before using them.
+- Prefer type aliases to interfaces.
+- Keep casts narrow and close to where they are needed.
+- Use `import type` for type-only imports.
+
+### Comments and documentation
+
+Before adding a comment, look for a better home, in this order: a name, a test, the docs, and the commit message.
+
+- A comment explains code that exists: why a branch exists, which invariant the code next to it relies on, or which external behavior forces a workaround.
+- Keep a comment to one line, rarely two. One that needs a paragraph belongs in one of the homes above.
+- Write for the code as it stands. Words such as "still", "no longer" or "instead" describe a change, which belongs in the commit message.
+- Don't explain code that isn't there. Why something was removed belongs in the commit message, and a test guards it.
+- Tests may comment more freely than the rules above allow. A comment there can explain the scenario, why a fixture or input is set up the way it is, or what an assertion guards, in a few lines if that helps. Write it for the code as it stands.
+- Don't restate a name or a type, and don't repeat a fact in several places.
+- `TODO`, `FIXME` and `HACK` are fine for an unresolved issue.
+- Public APIs, unstable ones included, have JSDoc for editor documentation: the behavior, the parameters, the return value, the caveats and an example, in as few lines as that takes. It explains what a caller must know, not how the implementation works. The docs hold guides and edge cases.
+- A symbol that no entry point exports gets comments, not JSDoc.
+
+### Tests
+
+- Reproduce a reported bug before calling it confirmed.
+- A regression test fails when its fix is removed.
+- Test observable behavior at the important boundaries, rather than a matrix that mirrors the implementation's branches.
+- Don't change an existing assertion merely to make a new case fit.
 
 Thank you for contributing! :heart:
