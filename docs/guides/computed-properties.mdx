@@ -221,19 +221,13 @@ Unlike object setters, a class setter is on the prototype, so a snapshot has it 
 
 A getter that creates an object or an array, as `filter` does, returns a new one on each read, so also on each render. An effect that depends on it runs after every render, and can loop if it sets the state of the component. A `memo` component that gets it as a prop re-renders whenever its parent does.
 
-To keep one result until its source changes, compute it with `useMemo` in the component:
+To keep one result until its source changes, compute it with `useMemo` in the component, not in a getter:
 
 ```jsx
 import { memo, useMemo } from 'react'
 import { proxy, useSnapshot } from 'valtio'
 
-const state = proxy({
-  todos: [{ title: 'Buy milk', done: true }],
-  // a new array on each read
-  get doneTodos() {
-    return this.todos.filter((todo) => todo.done)
-  },
-})
+const state = proxy({ todos: [{ title: 'Buy milk', done: true }] })
 
 const TodoList = memo(({ todos }) => (
   <ul>
@@ -245,13 +239,12 @@ const TodoList = memo(({ todos }) => (
 
 const DoneTodos = () => {
   const { todos } = useSnapshot(state)
-  // not `useSnapshot(state).doneTodos`
   const doneTodos = useMemo(() => todos.filter((todo) => todo.done), [todos])
   return <TodoList todos={doneTodos} />
 }
 ```
 
-`doneTodos` changes only when something that was read from it or from `todos` changes, here `done` and `title`. If an effect depends on `doneTodos` but reads another key from `state`, call [`trackWhole(todos)`](../api/advanced/trackWhole) in the component, or the effect misses changes of that key.
+In an effect that depends on `doneTodos`, read the todos from `doneTodos`, not from `state`. Reads from `state` aren't tracked, so the effect can miss a change. If it must read them from `state`, use [`trackWhole(todos)`](../api/advanced/trackWhole).
 
 ## State usage tracking with `proxy-memoize`
 
