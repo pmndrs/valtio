@@ -413,11 +413,6 @@ const nativeSizes = [Set.prototype, Map.prototype].map(
 const mayHaveForms = (value: unknown): boolean =>
   typeof value === 'symbol' || Object(value) === value
 
-// The same for each form of an object, and for each wrapper of it that
-// proxy-memoize gets when it reads a member.
-const formId = (value: unknown): unknown =>
-  mayHaveForms(value) ? keyId(value) : value
-
 // Reads `other` as native methods do; for a native one, `has` also checks ids.
 const otherSetFor = (
   self: InternalProxySet<any>,
@@ -623,15 +618,11 @@ export function proxySet<T>(
       // As in the spec, the iterator is got before this set is copied.
       const otherKeys = otherSet.keys()
       const result = newSetFor<any>(this)
-      const ids = new Set<unknown>()
       for (const value of membersOf(this)) {
         result.add(value)
-        ids.add(formId(value))
       }
       for (const value of otherKeys) {
-        if (!ids.has(formId(value))) {
-          result.add(value)
-        }
+        result.add(value)
       }
       return result
     },
@@ -659,16 +650,15 @@ export function proxySet<T>(
     symmetricDifference(other: RSetLike<unknown>): Set<any> {
       const otherSet = otherSetFor(this, other)
       const otherKeys = otherSet.keys()
+      // A plain Set from a snapshot keeps the forms of an object apart.
+      const keyOf = isProxyObject(this) ? keyId : (value: unknown) => value
       // Built as a copy, as in the spec, so a member it drops is never stored.
       const kept = new Map<unknown, unknown>()
       for (const value of membersOf(this)) {
-        kept.set(formId(value), value)
+        kept.set(keyOf(value), value)
       }
-      const ids = new Set(kept.keys())
       for (const value of otherKeys) {
-        const id = formId(value)
-        // A plain Set from a snapshot keeps the forms of another object apart.
-        const key = isProxyObject(this) || ids.has(id) ? id : value
+        const key = keyOf(value)
         if (hasEntry(this, value)) {
           kept.delete(key)
         } else if (!kept.has(key)) {

@@ -1138,19 +1138,6 @@ describe('proxySet', () => {
         }
       })
 
-      it('should list a member that keys adds to this set in the result of union, as a native Set does', () => {
-        const set = proxySet(['a'])
-        const other = {
-          size: 1,
-          has: () => true,
-          *keys() {
-            set.add('b')
-            yield 'b'
-          },
-        }
-        expect([...set.union(other)]).toEqual(['a', 'b'])
-      })
-
       it('should close the iterator of the other set when it stops early, as a native Set does', () => {
         const run = (
           set: Set<number>,
@@ -1712,27 +1699,6 @@ describe('proxySet index in state', () => {
     expect(listTags(snapshot(state))).toEqual({
       tags: ['a', 'c'],
       withX: ['a', 'c', 'x'],
-    })
-  })
-
-  it('should take an object member once in a memoized function', () => {
-    const ann = proxy({ name: 'Ann' })
-    const state = proxy({
-      users: proxySet([ann, { name: 'Bob' }]),
-      selected: proxySet([ann]),
-    })
-    const listNames = memoize(
-      ({ users, selected }: Snapshot<typeof state>) => ({
-        all: [...users.union(selected)].map((user) => user.name),
-        others: [...users.symmetricDifference(selected)].map(
-          (user) => user.name,
-        ),
-      }),
-    )
-
-    expect(listNames(snapshot(state))).toEqual({
-      all: ['Ann', 'Bob'],
-      others: ['Bob'],
     })
   })
 

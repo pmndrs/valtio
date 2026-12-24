@@ -1300,6 +1300,19 @@ describe('proxyMap index in state', () => {
     expect([...map.keys()]).toEqual(['e'])
   })
 
+  it('should end the iteration of a wrapper when the map is cleared', () => {
+    const map = proxyMap([
+      ['a', 1],
+      ['b', 2],
+    ])
+    const seen: string[] = []
+    for (const key of new Proxy(map, {}).keys()) {
+      seen.push(key)
+      map.clear()
+    }
+    expect(seen).toEqual(['a'])
+  })
+
   it('should keep a keys() reader quiet when only values change', async () => {
     const state = proxyMap<string, number>([['a', 1]])
     const renderFn = vi.fn()
