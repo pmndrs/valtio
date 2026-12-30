@@ -93,9 +93,9 @@ const stop = effect(() => {
 })
 ```
 
-- `effect` tracks only the state created with the `proxy`, `proxyMap` and `proxySet` of valtio-reactive.
+- Create the state that `effect` reads with the `proxy`, `proxyMap` and `proxySet` of valtio-reactive. By default, it doesn't track the state created with those of Valtio.
 - It runs the callback again only when something that the callback read changes: a property, or anything in a nested object that it read as a whole, such as with `snapshot(state.user)`. `snapshot(state)` tracks nothing.
-- The callback's own writes don't run it again.
+- The callback's own writes don't run it again, unless they change a value of valtio-reactive's `computed` that it read.
 - It doesn't call a function that the callback returns. Its second argument is a cleanup function that runs only when you stop the effect.
 
 ## Removed `useProxy`
