@@ -68,8 +68,35 @@ const unsubscribe = subscribe(state, logCount)
 If your `watch` callback returned one, handle that cleanup separately.
 
 For `watch` callbacks that observe multiple proxies or change their dependencies dynamically,
-see [valtio-reactive](https://github.com/valtiojs/valtio-reactive).
-Its latest version, 0.2.0, doesn't load with v3 yet. Until a newer one does, call `subscribe` for each proxy that the callback can read.
+use `effect` from [valtio-reactive](https://github.com/valtiojs/valtio-reactive) 0.3 or newer. Earlier versions don't work with v3.
+
+```js
+// v2
+import { proxy } from 'valtio'
+import { watch } from 'valtio/utils'
+
+const user = proxy({ name: 'Ann' })
+const settings = proxy({ greeting: 'Hello' })
+
+const stop = watch((get) => {
+  console.log(get(settings).greeting, get(user).name)
+})
+
+// v3
+import { effect, proxy } from 'valtio-reactive'
+
+const user = proxy({ name: 'Ann' })
+const settings = proxy({ greeting: 'Hello' })
+
+const stop = effect(() => {
+  console.log(settings.greeting, user.name)
+})
+```
+
+- `effect` tracks only the state created with the `proxy`, `proxyMap` and `proxySet` of valtio-reactive.
+- It runs the callback again only when something that the callback read changes: a property, or anything in a nested object that it read as a whole, such as with `snapshot(state.user)`. `snapshot(state)` tracks nothing.
+- The callback's own writes don't run it again.
+- It doesn't call a function that the callback returns. Its second argument is a cleanup function that runs only when you stop the effect.
 
 ## Removed `useProxy`
 
