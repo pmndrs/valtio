@@ -69,18 +69,33 @@ If your `watch` callback returned one, handle that cleanup separately.
 
 For `watch` callbacks that observe multiple proxies or change their dependencies dynamically,
 use `effect` from [valtio-reactive](https://github.com/valtiojs/valtio-reactive) 0.3 or newer. Earlier versions don't work with v3.
-`effect` runs its callback again when a property that the callback read changes. It tracks only the state created with the `proxy`, `proxyMap` and `proxySet` of valtio-reactive:
 
 ```js
+// v2
+import { proxy } from 'valtio'
+import { watch } from 'valtio/utils'
+
+const user = proxy({ name: 'Ann' })
+const settings = proxy({ greeting: 'Hello' })
+
+const stop = watch((get) => {
+  console.log(get(settings).greeting, get(user).name)
+})
+
+// v3
 import { effect, proxy } from 'valtio-reactive'
 
 const user = proxy({ name: 'Ann' })
 const settings = proxy({ greeting: 'Hello' })
 
-const dispose = effect(() => {
+const stop = effect(() => {
   console.log(settings.greeting, user.name)
 })
 ```
+
+- `effect` tracks only the state created with the `proxy`, `proxyMap` and `proxySet` of valtio-reactive.
+- It runs the callback again when a property that the callback read changes, not for every change in the proxy. `snapshot(state)` tracks nothing.
+- It doesn't call a function that the callback returns. Its second argument is a cleanup function that runs only when you stop the effect.
 
 ## Removed `useProxy`
 
